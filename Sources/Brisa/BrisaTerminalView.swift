@@ -1,0 +1,434 @@
+import AppKit
+import SwiftTerm
+
+final class BrisaTerminalView: LocalProcessTerminalView {
+    nonisolated static let shellIntegrationCode = 7770
+    nonisolated private static let commandTextLimit = 120
+    nonisolated private static let interruptedStatuses: Set<Int> = [130, 146, 147, 148]
+    nonisolated private static let screenClearingCommands: Set<String> = ["clear", "reset"]
+    private static let tokenSeparators = Set(" \t\"'`<>|;=")
+    private static let failedRangeLimit = 200
+
+    private struct ShellState {
+        var fullScreenProgramIsRunning = false
+        var commandIsRunning = false
+        var isAtPrompt = false
+        var runningCommand = ""
+        var promptStart: (col: Int, row: Int)?
+    }
+
+    private struct ViewportSnapshot {
+        let topRow: Int
+        let trimmedLines: Int
+        let rows: Int
+        let cols: Int
+        let cursor: (x: Int, y: Int)
+        let mouseIsReported: Bool
+    }
+
+    private let stateLock = NSLock()
+    nonisolated(unsafe) private var state = ShellState()
+    nonisolated(unsafe) private var terminalReference: Terminal?
+
+    private var failedOutputRanges: [ClosedRange<Int>] = []
+    private var lastOutputEnd = -1
+    private var lastTrimmedLines = 0
+
+    var clickMovesCursor = true
+    var confirmsRiskyPaste = true
+    var onCommandStarted: (() -> Void)?
+    var onCommandFinished: ((_ command: String, _ exitStatus: Int, _ seconds: Int) -> Void)?
+    var onFocusRequest: (() -> Void)?
+    var onPrompt: (() -> Void)?
+    var onOpenPathRequest: ((String) -> Void)?
+    var onViewportChange: (() -> Void)?
+
+    private var mouseDownLocation: NSPoint?
+    private var wasFocusedOnMouseDown = false
+
+    nonisolated private func withState<Value>(_ body: (inout ShellState) -> Value) -> Value {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return body(&state)
+    }
+
+    nonisolated var fullScreenProgramIsRunning: Bool { withState { $0.fullScreenProgramIsRunning } }
+    nonisolated var commandIsRunning: Bool { withState { $0.commandIsRunning } }
+    nonisolated var runningCommand: String { withState { $0.runningCommand } }
+    nonisolated var isAtPrompt: Bool {
+        withState { $0.isAtPrompt && !$0.commandIsRunning && !$0.fullScreenProgramIsRunning }
+    }
+
+    private func readTerminal<Value>(_ body: (Terminal) -> Value) -> Value? {
+        guard let terminal = terminalReference else { return nil }
+        return terminal.terminalLock.withLock { body(terminal) }
+    }
+
+    private func viewportSnapshot() -> ViewportSnapshot? {
+        readTerminal { terminal in
+            ViewportSnapshot(
+                topRow: terminal.buffer.yDisp,
+                trimmedLines: terminal.buffer.totalLinesTrimmed,
+                rows: terminal.rows,
+                cols: terminal.cols,
+                cursor: terminal.getCursorLocation(),
+                mouseIsReported: terminal.mouseMode != .off
+            )
+        }
+    }
+
+    var cellSize: CGSize? {
+        guard let terminal = terminalReference,
+              let pixels = cellSizeInPixels(source: terminal),
+              let scale = window?.backingScaleFactor,
+              pixels.width > 0, pixels.height > 0 else { return nil }
+        return CGSize(width: CGFloat(pixels.width) / scale, height: CGFloat(pixels.height) / scale)
+    }
+
+    func captureTerminalReference() {
+        feed(text: "\u{1b}[?25l\u{1b}[?25h")
+    }
+
+    nonisolated private func adopt(_ source: Terminal) {
+        guard terminalReference !== source else { return }
+        terminalReference = source
+        source.registerOscHandler(code: BrisaTerminalView.shellIntegrationCode) { [weak self] payload in
+            self?.handleShellIntegration(String(decoding: payload.prefix(512), as: UTF8.self))
+        }
+    }
+
+    nonisolated private static func sanitized(_ text: String) -> String {
+        let cleaned = text.unicodeScalars.filter { scalar in
+            scalar.value >= 0x20 && scalar.value != 0x7f
+                && !(0x80...0x9f).contains(scalar.value)
+                && !(0x202a...0x202e).contains(scalar.value)
+                && !(0x2066...0x2069).contains(scalar.value)
+        }
+        return String(String(String.UnicodeScalarView(cleaned)).prefix(commandTextLimit))
+    }
+
+    nonisolated private func handleShellIntegration(_ message: String) {
+        let parts = message.split(separator: ";", maxSplits: 2, omittingEmptySubsequences: false)
+        guard let kind = parts.first else { return }
+
+        switch kind {
+        case "prompt":
+            let location = terminalReference?.getCursorLocation()
+            withState { state in
+                state.isAtPrompt = true
+                state.commandIsRunning = false
+                if let location {
+                    state.promptStart = (location.x, location.y)
+                }
+            }
+            Task { @MainActor [weak self] in
+                self?.onPrompt?()
+            }
+        case "start":
+            let rawCommand = message.split(separator: ";", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
+            let command = BrisaTerminalView.sanitized(rawCommand)
+            withState { state in
+                state.isAtPrompt = false
+                state.commandIsRunning = true
+                state.runningCommand = command
+            }
+            let firstWord = command.split(separator: " ").first.map(String.init) ?? ""
+            Task { @MainActor [weak self] in
+                if BrisaTerminalView.screenClearingCommands.contains(firstWord) {
+                    self?.clearFailureMarks()
+                }
+                self?.onCommandStarted?()
+            }
+        case "end":
+            guard parts.count == 3, let exitStatus = Int(parts[1]), let seconds = Int(parts[2]) else { return }
+            let finished: String? = withState { state in
+                guard state.commandIsRunning else { return nil }
+                state.commandIsRunning = false
+                return state.runningCommand
+            }
+            guard let command = finished else { return }
+            let rowAfterOutput = terminalReference.map { $0.buffer.yDisp + $0.getCursorLocation().y }
+            Task { @MainActor [weak self] in
+                let failed = exitStatus != 0 && !BrisaTerminalView.interruptedStatuses.contains(exitStatus)
+                self?.noteCommandOutput(failed: failed, rowAfterOutput: rowAfterOutput)
+                self?.onCommandFinished?(command, exitStatus, max(0, seconds))
+            }
+        default:
+            break
+        }
+    }
+
+    private func noteCommandOutput(failed: Bool, rowAfterOutput: Int?) {
+        guard let rows = semanticCommandOutputRows() else { return }
+        let trimmed: (lastOutputRow: Int, trimmedLines: Int)? = readTerminal { terminal in
+            var last = rows.upperBound
+            if let rowAfterOutput, rows.contains(rowAfterOutput - 1) {
+                last = rowAfterOutput - 1
+            }
+            while last >= rows.lowerBound, terminal.semanticRowKind(at: last) != nil {
+                last -= 1
+            }
+            return (last, terminal.buffer.totalLinesTrimmed)
+        }
+        guard let trimmed, trimmed.lastOutputRow >= rows.lowerBound else { return }
+
+        let first = rows.lowerBound + trimmed.trimmedLines
+        let last = trimmed.lastOutputRow + trimmed.trimmedLines
+        guard first > lastOutputEnd else { return }
+        lastOutputEnd = last
+        guard failed else { return }
+
+        failedOutputRanges.append(first...last)
+        if failedOutputRanges.count > BrisaTerminalView.failedRangeLimit {
+            failedOutputRanges.removeFirst(failedOutputRanges.count - BrisaTerminalView.failedRangeLimit)
+        }
+    }
+
+    func clearFailureMarks() {
+        failedOutputRanges.removeAll()
+        lastOutputEnd = -1
+        onViewportChange?()
+    }
+
+    func failedRowsInViewport() -> [ClosedRange<Int>] {
+        guard !failedOutputRanges.isEmpty, !fullScreenProgramIsRunning,
+              let viewport = viewportSnapshot() else { return [] }
+        if viewport.trimmedLines < lastTrimmedLines {
+            failedOutputRanges.removeAll()
+            lastOutputEnd = -1
+        }
+        lastTrimmedLines = viewport.trimmedLines
+
+        let offset = viewport.trimmedLines + viewport.topRow
+        return failedOutputRanges.compactMap { range in
+            let first = max(range.lowerBound - offset, 0)
+            let last = min(range.upperBound - offset, viewport.rows - 1)
+            return first <= last ? first...last : nil
+        }
+    }
+
+    nonisolated override func bufferActivated(source: Terminal) {
+        super.bufferActivated(source: source)
+        adopt(source)
+        let isAlternate = source.isCurrentBufferAlternate
+        withState { $0.fullScreenProgramIsRunning = isAlternate }
+    }
+
+    nonisolated override func showCursor(source: Terminal) {
+        super.showCursor(source: source)
+        adopt(source)
+    }
+
+    nonisolated override func hideCursor(source: Terminal) {
+        super.hideCursor(source: source)
+        adopt(source)
+    }
+
+    override func scrolled(source: TerminalView, position: Double) {
+        super.scrolled(source: source, position: position)
+        onViewportChange?()
+    }
+
+    override func rangeChanged(source: TerminalView, startY: Int, endY: Int) {
+        super.rangeChanged(source: source, startY: startY, endY: endY)
+        onViewportChange?()
+    }
+
+    func jumpToPrompt(previous: Bool) {
+        if let row = previous ? previousSemanticPromptRow() : nextSemanticPromptRow() {
+            scrollTo(row: row)
+        } else if !previous {
+            scroll(toPosition: 1)
+        }
+        onViewportChange?()
+    }
+
+    func copyLastCommandOutput() -> Bool {
+        guard selectSemanticCommandOutput() else { return false }
+        copy(self)
+        return true
+    }
+
+    override func paste(_ sender: Any) {
+        let pasteboard = NSPasteboard.general
+        guard confirmsRiskyPaste, !fullScreenProgramIsRunning,
+              let text = pasteboard.string(forType: .string),
+              let risk = BrisaTerminalView.pasteRisk(in: text),
+              let window else {
+            super.paste(sender)
+            return
+        }
+
+        let shownChangeCount = pasteboard.changeCount
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "¿Pegar este texto?"
+        alert.informativeText = "\(risk)\n\n\(BrisaTerminalView.pastePreview(of: text))"
+        alert.addButton(withTitle: "Pegar")
+        alert.addButton(withTitle: "Cancelar")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            guard NSPasteboard.general.changeCount == shownChangeCount else {
+                NSSound.beep()
+                return
+            }
+            self?.pasteWithoutConfirmation(sender)
+        }
+    }
+
+    private func pasteWithoutConfirmation(_ sender: Any) {
+        super.paste(sender)
+    }
+
+    private static let lineBreakScalars: Set<UInt32> = [0x0a, 0x0d, 0x0b, 0x0c, 0x85, 0x2028, 0x2029]
+
+    static func lines(of text: String) -> [String] {
+        var lines: [String] = []
+        var current = String.UnicodeScalarView()
+        var previousWasCarriageReturn = false
+        for scalar in text.unicodeScalars {
+            if lineBreakScalars.contains(scalar.value) {
+                if !(scalar.value == 0x0a && previousWasCarriageReturn) {
+                    lines.append(String(current))
+                    current = String.UnicodeScalarView()
+                }
+                previousWasCarriageReturn = scalar.value == 0x0d
+            } else {
+                current.append(scalar)
+                previousWasCarriageReturn = false
+            }
+        }
+        lines.append(String(current))
+        return lines
+    }
+
+    static func pastePreview(of text: String) -> String {
+        let shown = lines(of: text).prefix(8).map { line in
+            String(String.UnicodeScalarView(line.unicodeScalars.map { scalar in
+                let isControl = scalar.value < 0x20 || scalar.value == 0x7f
+                    || (0x80...0x9f).contains(scalar.value)
+                    || (0x202a...0x202e).contains(scalar.value)
+                    || (0x2066...0x2069).contains(scalar.value)
+                return isControl ? "·" : scalar
+            }))
+        }
+        let preview = shown.joined(separator: "\n")
+        return preview.count > 500 ? String(preview.prefix(500)) + "…" : preview
+    }
+
+    static func pasteRisk(in text: String) -> String? {
+        var textLines = lines(of: text)
+        while textLines.last?.isEmpty == true { textLines.removeLast() }
+        let joined = textLines.joined(separator: "\n")
+
+        var reasons: [String] = []
+        if textLines.count > 1 {
+            reasons.append("Tiene \(textLines.count) líneas; cada salto de línea puede ejecutar un comando.")
+        }
+        if joined.unicodeScalars.contains(where: { $0.value < 0x20 && $0.value != 0x0a && $0.value != 0x09 }) {
+            reasons.append("Contiene caracteres de control.")
+        }
+        if joined.range(of: #"(^|[\s;&|])sudo(\s|$)"#, options: .regularExpression) != nil {
+            reasons.append("Contiene sudo.")
+        }
+        if joined.range(of: #"\brm\s+-[a-zA-Z]*[rf]"#, options: .regularExpression) != nil {
+            reasons.append("Contiene un borrado con rm.")
+        }
+        return reasons.isEmpty ? nil : reasons.joined(separator: " ")
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownLocation = event.locationInWindow
+        wasFocusedOnMouseDown = window?.firstResponder === self
+        super.mouseDown(with: event)
+        onFocusRequest?()
+
+        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if event.clickCount == 2, modifiers.isEmpty, let cell = cell(at: event.locationInWindow) {
+            selectToken(at: cell)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        defer { mouseDownLocation = nil }
+
+        guard event.clickCount == 1, let pressed = mouseDownLocation else { return }
+        let released = event.locationInWindow
+        guard hypot(released.x - pressed.x, released.y - pressed.y) < 3,
+              let cell = cell(at: released) else { return }
+
+        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if modifiers == [.command] {
+            if let token = token(at: cell)?.text, !token.contains("://") {
+                onOpenPathRequest?(token)
+            }
+        } else if modifiers.isEmpty {
+            moveShellCursor(to: cell)
+        }
+    }
+
+    private func cell(at locationInWindow: NSPoint) -> (col: Int, row: Int)? {
+        guard let size = cellSize, let viewport = viewportSnapshot() else { return nil }
+        let point = convert(locationInWindow, from: nil)
+        let distanceFromTop = isFlipped ? point.y : bounds.height - point.y
+        let col = Int(point.x / size.width)
+        let row = Int(distanceFromTop / size.height)
+        guard col >= 0, row >= 0, col < viewport.cols, row < viewport.rows else { return nil }
+        return (col, row)
+    }
+
+    private func token(at cell: (col: Int, row: Int)) -> (text: String, first: Int, last: Int)? {
+        let cells: [(text: String, width: Int)]? = readTerminal { terminal in
+            (0..<terminal.cols).map { col in
+                guard let data = terminal.getCharData(col: col, row: cell.row) else { return ("", 1) }
+                let character = terminal.getCharacter(for: data)
+                let text = character == "\u{0}" ? "" : String(character)
+                return (text, Int(data.width))
+            }
+        }
+        guard let cells, cell.col < cells.count else { return nil }
+
+        func isPartOfToken(_ col: Int) -> Bool {
+            let entry = cells[col]
+            if entry.text.isEmpty {
+                return entry.width == 0 && col > 0 && cells[col - 1].width == 2
+            }
+            return !entry.text.contains(where: BrisaTerminalView.tokenSeparators.contains)
+        }
+        guard isPartOfToken(cell.col) else { return nil }
+
+        var first = cell.col
+        var last = cell.col
+        while first > 0, isPartOfToken(first - 1) { first -= 1 }
+        while last < cells.count - 1, isPartOfToken(last + 1) { last += 1 }
+        let text = cells[first...last].map(\.text).joined()
+        return text.isEmpty ? nil : (text, first, last)
+    }
+
+    private func selectToken(at cell: (col: Int, row: Int)) {
+        guard let token = token(at: cell), let viewport = viewportSnapshot() else { return }
+        let row = cell.row + viewport.topRow
+        setSelectionRange(
+            start: Position(col: token.first, row: row),
+            end: Position(col: token.last + 1, row: row)
+        )
+    }
+
+    private func moveShellCursor(to cell: (col: Int, row: Int)) {
+        guard clickMovesCursor, wasFocusedOnMouseDown, isAtPrompt, !selectionActive,
+              !canScroll || scrollPosition >= 1,
+              let start = withState({ $0.promptStart }),
+              let viewport = viewportSnapshot(), !viewport.mouseIsReported else { return }
+
+        let cursor = viewport.cursor
+        let startRow = min(start.row, cursor.y)
+        guard cell.row > startRow || (cell.row == startRow && cell.col >= start.col) else { return }
+
+        let distance = (cell.row - cursor.y) * viewport.cols + (cell.col - cursor.x)
+        guard distance != 0 else { return }
+
+        let sequence = "\u{1b}[\(distance > 0 ? 7772 : 7771)~\(min(abs(distance), 99_999));"
+        send(Array(sequence.utf8))
+    }
+}
