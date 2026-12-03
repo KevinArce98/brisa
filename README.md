@@ -26,14 +26,20 @@ La app está firmada con Developer ID y notarizada por Apple, así que abre sin 
 - Aviso al cerrar con comandos en ejecución, confirmación al pegar texto riesgoso, notificación al terminar comandos largos.
 - Ajustes (Cmd+,) para tema, fuente, cursor, opacidad y atajos. Se guardan en `~/.config/brisa/config.json`.
 
+## Estructura
+
+- `terminal/`: la app de macOS (Swift).
+- `website/`: el sitio web.
+
 ## Compilar
 
 ```bash
-./scripts/build-app.sh        # dist/Brisa.app
-./scripts/build-dmg.sh        # dist/Brisa-<versión>.dmg firmado y notarizado
+cd terminal
+./scripts/build-app.sh        # terminal/dist/Brisa.app
+./scripts/build-dmg.sh        # terminal/dist/Brisa-<versión>.dmg firmado y notarizado
 ```
 
-`build-app.sh` firma con un certificado "Developer ID Application" si lo encuentra en el Llavero y notariza con el perfil de `notarytool` llamado `brisa`. Para compilar rápido sin notarizar: `BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh`.
+`build-app.sh` firma con un certificado "Developer ID Application" si lo encuentra en el Llavero y notariza con el perfil de `notarytool` llamado `brisa`. Para compilar rápido sin notarizar: `BRISA_SKIP_NOTARIZE=1 ./terminal/scripts/build-app.sh`.
 
 ## Créditos
 
@@ -42,4 +48,4 @@ La app está firmada con Developer ID y notarizada por Apple, así que abre sin 
 - [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting), BSD 3-Clause
 - [DM Mono](https://github.com/googlefonts/dm-mono), SIL Open Font License 1.1
 
-Las licencias completas están en `Resources/licenses/`.
+Las licencias completas están en `terminal/Resources/licenses/`.
