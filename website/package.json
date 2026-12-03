@@ -7,7 +7,7 @@
     "dev": "astro dev",
     "build": "astro check && astro build",
     "preview": "astro preview",
-    "deploy": "SITE_URL=https://brisa.aa-kevin.workers.dev npm run build && wrangler deploy"
+    "deploy": "SITE_URL=https://brisa.kevinarias.dev npm run build && wrangler deploy"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.12",

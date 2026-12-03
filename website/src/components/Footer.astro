@@ -1,0 +1,216 @@
+---
+import Glyph from './Glyph.astro';
+import GithubMark from './GithubMark.astro';
+import Logo from './Logo.astro';
+import { app } from '../config';
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  t: Dictionary;
+}
+
+const { t } = Astro.props;
+const f = t.footer;
+const credits = [
+  { name: 'SwiftTerm', href: 'https://github.com/migueldeicaza/SwiftTerm', license: 'MIT' },
+  { name: 'zsh-autosuggestions', href: 'https://github.com/zsh-users/zsh-autosuggestions', license: 'MIT' },
+  { name: 'zsh-syntax-highlighting', href: 'https://github.com/zsh-users/zsh-syntax-highlighting', license: 'BSD-3' },
+  { name: 'DM Mono', href: 'https://github.com/googlefonts/dm-mono', license: 'OFL 1.1' },
+];
+const project = [
+  { label: f.source, href: app.repoUrl, github: true },
+  { label: f.releases, href: `${app.repoUrl}/releases` },
+  { label: t.install.license.replace('{l}', app.license), href: app.licenseUrl },
+];
+const languages = [
+  { code: 'es', name: 'Español', href: '/' },
+  { code: 'en', name: 'English', href: '/en/' },
+];
+---
+
+<footer class="foot">
+  <div class="foot__grid">
+    <div class="foot__brand">
+      <a class="foot__logo" href={t.path}>
+        <Logo id="foot-logo" />
+        <span>Brisa</span>
+      </a>
+      <p>{f.tagline}</p>
+    </div>
+    <nav class="foot__col" aria-labelledby="foot-project">
+      <h2 id="foot-project">{f.project}</h2>
+      <ul>
+        {
+          project.map((item) => (
+            <li>
+              <a href={item.href} target="_blank" rel="noopener noreferrer">
+                {item.github && <GithubMark />}
+                {item.label}
+                <Glyph name="external" />
+                <span class="visually-hidden">{f.newTab}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+    <div class="foot__col">
+      <h2>{f.credits}</h2>
+      <ul>
+        {
+          credits.map((credit) => (
+            <li>
+              <a href={credit.href} target="_blank" rel="noopener noreferrer">
+                {credit.name}
+                <span class="visually-hidden">{f.newTab}</span>
+              </a>
+              <span class="foot__license mono">{credit.license}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <nav class="foot__col" aria-labelledby="foot-language">
+      <h2 id="foot-language">{f.language}</h2>
+      <ul>
+        {
+          languages.map((language) => (
+            <li>
+              <a href={language.href} lang={language.code} hreflang={language.code} aria-current={language.code === t.lang ? 'page' : undefined}>
+                {language.name}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+  </div>
+  <div class="foot__bar">
+    <p>
+      © {app.year} · {f.madeBy}{' '}
+      <a href={app.authorUrl} target="_blank" rel="author noopener noreferrer">
+        {app.author}<span class="visually-hidden"> {f.newTab}</span>
+      </a>
+    </p>
+    <p class="mono">{t.install.version.replace('{v}', app.version)}</p>
+  </div>
+</footer>
+
+<style>
+  .foot {
+    position: relative;
+    z-index: 1;
+    margin-top: clamp(5rem, 13vh, 9rem);
+    padding: clamp(2.5rem, 5vw, 3.5rem) var(--gutter) 2rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.9rem;
+  }
+
+  .foot__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+    gap: 2.5rem clamp(1.5rem, 4vw, 4rem);
+  }
+
+  .foot__logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-family: var(--display);
+    font-size: 1.35rem;
+    font-weight: 800;
+    font-stretch: 110%;
+    text-decoration: none;
+  }
+
+  .foot__logo :global(.logo) {
+    font-size: 2.1rem;
+  }
+
+  .foot__brand p {
+    max-width: 26ch;
+    margin-top: 0.9rem;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+
+  .foot__col h2 {
+    margin-bottom: 1rem;
+    color: var(--fg);
+    font-size: 0.9rem;
+    font-weight: 700;
+  }
+
+  .foot__col ul {
+    display: grid;
+    gap: 0.7rem;
+  }
+
+  .foot__col li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .foot__col a,
+  .foot__bar a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--muted);
+    text-decoration: none;
+    transition: color 0.2s ease-out;
+  }
+
+  .foot__col a:hover,
+  .foot__bar a:hover,
+  .foot__col a[aria-current='page'] {
+    color: var(--fg);
+  }
+
+  .foot__col a :global(.glyph) {
+    font-size: 0.95em;
+    opacity: 0.7;
+  }
+
+  .foot__license {
+    flex: none;
+    color: color-mix(in oklab, var(--muted), var(--bg) 25%);
+    font-size: 0.75rem;
+  }
+
+  .foot__bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.75rem 2rem;
+    margin-top: clamp(2.5rem, 5vw, 3.5rem);
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .foot__bar a {
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-color: var(--line);
+  }
+
+  @media (max-width: 60rem) {
+    .foot__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .foot__brand {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 30rem) {
+    .foot__grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

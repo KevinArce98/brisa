@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import FnRow from './FnRow.astro';
+import Footer from './Footer.astro';
 import Install from './Install.astro';
 import Opening from './Opening.astro';
 import Palette from './Palette.astro';
@@ -29,5 +30,6 @@ const t = dictionaries[Astro.props.locale];
     <Trace t={t} />
     <Install t={t} />
   </main>
+  <Footer t={t} />
   <Palette t={t} />
 </Base>

@@ -2,6 +2,8 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "brisa",
   "compatibility_date": "2026-12-03",
+  "workers_dev": false,
+  "routes": [{ "pattern": "brisa.kevinarias.dev", "custom_domain": true }],
   "assets": {
     "directory": "./dist",
     "not_found_handling": "404-page"

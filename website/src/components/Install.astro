@@ -11,12 +11,6 @@ interface Props {
 
 const { t } = Astro.props;
 const s = t.install;
-const credits = [
-  { name: 'SwiftTerm', href: 'https://github.com/migueldeicaza/SwiftTerm', license: 'MIT' },
-  { name: 'zsh-autosuggestions', href: 'https://github.com/zsh-users/zsh-autosuggestions', license: 'MIT' },
-  { name: 'zsh-syntax-highlighting', href: 'https://github.com/zsh-users/zsh-syntax-highlighting', license: 'BSD 3-Clause' },
-  { name: 'DM Mono', href: 'https://github.com/googlefonts/dm-mono', license: 'OFL 1.1' },
-];
 ---
 
 <section class="block install" id="install">
@@ -50,29 +44,14 @@ const credits = [
   </div>
   <div class="install__source">
     <p>{s.source}</p>
-    <a class="key install__repo" href={app.repoUrl} rel="noopener">
+    <a class="key install__repo" href={app.repoUrl} target="_blank" rel="noopener noreferrer">
       <span>{s.sourceCta}</span>
       <span class="mono install__repo-path">KevinArce98/brisa</span>
+      <span class="visually-hidden">{t.footer.newTab}</span>
     </a>
   </div>
 </section>
 
-<footer class="foot">
-  <p>
-    {t.footer.credits}{' '}
-    {
-      credits.map((credit, index) => (
-        <>
-          <a href={credit.href} rel="noopener">{credit.name}</a> ({credit.license}){index < credits.length - 1 ? ', ' : '.'}
-        </>
-      ))
-    }
-  </p>
-  <p>
-    © {app.year} <a href={app.authorUrl} rel="author noopener">{app.author}</a>. <a href={app.licenseUrl} rel="noopener">{s.license.replace('{l}', app.license)}</a>.{' '}
-    <a href={t.otherPath} lang={t.otherLabel.toLowerCase()}>{t.otherName}</a>
-  </p>
-</footer>
 
 <style>
   .install__grid {
@@ -196,28 +175,6 @@ const credits = [
     color: var(--muted);
     font-size: 0.8rem;
     font-weight: 400;
-  }
-
-  .foot {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 1rem 3rem;
-    margin-top: clamp(5rem, 13vh, 9rem);
-    padding: 1.5rem var(--gutter) 2.5rem;
-    border-top: 1px solid var(--line);
-    color: var(--muted);
-    font-size: 0.85rem;
-  }
-
-  .foot p:first-child {
-    max-width: 62ch;
-  }
-
-  .foot a:hover {
-    color: var(--fg);
   }
 
   @media (max-width: 60rem) {

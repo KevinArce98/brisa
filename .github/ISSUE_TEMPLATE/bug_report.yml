@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in Brisa does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Brisa
+        2. Run ...
+    validations:
+      required: true
+  - type: input
+    id: brisa
+    attributes:
+      label: Brisa version
+      placeholder: "0.3.1"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "15.2"
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Shell setup
+      description: Anything in your ~/.zshrc or ~/.config/brisa/config.json that might matter.

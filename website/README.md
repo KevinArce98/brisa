@@ -11,13 +11,13 @@ npm run preview
 
 ## Deploy
 
-Hosted on Cloudflare (Pages, now served as Workers static assets) at https://brisa.aa-kevin.workers.dev, configured in `wrangler.jsonc`.
+Hosted on Cloudflare (Pages, now served as Workers static assets) at https://brisa.kevinarias.dev (custom domain on the `kevinarias.dev` Cloudflare zone), configured in `wrangler.jsonc`. The `workers.dev` URL is turned off so the site has one address.
 
 ```bash
 CLOUDFLARE_ACCOUNT_ID=<account id> npm run deploy
 ```
 
-`npm run deploy` builds with `SITE_URL` set to the production URL and uploads `dist/` with Wrangler. The account ID is needed only because the logged-in Cloudflare user has access to more than one account. Change the URL in the `deploy` script if the site moves to a custom domain.
+`npm run deploy` builds with `SITE_URL` set to the production URL and uploads `dist/` with Wrangler. The account ID is needed only because the logged-in Cloudflare user has access to more than one account. Change the URL in the `deploy` script and the route in `wrangler.jsonc` if the domain changes.
 
 ## Before deploying
 

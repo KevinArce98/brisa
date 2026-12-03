@@ -1,8 +1,8 @@
 ---
 import Glyph from './Glyph.astro';
+import GithubMark from './GithubMark.astro';
 import Logo from './Logo.astro';
 import { app } from '../config';
-import { themes } from '../data/themes';
 import type { Dictionary } from '../i18n';
 
 interface Props {
@@ -20,52 +20,30 @@ const links = [
 ---
 
 <header class="fn">
-  <a class="key fn__key fn__esc" href={t.path} aria-label={`Brisa, ${t.nav.home}`}>
+  <a class="fn__brand" href={t.path} aria-label={`Brisa, ${t.nav.home}`}>
     <Logo id="fn-logo" />
     <span>Brisa</span>
   </a>
   <nav class="fn__nav" aria-label={t.nav.label}>
     <ul>
       {
-        links.map((link, index) => (
+        links.map((link) => (
           <li>
-            <a class="key fn__key" href={link.href}>
-              <span class="fn__legend mono" aria-hidden="true">F{index + 1}</span>
-              {link.label}
-            </a>
+            <a href={link.href}>{link.label}</a>
           </li>
         ))
       }
     </ul>
   </nav>
   <div class="fn__tools">
-    <div class="fn__themes" role="group" aria-label={t.nav.themeGroup}>
-      {
-        themes.map((theme, index) => (
-          <button
-            class="key fn__swatch"
-            type="button"
-            data-theme={theme.id}
-            data-action={`theme:${theme.id}`}
-            aria-pressed={index === 0 ? 'true' : 'false'}
-            aria-label={t.themes.pick.replace('{name}', theme.name)}
-            title={theme.name}
-          >
-            <i />
-          </button>
-        ))
-      }
-    </div>
-    <a class="key fn__key fn__github" href={app.repoUrl} rel="noopener" aria-label={t.nav.github} title="GitHub">
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"></path>
-      </svg>
+    <a class="fn__icon" href={app.repoUrl} target="_blank" rel="noopener noreferrer" aria-label={t.nav.github} title="GitHub">
+      <GithubMark />
     </a>
-    <a class="key fn__key fn__lang mono" href={t.otherPath} hreflang={t.otherLabel.toLowerCase()} lang={t.otherLabel.toLowerCase()} aria-label={t.nav.language}>
+    <a class="fn__icon fn__lang" href={t.otherPath} hreflang={t.otherLabel.toLowerCase()} lang={t.otherLabel.toLowerCase()} aria-label={t.nav.language}>
       {t.otherLabel}
     </a>
-    <button class="key fn__key fn__palette" type="button" data-action="palette" aria-label={t.nav.palette} aria-keyshortcuts="Meta+Shift+P">
-      <Glyph name="cmd" /><Glyph name="shift" /><span class="mono">P</span>
+    <button class="key fn__palette" type="button" data-action="palette" aria-label={t.nav.palette} aria-keyshortcuts="Meta+Shift+P">
+      <Glyph name="cmd" /><Glyph name="shift" /><span>P</span>
     </button>
   </div>
 </header>
@@ -77,9 +55,9 @@ const links = [
     z-index: 20;
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 2rem;
     padding: 0.9rem var(--gutter) 1.4rem;
-    font-size: 0.875rem;
+    font-size: 0.9rem;
     font-weight: 600;
     pointer-events: none;
   }
@@ -96,110 +74,83 @@ const links = [
     pointer-events: auto;
   }
 
-  .fn__key {
-    --depth: 0.28rem;
-    --key-r: 0.65rem;
-    height: 2.6rem;
-    padding: 0 0.85rem;
+  .fn__brand {
+    display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    white-space: nowrap;
-  }
-
-  .fn__esc {
+    gap: 0.55rem;
     font-family: var(--display);
-    font-size: 1.05rem;
+    font-size: 1.15rem;
     font-weight: 800;
     font-stretch: 110%;
-    padding-left: 0.6rem;
+    text-decoration: none;
   }
 
-  .fn__esc :global(.logo) {
-    font-size: 1.75rem;
-  }
-
-  .fn__nav {
-    margin-left: 0.6rem;
+  .fn__brand :global(.logo) {
+    font-size: 1.9rem;
   }
 
   .fn__nav ul {
     display: flex;
-    gap: 0.6rem;
+    gap: 1.6rem;
   }
 
-  .fn__legend {
-    color: color-mix(in oklab, var(--fg), var(--key-face) 22%);
-    font-size: 0.7rem;
-    font-weight: 400;
+  .fn__nav a,
+  .fn__icon {
+    color: var(--muted);
+    text-decoration: none;
+    transition: color 0.2s ease-out;
+  }
+
+  .fn__nav a:hover,
+  .fn__icon:hover {
+    color: var(--fg);
   }
 
   .fn__tools {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 1.25rem;
     margin-left: auto;
   }
 
-  .fn__themes {
-    display: flex;
-    gap: 0.45rem;
-    margin-right: 0.4rem;
-  }
-
-  .fn__swatch {
-    --depth: 0.28rem;
-    --key-r: 0.65rem;
-    --face: var(--bg);
-    width: 2.6rem;
-    height: 2.6rem;
+  .fn__icon {
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    outline: 1px solid var(--line);
-    outline-offset: -1px;
+    min-width: 2.25rem;
+    height: 2.25rem;
+    font-size: 1.1rem;
   }
 
-  .fn__swatch i {
-    width: 0.95rem;
-    height: 0.95rem;
-    border-radius: 0.3rem;
-    background: var(--cursor);
-  }
-
-  .fn__swatch[aria-pressed='true'] {
-    --press: calc(var(--depth) - 2px);
-  }
-
-  .fn__swatch:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 4px;
-  }
-
-  .fn__github {
-    width: 2.6rem;
-    justify-content: center;
-    padding: 0;
-  }
-
-  .fn__github svg {
-    width: 1.15rem;
-    height: 1.15rem;
-    fill: currentColor;
+  .fn__lang {
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    font-weight: 500;
   }
 
   .fn__palette {
+    --depth: 0.28rem;
+    --key-r: 0.65rem;
+    height: 2.5rem;
+    padding: 0 0.85rem;
+    align-items: center;
     gap: 0.3rem;
     font-size: 1rem;
   }
 
-  .fn__palette .mono {
+  .fn__palette span {
+    font-family: var(--mono);
     font-size: 0.9rem;
     font-weight: 500;
   }
 
-  @media (max-width: 68rem) {
-    .fn__nav,
-    .fn__themes {
+  @media (max-width: 60rem) {
+    .fn__nav {
       display: none;
+    }
+
+    .fn__tools {
+      gap: 0.75rem;
     }
   }
 </style>

@@ -19,7 +19,6 @@ export const es = {
     speed: 'Rendimiento',
     install: 'Instalar',
     palette: 'Abrir la paleta de comandos',
-    themeGroup: 'Tema del sitio',
     language: 'Read this site in English',
     github: 'Código de Brisa en GitHub',
   },
@@ -189,7 +188,14 @@ export const es = {
     iconAlt: 'Icono de Brisa: dos ráfagas de viento sobre un prompt con cursor verde menta',
   },
   footer: {
-    credits: 'Brisa se apoya en',
+    tagline: 'La terminal para macOS que ya viene lista.',
+    project: 'Proyecto',
+    source: 'Código fuente',
+    releases: 'Versiones',
+    credits: 'Créditos',
+    language: 'Idioma',
+    madeBy: 'Hecho por',
+    newTab: '(se abre en otra pestaña)',
   },
   palette: {
     title: 'Paleta de comandos',

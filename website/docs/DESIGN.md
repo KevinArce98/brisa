@@ -248,9 +248,9 @@ A single full-width column with a fluid gutter (`clamp(1rem, 2.8vw, 2.5rem)`) an
 
 Each section follows the same order: a poster chord (two or three keys, left-aligned), the headline, the lede, then the working material. Where a section has two parts they sit in a two-column grid with a `clamp(2rem, 5vw, 5rem)` column gap, text on one side and the instrument on the other, aligned to the bottom edge. Keys in a row are separated by 0.6rem at control scale and by a fluid gap at poster scale.
 
-The header is a sticky function row: brand key, F1 to F5 section keys, theme swatch keys, language key, palette key. It has no bar; the ground fades out beneath it so content scrolls under the keys.
+The header is a quiet sticky row: the logo and wordmark as plain text, section links as muted text, then a GitHub mark, the language code and the palette key, which is the only raised key in the header. It has no bar; the ground fades out beneath it so content scrolls under it. Theme switching lives in the themes section and the palette, not the header. The footer is a four-column grid (brand and tagline, project links, credits with their licenses, language) above a bar with the copyright, the author link and the version; external links open in a new tab and carry a small arrow glyph.
 
-Responsive behaviour: two-column grids collapse to one column at 60rem (hero foot at 52rem); tiled panes stack in source order at 56rem; below 68rem the function row keeps only the brand, language and palette keys. Poster keys scale with the viewport through clamps rather than changing layout. Where hover is unavailable the keyboard hint is replaced by a touch hint.
+Responsive behaviour: two-column grids collapse to one column at 60rem (hero foot at 52rem); tiled panes stack in source order at 56rem; below 60rem the header keeps only the brand, GitHub mark, language code and palette key, and the footer grid drops to two columns, then one at 30rem. Poster keys scale with the viewport through clamps rather than changing layout. Where hover is unavailable the keyboard hint is replaced by a touch hint.
 
 ## Elevation & Depth
 
@@ -308,7 +308,7 @@ One component at every scale; size, radius and lip depth are set per use, behavi
 - **Focus:** the global 2px accent outline, offset 4px.
 
 ### Navigation
-- **Style:** the function row described in Layout. Section links are function keys labelled F1 to F5, the brand is an Esc-position key with the logo, themes are square keys showing the theme's ground with a dot of its cursor colour, and the current theme's key stays pressed.
+- **Style:** the quiet row described in Layout. Only the palette key is a key; everything else is text, so the poster keys below keep the page's weight.
 - **Mobile:** section and theme keys leave the row; the palette key remains and the palette carries every destination and action.
 
 ### Command Palette

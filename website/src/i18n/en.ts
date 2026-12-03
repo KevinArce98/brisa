@@ -21,7 +21,6 @@ export const en: Dictionary = {
     speed: 'Performance',
     install: 'Install',
     palette: 'Open the command palette',
-    themeGroup: 'Site theme',
     language: 'Leer este sitio en español',
     github: 'Brisa source code on GitHub',
   },
@@ -191,7 +190,14 @@ export const en: Dictionary = {
     iconAlt: 'Brisa icon: two wind streaks above a prompt with a mint green cursor',
   },
   footer: {
-    credits: 'Brisa stands on',
+    tagline: 'The macOS terminal that arrives ready.',
+    project: 'Project',
+    source: 'Source code',
+    releases: 'Releases',
+    credits: 'Credits',
+    language: 'Language',
+    madeBy: 'Made by',
+    newTab: '(opens in a new tab)',
   },
   palette: {
     title: 'Command palette',

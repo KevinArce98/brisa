@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Astro (chosen by the owner), static output. Site lives in `website/`. Bilingual: Spanish (default) and English, using Astro i18n routing. Hosting undecided between Cloudflare Pages and Vercel; the build must stay host-agnostic.
+Astro (chosen by the owner), static output. Site lives in `website/`. Bilingual: Spanish (default) and English, using Astro i18n routing. Hosted on Cloudflare (Workers static assets) at https://brisa.kevinarias.dev; the build stays plain static output.
 
 ## Users
 

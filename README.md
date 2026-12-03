@@ -1,55 +1,86 @@
-# Brisa
+<p align="center">
+  <img src="website/src/assets/brisa-icon.png" width="128" height="128" alt="Brisa icon">
+</p>
 
-Terminal ligera para macOS, escrita en Swift sobre [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). Trae integrado lo que normalmente se instala aparte: atajos de edición tipo Warp, sugerencias, resaltado de sintaxis, prompt con git y búsqueda de historial. No instala nada en el sistema ni toca tu `.zshrc`.
+<h1 align="center">Brisa</h1>
 
-## Requisitos
+<p align="center">
+  The macOS terminal that arrives ready.<br>
+  <a href="https://github.com/KevinArce98/brisa/releases/latest">Download</a> ·
+  <a href="https://brisa.kevinarias.dev/en/">Website</a> ·
+  <a href="README.es.md">Español</a>
+</p>
 
-- macOS 13 o superior
-- zsh (el shell por defecto de macOS)
+<p align="center">
+  <a href="https://github.com/KevinArce98/brisa/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/KevinArce98/brisa"></a>
+  <img alt="macOS 13 or later" src="https://img.shields.io/badge/macOS-13%2B-blue">
+  <a href="LICENSE"><img alt="GPL-3.0 license" src="https://img.shields.io/github/license/KevinArce98/brisa"></a>
+</p>
 
-## Instalación
+A lightweight terminal for macOS, written in Swift on top of [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). It ships with what you would normally install separately: Warp-style line editing, autosuggestions, syntax highlighting, a git-aware prompt and history search. It installs nothing on your system and never touches your `.zshrc`.
 
-1. Descarga `Brisa-<versión>.dmg` desde [Releases](https://github.com/KevinArce98/brisa/releases/latest).
-2. Ábrelo y arrastra Brisa a Aplicaciones.
+The app's interface is in Spanish.
 
-La app está firmada con Developer ID y notarizada por Apple, así que abre sin avisos.
+## Requirements
 
-## Funciones
+- macOS 13 or later, Apple Silicon
+- zsh (the default macOS shell)
 
-- Pestañas, ventanas y paneles divididos (Cmd+D, Cmd+Shift+D), con restauración al reabrir.
-- Edición de la línea de comando: Cmd/Opción + flechas, selección con Shift, Cmd+C/X/Z, clic para mover el cursor.
-- Sugerencias del historial (→ para aceptar), resaltado de sintaxis y búsqueda de historial con Ctrl+R.
-- Prompt de dos líneas con carpeta, rama y estado de git (calculado en segundo plano) y duración de comandos.
-- Bloques por comando: Cmd+↑/↓ salta entre comandos, Cmd+Shift+C copia la última salida, marca en salidas fallidas.
-- Paleta de comandos (Cmd+Shift+P), salto a carpetas frecuentes con `z`, terminal rápida global (Ctrl+Opción+Espacio).
-- Búsqueda en pantalla (Cmd+F), Cmd+clic para abrir rutas, imágenes en línea con `imgcat`.
-- Aviso al cerrar con comandos en ejecución, confirmación al pegar texto riesgoso, notificación al terminar comandos largos.
-- Ajustes (Cmd+,) para tema, fuente, cursor, opacidad y atajos. Se guardan en `~/.config/brisa/config.json`.
+## Install
 
-## Estructura
+1. Download `Brisa-<version>.dmg` from [Releases](https://github.com/KevinArce98/brisa/releases/latest).
+2. Open it and drag Brisa to Applications.
 
-- `terminal/`: la app de macOS (Swift).
-- `website/`: el sitio web.
+The app is signed with a Developer ID and notarized by Apple, so it opens without warnings.
 
-## Compilar
+## Features
+
+- Tabs, windows and split panes (Cmd+D, Cmd+Shift+D), restored when you reopen the app.
+- Command-line editing: Cmd/Option + arrows, Shift selection, Cmd+C/X/Z, click to move the cursor.
+- History suggestions (→ to accept), syntax highlighting and history search with Ctrl+R.
+- Two-line prompt with folder, git branch and status (computed in the background) and command duration.
+- Command blocks: Cmd+↑/↓ jumps between commands, Cmd+Shift+C copies the last output, failed outputs are marked.
+- Command palette (Cmd+Shift+P), jump to frequent folders with `z`, global quick terminal (Ctrl+Option+Space).
+- On-screen search (Cmd+F), Cmd+click to open paths, inline images with `imgcat`.
+- Warning when closing with running commands, confirmation before pasting risky text, notification when long commands finish.
+- Settings (Cmd+,) for theme, font, cursor, opacity and shortcuts, saved to `~/.config/brisa/config.json`.
+
+## Project structure
+
+- `terminal/`: the macOS app (Swift).
+- `website/`: the website (Astro), live at https://brisa.kevinarias.dev. Its product and design notes are in `website/docs/`.
+
+## Build from source
+
+Requires Xcode 15 or later (Swift 5.9).
 
 ```bash
 cd terminal
-./scripts/build-app.sh        # terminal/dist/Brisa.app
-./scripts/build-dmg.sh        # terminal/dist/Brisa-<versión>.dmg firmado y notarizado
+BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh   # terminal/dist/Brisa.app
 ```
 
-`build-app.sh` firma con un certificado "Developer ID Application" si lo encuentra en el Llavero y notariza con el perfil de `notarytool` llamado `brisa`. Para compilar rápido sin notarizar: `BRISA_SKIP_NOTARIZE=1 ./terminal/scripts/build-app.sh`.
+### Releasing
 
-## Licencia
+```bash
+./scripts/build-app.sh   # signs with "Developer ID Application" and notarizes with the notarytool profile "brisa"
+./scripts/build-dmg.sh   # terminal/dist/Brisa-<version>.dmg, signed and notarized
+```
 
-Brisa se distribuye bajo la [GNU General Public License v3.0](LICENSE).
+Upload the DMG to the `v<version>` release and bump `version` in `website/src/config.ts`.
 
-## Créditos
+## Contributing
+
+Issues and pull requests are welcome. For larger changes, open an issue first to discuss them.
+
+## License
+
+Brisa is released under the [GNU General Public License v3.0](LICENSE).
+
+## Credits
 
 - [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), MIT
 - [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions), MIT
 - [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting), BSD 3-Clause
 - [DM Mono](https://github.com/googlefonts/dm-mono), SIL Open Font License 1.1
 
-Las licencias completas están en `terminal/Resources/licenses/`.
+The full license texts are in `terminal/Resources/licenses/`.
