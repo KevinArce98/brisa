@@ -9,7 +9,7 @@ Terminal ligera para macOS, escrita en Swift sobre [SwiftTerm](https://github.co
 
 ## Instalación
 
-1. Descarga `Brisa-<versión>.dmg` desde Releases.
+1. Descarga `Brisa-<versión>.dmg` desde [Releases](https://github.com/KevinArce98/brisa/releases/latest).
 2. Ábrelo y arrastra Brisa a Aplicaciones.
 
 La app está firmada con Developer ID y notarizada por Apple, así que abre sin avisos.
@@ -40,6 +40,10 @@ cd terminal
 ```
 
 `build-app.sh` firma con un certificado "Developer ID Application" si lo encuentra en el Llavero y notariza con el perfil de `notarytool` llamado `brisa`. Para compilar rápido sin notarizar: `BRISA_SKIP_NOTARIZE=1 ./terminal/scripts/build-app.sh`.
+
+## Licencia
+
+Brisa se distribuye bajo la [GNU General Public License v3.0](LICENSE).
 
 ## Créditos
 

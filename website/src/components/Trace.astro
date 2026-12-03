@@ -1,0 +1,150 @@
+---
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  t: Dictionary;
+}
+
+const { t } = Astro.props;
+const s = t.trace;
+const tones = ['coral', 'sand', 'lilac', 'blue', 'accent', 'coral', 'sand'];
+---
+
+<section class="block trace" id="trace">
+  <div class="trace__proof">
+    <p class="trace__zero">
+      <span class="key trace__num" data-key="0" aria-hidden="true">
+        <span class="mono trace__legend">{s.legend}</span>
+        <span>{s.zero}</span>
+      </span>
+      <span class="trace__text"><span class="visually-hidden">{s.zero}</span> {s.zeroText}</span>
+    </p>
+    <p class="trace__file mono">
+      <span>{s.file}</span>
+      <span class="trace__state">{s.fileState}</span>
+    </p>
+  </div>
+  <div class="trace__copy">
+    <h2 class="block__title">{s.title}</h2>
+    <p class="block__lede">{s.lede}</p>
+    <ul class="trace__gone" aria-label={s.goneLabel}>
+      {
+        s.gone.map((item, index) => (
+          <li class="key" data-tone={tones[index]} style={`--i:${index}`}>
+            {item}
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .trace {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    align-items: start;
+    gap: 3rem clamp(2rem, 5vw, 5rem);
+  }
+
+  .trace__gone {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.1rem 0.8rem;
+    max-width: 46rem;
+    margin-top: 2.5rem;
+  }
+
+  .trace__gone li {
+    --depth: 0.4rem;
+    --key-r: 0.8rem;
+    padding: 0.8rem 1.1rem;
+    font-weight: 700;
+    line-height: 1.1;
+    text-decoration: line-through;
+    text-decoration-thickness: 0.12em;
+  }
+
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .trace__gone li {
+        text-decoration: none;
+        animation: blow linear both;
+        animation-timeline: view();
+        animation-range: cover calc(58% + var(--i) * 3%) cover calc(80% + var(--i) * 3%);
+      }
+    }
+  }
+
+  @keyframes blow {
+    to {
+      translate: 70vw -11vw;
+      rotate: calc(18deg + var(--i) * 7deg);
+      opacity: 0;
+    }
+  }
+
+  .trace__zero {
+    display: flex;
+    align-items: flex-end;
+    gap: clamp(1rem, 2vw, 1.5rem);
+  }
+
+  .trace__num {
+    --depth: 1rem;
+    --key-r: 2rem;
+    width: clamp(7.5rem, 18vw, 15rem);
+    aspect-ratio: 1 / 1.05;
+    flex: none;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: clamp(0.9rem, 1.6vw, 1.5rem);
+    font-family: var(--display);
+    font-size: clamp(4.2rem, 11vw, 9.5rem);
+    font-weight: 800;
+    font-stretch: 115%;
+    line-height: 0.8;
+  }
+
+  .trace__legend {
+    font-size: 0.95rem;
+    font-weight: 400;
+    line-height: 1;
+    opacity: 0.75;
+  }
+
+  .trace__num > span:last-child {
+    align-self: flex-end;
+  }
+
+  .trace__text {
+    min-width: 0;
+    max-width: 11ch;
+    padding-bottom: 1rem;
+    font-family: var(--display);
+    font-size: clamp(1.3rem, 1rem + 1.6vw, 2.2rem);
+    font-weight: 800;
+    font-stretch: 105%;
+    line-height: 1.05;
+  }
+
+  .trace__file {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 2.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.95rem;
+  }
+
+  .trace__state {
+    color: var(--c2);
+  }
+
+  @media (max-width: 60rem) {
+    .trace {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

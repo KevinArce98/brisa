@@ -1,0 +1,381 @@
+---
+import { getCollection } from 'astro:content';
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  t: Dictionary;
+}
+
+const { t } = Astro.props;
+const s = t.speed;
+const apps = ['terminal', 'iterm', 'brisa'] as const;
+type MetricId = keyof typeof s.metrics;
+const entries = await getCollection('benchmarks');
+const order: MetricId[] = ['burst', 'log', 'idle', 'wakeups', 'memIdle', 'memPeak', 'memAfter'];
+const metrics = entries.map((entry) => ({ id: entry.id as MetricId, ...entry.data })).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+const format = (value: number, decimals: number, unit: string) => {
+  const number = new Intl.NumberFormat(t.lang, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value);
+  return unit ? `${number} ${unit}` : number;
+};
+const first = metrics[0];
+const firstMax = Math.max(first.terminal, first.iterm, first.brisa);
+const payload = metrics.map((metric) => ({ ...metric, label: s.metrics[metric.id], note: s.notes[metric.id] }));
+---
+
+<section class="block speed" id="speed">
+  <brisa-bench data-lang={t.lang} data-metrics={JSON.stringify(payload)} data-strings={JSON.stringify({ versus: s.versus, percent: s.percent, more: s.more, tie: s.tie, apps: s.apps })}>
+    <div class="bench__picker" role="group" aria-label={s.pick}>
+      {
+        metrics.map((metric, index) => (
+          <button class="key bench__num" type="button" data-key={String(index + 1)} data-metric={metric.id} aria-pressed={index === 0 ? 'true' : 'false'} aria-label={s.metrics[metric.id]}>
+            <span class="poster__legend" aria-hidden="true">{s.short[metric.id]}</span>
+            <span class="poster__letter" aria-hidden="true">{index + 1}</span>
+          </button>
+        ))
+      }
+    </div>
+    <div class="bench__copy">
+      <h2 class="block__title">{s.title}</h2>
+      <p class="block__lede">{s.lede}</p>
+    </div>
+    <div class="bench__chart" aria-live="polite">
+      <h3 class="bench__label" data-label>{s.metrics[first.id]}</h3>
+      {
+        apps.map((app) => (
+          <div class="bench__row" data-app={app}>
+            <span class="bench__app">{s.apps[app]}</span>
+            <span class="bench__track">
+              <span class="key bench__bar" data-tone={app === 'brisa' ? 'mint' : undefined} style={`--size:${(first[app] / firstMax) * 100}%`} />
+            </span>
+            <span class="bench__value mono">
+              <span data-value>{format(first[app], first.decimals, first.unit)}</span>
+              <span data-caveat hidden={!(app === 'iterm' && first.itermCaveat)}>*</span>
+            </span>
+          </div>
+        ))
+      }
+      <p class="bench__verdict" data-verdict></p>
+      <p class="bench__note">
+        <span data-note>{s.notes[first.id]}</span>
+        {s.lowerIsBetter}
+      </p>
+    </div>
+  </brisa-bench>
+  <details class="speed__table">
+    <summary>{s.table}</summary>
+    <div class="speed__scroll">
+      <table class="mono">
+        <caption class="visually-hidden">{s.caption}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{s.metricHeader}</th>
+            {apps.map((app) => <th scope="col">{s.apps[app]}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {
+            metrics.map((metric) => (
+              <tr>
+                <th scope="row">{s.metrics[metric.id]}</th>
+                {apps.map((app) => (
+                  <td class:list={{ best: app === 'brisa' }}>
+                    {format(metric[app], metric.decimals, metric.unit)}
+                    {app === 'iterm' && metric.itermCaveat ? '*' : ''}
+                  </td>
+                ))}
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </details>
+  <p class="speed__foot">* {s.caveat} {s.source}</p>
+</section>
+
+<style>
+  brisa-bench {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 2.5rem clamp(2rem, 5vw, 5rem);
+  }
+
+  .bench__picker {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: clamp(0.35rem, 1.2vw, 1rem);
+  }
+
+  .bench__num {
+    --depth: clamp(0.35rem, 1vw, 0.9rem);
+    --key-r: clamp(0.6rem, 2vw, 1.75rem);
+    flex: 1 1 0;
+    min-width: 0;
+    aspect-ratio: 1 / 0.95;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: clamp(0.4rem, 1.2vw, 1.1rem);
+    font-size: clamp(1.5rem, 6vw, 5.5rem);
+  }
+
+  .bench__num[aria-pressed='true'] {
+    --press: calc(var(--depth) - 2px);
+    --face: var(--accent);
+    --ink: var(--on-accent);
+  }
+
+  .bench__label {
+    font-size: 1.15rem;
+    font-weight: 700;
+  }
+
+  .bench__chart {
+    display: grid;
+    gap: 1.6rem;
+  }
+
+  .bench__row {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr) 6.5rem;
+    align-items: center;
+    gap: 1rem;
+    font-weight: 600;
+  }
+
+  .bench__track {
+    display: flex;
+    padding-bottom: 0.5rem;
+  }
+
+  .bench__bar {
+    --depth: 0.5rem;
+    --key-r: 0.7rem;
+    width: max(1.4rem, var(--size));
+    height: clamp(2.6rem, 6vw, 4rem);
+    transition:
+      width 0.8s var(--out),
+      --press 0.5s var(--spring);
+  }
+
+  .bench__row:not([data-app='brisa']) .bench__bar {
+    --face: color-mix(in oklab, var(--bg), var(--fg) 55%);
+  }
+
+  .bench__row[data-app='brisa'] {
+    color: var(--c2);
+  }
+
+  .bench__value {
+    font-size: 1.1rem;
+    font-weight: 500;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .bench__verdict {
+    margin-top: 0.6rem;
+    font-family: var(--display);
+    font-size: clamp(1.4rem, 1rem + 1.8vw, 2.3rem);
+    font-weight: 800;
+    font-stretch: 105%;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  .bench__verdict :global(small) {
+    display: block;
+    margin-top: 0.35rem;
+    color: var(--muted);
+    font-family: var(--text);
+    font-size: 1.05rem;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+
+  .bench__note,
+  .speed__foot {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .speed__table {
+    margin-top: 3rem;
+  }
+
+  summary::marker {
+    color: var(--accent);
+  }
+
+  summary {
+    width: fit-content;
+    cursor: pointer;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .speed__scroll {
+    margin-top: 1.25rem;
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    min-width: 34rem;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+
+  th,
+  td {
+    padding: 0.7rem 1rem 0.7rem 0;
+    border-bottom: 1px solid var(--line);
+    font-weight: 400;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  th:first-child {
+    text-align: left;
+    white-space: normal;
+  }
+
+  thead th {
+    color: var(--muted);
+  }
+
+  .best {
+    color: var(--c2);
+  }
+
+  .speed__foot {
+    margin-top: 1.5rem;
+  }
+
+  @media (max-width: 60rem) {
+    brisa-bench {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .bench__picker {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.9rem 0.6rem;
+    }
+
+    .bench__num {
+      --depth: 0.3rem;
+      --key-r: 0.7rem;
+      aspect-ratio: auto;
+      flex-direction: row-reverse;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.7rem;
+      padding: 0.7rem 0.8rem;
+      font-size: 1.5rem;
+    }
+
+    .bench__num :global(.poster__legend) {
+      align-self: center;
+      font-size: 0.8rem;
+    }
+
+    .bench__row {
+      grid-template-columns: 4.6rem minmax(0, 1fr) 5.4rem;
+      gap: 0.7rem;
+    }
+
+    .bench__value {
+      font-size: 0.95rem;
+    }
+  }
+</style>
+
+<script>
+  interface Metric {
+    id: string;
+    unit: string;
+    decimals: number;
+    terminal: number;
+    iterm: number;
+    brisa: number;
+    itermCaveat: boolean;
+    label: string;
+    note: string;
+  }
+
+  interface Strings {
+    versus: string;
+    percent: string;
+    more: string;
+    tie: string;
+    apps: Record<string, string>;
+  }
+
+  class BrisaBench extends HTMLElement {
+    private metrics: Metric[] = [];
+    private strings!: Strings;
+    private visible = false;
+    private onKey = (event: KeyboardEvent) => this.pressed(event);
+
+    connectedCallback() {
+      this.metrics = JSON.parse(this.dataset.metrics!);
+      this.strings = JSON.parse(this.dataset.strings!);
+      this.querySelectorAll<HTMLButtonElement>('[data-metric]').forEach((button, index) => button.addEventListener('click', () => this.show(index)));
+      new IntersectionObserver(([entry]) => (this.visible = entry.isIntersecting), { threshold: 0.3 }).observe(this);
+      document.addEventListener('keydown', this.onKey);
+      this.show(0);
+    }
+
+    disconnectedCallback() {
+      document.removeEventListener('keydown', this.onKey);
+    }
+
+    private pressed(event: KeyboardEvent) {
+      if (!this.visible || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.target instanceof HTMLElement && event.target.matches('input, textarea')) return;
+      const index = Number(event.key) - 1;
+      if (index >= 0 && index < this.metrics.length) this.show(index);
+    }
+
+    private number(value: number, decimals: number, trim = false) {
+      return new Intl.NumberFormat(this.dataset.lang, { minimumFractionDigits: trim ? 0 : decimals, maximumFractionDigits: decimals }).format(value);
+    }
+
+    private compare(metric: Metric, rival: 'iterm' | 'terminal') {
+      const ratio = metric[rival] / metric.brisa;
+      const name = this.strings.apps[rival];
+      const fill = (template: string, value: string) => template.replace('{x}', value).replace('{name}', name);
+      if (ratio >= 2) return fill(this.strings.versus, this.number(ratio, ratio >= 10 ? 0 : 1, true));
+      const percent = Math.round((1 - 1 / ratio) * 100);
+      if (percent >= 3) return fill(this.strings.percent, String(percent));
+      if (percent <= -3) return fill(this.strings.more, String(-percent));
+      return fill(this.strings.tie, '');
+    }
+
+    private show(index: number) {
+      const metric = this.metrics[index];
+      const max = Math.max(metric.terminal, metric.iterm, metric.brisa);
+      this.querySelectorAll('[data-metric]').forEach((button, position) => button.setAttribute('aria-pressed', String(position === index)));
+      this.querySelectorAll<HTMLElement>('.bench__row').forEach((row) => {
+        const app = row.dataset.app as 'terminal' | 'iterm' | 'brisa';
+        const value = this.number(metric[app], metric.decimals);
+        row.querySelector<HTMLElement>('.bench__bar')!.style.setProperty('--size', `${(metric[app] / max) * 100}%`);
+        row.querySelector('[data-value]')!.textContent = metric.unit ? `${value} ${metric.unit}` : value;
+        row.querySelector<HTMLElement>('[data-caveat]')!.hidden = !(app === 'iterm' && metric.itermCaveat);
+      });
+      const verdict = this.querySelector('[data-verdict]')!;
+      verdict.textContent = this.compare(metric, 'iterm');
+      const second = document.createElement('small');
+      second.textContent = this.compare(metric, 'terminal');
+      verdict.append(second);
+      this.querySelector('[data-label]')!.textContent = metric.label;
+      this.querySelector('[data-note]')!.textContent = metric.note ? `${metric.note} ` : '';
+    }
+  }
+
+  customElements.define('brisa-bench', BrisaBench);
+</script>

@@ -1,0 +1,39 @@
+---
+import Base from '../layouts/Base.astro';
+import { dictionaries } from '../i18n';
+
+const t = dictionaries.es;
+---
+
+<Base t={t} title={`404 · ${t.notFound.title}`}>
+  <main id="main" class="lost">
+    <h1 class="block__title mono">{t.notFound.title}<span class="cursor" aria-hidden="true"></span></h1>
+    <p class="block__lede">{t.notFound.text}</p>
+    <a class="key lost__back" data-tone="accent" href="/">{t.notFound.back}</a>
+  </main>
+</Base>
+
+<style>
+  .lost {
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    gap: 0.5rem;
+    min-height: 100svh;
+    padding: var(--gutter);
+  }
+
+  .lost h1 {
+    max-width: none;
+    font-family: var(--mono);
+    font-weight: 500;
+    color: var(--c1);
+  }
+
+  .lost__back {
+    --depth: 0.4rem;
+    margin-top: 2rem;
+    padding: 0.9rem 1.3rem;
+    font-weight: 700;
+  }
+</style>

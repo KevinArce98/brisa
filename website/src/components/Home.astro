@@ -1,0 +1,33 @@
+---
+import Base from '../layouts/Base.astro';
+import FnRow from './FnRow.astro';
+import Install from './Install.astro';
+import Opening from './Opening.astro';
+import Palette from './Palette.astro';
+import Panes from './Panes.astro';
+import Shell from './Shell.astro';
+import Speed from './Speed.astro';
+import Themes from './Themes.astro';
+import Trace from './Trace.astro';
+import { dictionaries, type Locale } from '../i18n';
+
+interface Props {
+  locale: Locale;
+}
+
+const t = dictionaries[Astro.props.locale];
+---
+
+<Base t={t}>
+  <FnRow t={t} />
+  <main id="main">
+    <Opening t={t} />
+    <Shell t={t} />
+    <Panes t={t} />
+    <Themes t={t} />
+    <Speed t={t} />
+    <Trace t={t} />
+    <Install t={t} />
+  </main>
+  <Palette t={t} />
+</Base>

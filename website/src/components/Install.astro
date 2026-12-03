@@ -1,0 +1,232 @@
+---
+import { Image } from 'astro:assets';
+import Glyph from './Glyph.astro';
+import icon from '../assets/brisa-icon.png';
+import { app } from '../config';
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  t: Dictionary;
+}
+
+const { t } = Astro.props;
+const s = t.install;
+const credits = [
+  { name: 'SwiftTerm', href: 'https://github.com/migueldeicaza/SwiftTerm', license: 'MIT' },
+  { name: 'zsh-autosuggestions', href: 'https://github.com/zsh-users/zsh-autosuggestions', license: 'MIT' },
+  { name: 'zsh-syntax-highlighting', href: 'https://github.com/zsh-users/zsh-syntax-highlighting', license: 'BSD 3-Clause' },
+  { name: 'DM Mono', href: 'https://github.com/googlefonts/dm-mono', license: 'OFL 1.1' },
+];
+---
+
+<section class="block install" id="install">
+  <h2 class="block__title">{s.title}</h2>
+  <div class="install__grid">
+    <ol class="install__steps">
+      {
+        s.steps.map((step, index) => (
+          <li>
+            <span class="key install__num mono" data-key={String(index + 1)} aria-hidden="true">
+              {index + 1}
+            </span>
+            {step}
+          </li>
+        ))
+      }
+    </ol>
+    <div class="install__get">
+      <Image class="install__icon" src={icon} alt={s.iconAlt} width={224} height={224} densities={[1, 2]} loading="eager" />
+      <a class="key install__cta" data-tone="mint" data-key="return" href={app.downloadUrl} data-astro-reload>
+        <span class="install__label">{s.cta}</span>
+        <span class="install__row">
+          <span class="mono">{s.version.replace('{v}', app.version)}</span>
+          <Glyph name="return" />
+        </span>
+      </a>
+      <ul class="install__needs mono">
+        {s.requirements.map((item) => <li>{item}</li>)}
+      </ul>
+    </div>
+  </div>
+  <div class="install__source">
+    <p>{s.source}</p>
+    <a class="key install__repo" href={app.repoUrl} rel="noopener">
+      <span>{s.sourceCta}</span>
+      <span class="mono install__repo-path">KevinArce98/brisa</span>
+    </a>
+  </div>
+</section>
+
+<footer class="foot">
+  <p>
+    {t.footer.credits}{' '}
+    {
+      credits.map((credit, index) => (
+        <>
+          <a href={credit.href} rel="noopener">{credit.name}</a> ({credit.license}){index < credits.length - 1 ? ', ' : '.'}
+        </>
+      ))
+    }
+  </p>
+  <p>
+    © {app.year} {app.author}. <a href={app.licenseUrl} rel="noopener">{s.license.replace('{l}', app.license)}</a>.{' '}
+    <a href={t.otherPath} lang={t.otherLabel.toLowerCase()}>{t.otherName}</a>
+  </p>
+</footer>
+
+<style>
+  .install__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 3rem clamp(2rem, 5vw, 5rem);
+    margin-top: 3rem;
+  }
+
+  .install__steps {
+    display: grid;
+    gap: 1.75rem;
+    max-width: 30rem;
+    font-size: clamp(1.1rem, 1rem + 0.5vw, 1.4rem);
+    line-height: 1.35;
+  }
+
+  .install__steps li {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+  }
+
+  .install__num {
+    --depth: 0.4rem;
+    --key-r: 0.9rem;
+    width: 3.6rem;
+    height: 3.6rem;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    font-weight: 500;
+  }
+
+  .install__get {
+    position: relative;
+  }
+
+  .install__icon {
+    position: absolute;
+    right: clamp(0.5rem, 3vw, 2.5rem);
+    bottom: calc(100% - 3.2rem);
+    z-index: 1;
+    width: clamp(7rem, 13vw, 11.5rem);
+    height: auto;
+    rotate: 7deg;
+    filter: drop-shadow(0 1.2rem 1.4rem var(--shade));
+    pointer-events: none;
+  }
+
+  .install__cta {
+    --depth: 1.1rem;
+    --key-r: 2rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: clamp(13rem, 30vh, 18rem);
+    padding: clamp(1.4rem, 2.5vw, 2.2rem);
+  }
+
+  .install__label {
+    max-width: 8ch;
+    font-family: var(--display);
+    font-size: clamp(2.2rem, 1.2rem + 3.6vw, 4.25rem);
+    font-weight: 800;
+    font-stretch: 105%;
+    line-height: 0.95;
+    letter-spacing: -0.02em;
+  }
+
+  .install__row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    font-size: 1rem;
+  }
+
+  .install__row :global(.glyph) {
+    font-size: clamp(2.5rem, 5vw, 4.5rem);
+  }
+
+  .install__needs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 1.5rem;
+    margin-top: 2.4rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .install__source {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem 3rem;
+    margin-top: clamp(3rem, 7vh, 4.5rem);
+    padding-top: 2rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .install__source p {
+    max-width: 46ch;
+    font-size: clamp(1.05rem, 1rem + 0.35vw, 1.3rem);
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .install__repo {
+    --depth: 0.4rem;
+    --key-r: 0.9rem;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.9rem 1.2rem;
+    font-weight: 700;
+  }
+
+  .install__repo-path {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 400;
+  }
+
+  .foot {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 1rem 3rem;
+    margin-top: clamp(5rem, 13vh, 9rem);
+    padding: 1.5rem var(--gutter) 2.5rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .foot p:first-child {
+    max-width: 62ch;
+  }
+
+  .foot a:hover {
+    color: var(--fg);
+  }
+
+  @media (max-width: 60rem) {
+    .install__grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .install__get {
+      margin-top: 3rem;
+    }
+  }
+</style>

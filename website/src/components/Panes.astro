@@ -1,0 +1,402 @@
+---
+import Chord from './Chord.astro';
+import Glyph from './Glyph.astro';
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  t: Dictionary;
+}
+
+const { t } = Astro.props;
+const p = t.panes;
+const tones = ['--c6', '--c2', '--c3', '--c5', '--c4', '--c1'];
+---
+
+<section class="block panes" id="panes">
+  <div class="panes__head">
+    <div>
+      <div class="poster">
+        <button class="key" type="button" data-key="cmd" data-action="split:right" aria-label={p.splitRight}>
+          <span class="poster__legend">{p.legends.cmd}</span>
+          <Glyph name="cmd" />
+        </button>
+        <button class="key" type="button" data-key="d" data-tone="accent" data-action="split:right" aria-label={p.splitRight}>
+          <span class="poster__legend">{p.legends.d}</span>
+          <span class="poster__letter" aria-hidden="true">D</span>
+        </button>
+      </div>
+      <h2 class="block__title">{p.title}</h2>
+      <p class="block__lede">{p.lede}</p>
+    </div>
+    <div class="panes__controls">
+      <button class="panes__control" type="button" data-action="split:right" aria-keyshortcuts="Meta+D">
+        <Chord chord="cmd+d" lang={t.lang} />
+        {p.splitRight}
+      </button>
+      <button class="panes__control" type="button" data-action="split:down" aria-keyshortcuts="Meta+Shift+D">
+        <Chord chord="cmd+shift+d" lang={t.lang} />
+        {p.splitDown}
+      </button>
+    </div>
+  </div>
+  <brisa-panes data-count={p.count} data-full={p.full}>
+    <div class="panes__status mono">
+      <span data-status aria-live="polite"></span>
+      <button type="button" data-action="split:reset" hidden>{p.reset}</button>
+    </div>
+    <div class="stage" aria-label={p.stage}>
+      {
+        p.items.map((item, index) => (
+          <article class="pane" data-pane={index} style={`--tone:var(${tones[index]});--name:pane-${index};--order:${index}`}>
+            <header class="pane__head">
+              <span class="pane__tab mono" aria-hidden="true">{index + 1}</span>
+              <h3>{item.title}</h3>
+              <button class="pane__close" type="button" data-close aria-label={`${p.close}: ${item.title}`}>
+                <Glyph name="close" />
+              </button>
+            </header>
+            <p class="pane__text">{item.text}</p>
+            {item.keys.length > 0 && (
+              <ul class="pane__keys">
+                {item.keys.map((key) => (
+                  <li>
+                    <Chord chord={key.chord} lang={t.lang} />
+                    {key.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        ))
+      }
+    </div>
+  </brisa-panes>
+</section>
+
+<style>
+  .panes__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 2rem;
+  }
+
+  .panes__controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.9rem 1.75rem;
+    padding-bottom: 0.3rem;
+    font-weight: 600;
+  }
+
+  .panes__control {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    font-size: 1.05rem;
+  }
+
+  .panes__status {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 1.5rem;
+    margin: 2.25rem 0 0.9rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .panes__status button {
+    font-family: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .stage {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: 0.6rem;
+  }
+
+  .stage.is-live {
+    display: flex;
+    min-height: 20rem;
+  }
+
+  .stage :global(.split) {
+    display: flex;
+    flex: 1 1 0;
+    gap: 0.6rem;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .stage :global(.split[data-dir='col']) {
+    flex-direction: column;
+  }
+
+  .stage :global(.split[data-dir='col'] > *) {
+    flex: 1 1 auto;
+    min-height: auto;
+  }
+
+  .pane {
+    container-type: inline-size;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 0.7rem;
+    min-width: 0;
+    min-height: 0;
+    padding: 1rem 1.15rem 1.1rem;
+    border-radius: 0.9rem;
+    background: var(--pane);
+    backdrop-filter: blur(14px);
+    outline: 1px solid var(--line);
+    outline-offset: -1px;
+    overflow: hidden;
+  }
+
+  .stage.is-live .pane.is-focus {
+    outline: 2px solid var(--tone);
+  }
+
+  .stage.is-moving .pane {
+    view-transition-name: var(--name);
+  }
+
+  .pane__head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .pane__tab {
+    display: grid;
+    place-items: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    flex: none;
+    border-radius: 0.45rem;
+    background: var(--tone);
+    color: var(--on-accent);
+    font-size: 0.85rem;
+    font-weight: 500;
+  }
+
+  .pane h3 {
+    flex: 1;
+    font-family: var(--display);
+    font-size: clamp(1.15rem, 0.9rem + 3cqi, 1.7rem);
+    font-weight: 800;
+    font-stretch: 105%;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  .pane__close {
+    display: none;
+    padding: 0.3rem;
+    border-radius: 0.4rem;
+    color: var(--muted);
+    font-size: 1.1rem;
+  }
+
+  .stage.is-live .pane__close {
+    display: block;
+  }
+
+  .pane__close:hover {
+    background: var(--line);
+    color: var(--fg);
+  }
+
+  .pane__text {
+    max-width: 44ch;
+    color: var(--muted);
+    font-size: 0.98rem;
+    line-height: 1.45;
+  }
+
+  .pane__keys {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: 0.65rem 1.25rem;
+    margin-top: auto;
+    padding-top: 0.6rem;
+    font-size: 0.9rem;
+  }
+
+  .pane__keys li {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  @media (max-width: 56rem) {
+    .stage.is-live {
+      min-height: 0;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .stage :global(.split) {
+      display: contents;
+    }
+
+    .stage .pane {
+      order: var(--order);
+      flex-basis: auto;
+    }
+  }
+
+  :global(::view-transition-group(*)) {
+    animation-duration: 0.55s;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+</style>
+
+<script>
+  type Layout = number | { dir: 'row' | 'col'; children: [Layout, Layout] };
+
+  class BrisaPanes extends HTMLElement {
+    private stage!: HTMLElement;
+    private status!: HTMLElement;
+    private reset!: HTMLButtonElement;
+    private panes: HTMLElement[] = [];
+    private store = document.createElement('div');
+    private layout: Layout = 0;
+    private focused: number | null = null;
+    private touched = false;
+
+    connectedCallback() {
+      this.stage = this.querySelector('.stage')!;
+      this.status = this.querySelector('[data-status]')!;
+      this.reset = this.querySelector('[data-action="split:reset"]')!;
+      this.panes = [...this.querySelectorAll<HTMLElement>('.pane')];
+      this.store.hidden = true;
+      this.append(this.store);
+      this.stage.classList.add('is-live');
+      this.render();
+      this.addEventListener('brisa:split', (event) => {
+        this.touched = true;
+        const kind = (event as CustomEvent<string>).detail;
+        if (kind === 'reset') this.change(() => ((this.layout = 0), (this.focused = null)));
+        else this.split(kind === 'down' ? 'col' : 'row');
+      });
+      this.stage.addEventListener('click', (event) => {
+        const target = event.target as Element;
+        const pane = target.closest<HTMLElement>('.pane');
+        if (!pane) return;
+        this.touched = true;
+        const index = Number(pane.dataset.pane);
+        if (target.closest('[data-close]')) return this.close(index);
+        this.focused = index;
+        this.mark();
+      });
+      const observer = new IntersectionObserver(
+        ([entry]) => {
+          if (!entry.isIntersecting) return;
+          observer.disconnect();
+          this.demo();
+        },
+        { threshold: 0.45 },
+      );
+      observer.observe(this.stage);
+    }
+
+    private async demo() {
+      for (const [dir, chord] of [['row', 'split:right'], ['col', 'split:down']] as const) {
+        await new Promise((resolve) => setTimeout(resolve, 650));
+        if (this.touched) return;
+        const keys = document.querySelectorAll(`[data-action="${chord}"] .chord .key`);
+        keys.forEach((key) => key.classList.add('is-down'));
+        setTimeout(() => keys.forEach((key) => key.classList.remove('is-down')), 220);
+        this.split(dir);
+      }
+    }
+
+    private leaves(node: Layout = this.layout): number[] {
+      return typeof node === 'number' ? [node] : node.children.flatMap((child) => this.leaves(child));
+    }
+
+    private replace(node: Layout, target: number, build: (leaf: number) => Layout | null): Layout | null {
+      if (typeof node === 'number') return node === target ? build(node) : node;
+      const [first, second] = node.children.map((child) => this.replace(child, target, build));
+      if (first === null) return second;
+      if (second === null) return first;
+      return { dir: node.dir, children: [first, second] };
+    }
+
+    private largest() {
+      const open = this.leaves();
+      return open.reduce((best, index) => {
+        const box = this.panes[index].getBoundingClientRect();
+        const bestBox = this.panes[best].getBoundingClientRect();
+        return box.width * box.height > bestBox.width * bestBox.height ? index : best;
+      }, open[0]);
+    }
+
+    private split(dir: 'row' | 'col') {
+      const open = this.leaves();
+      const next = this.panes.findIndex((_, index) => !open.includes(index));
+      if (next < 0) {
+        this.status.textContent = this.dataset.full!;
+        return;
+      }
+      const target = this.focused !== null && open.includes(this.focused) ? this.focused : this.largest();
+      this.change(() => {
+        this.layout = this.replace(this.layout, target, (leaf) => ({ dir, children: [leaf, next] }))!;
+        this.focused = null;
+      });
+    }
+
+    private close(index: number) {
+      if (this.leaves().length === 1) return;
+      this.change(() => {
+        this.layout = this.replace(this.layout, index, () => null)!;
+        this.focused = null;
+      });
+    }
+
+    private change(update: () => void) {
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!document.startViewTransition || still) {
+        update();
+        return this.render();
+      }
+      this.stage.classList.add('is-moving');
+      const transition = document.startViewTransition(() => {
+        update();
+        this.render();
+      });
+      transition.finished.finally(() => this.stage.classList.remove('is-moving'));
+    }
+
+    private build(node: Layout): HTMLElement {
+      if (typeof node === 'number') return this.panes[node];
+      const split = document.createElement('div');
+      split.className = 'split';
+      split.dataset.dir = node.dir;
+      split.append(...node.children.map((child) => this.build(child)));
+      return split;
+    }
+
+    private render() {
+      const open = this.leaves();
+      this.store.append(...this.panes.filter((_, index) => !open.includes(index)));
+      this.stage.replaceChildren(this.build(this.layout));
+      this.status.textContent = this.dataset.count!.replace('{n}', String(open.length)).replace('{total}', String(this.panes.length));
+      this.reset.hidden = open.length === 1;
+      this.mark();
+    }
+
+    private mark() {
+      this.panes.forEach((pane, index) => pane.classList.toggle('is-focus', index === this.focused));
+    }
+  }
+
+  customElements.define('brisa-panes', BrisaPanes);
+</script>

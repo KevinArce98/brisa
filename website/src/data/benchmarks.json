@@ -1,0 +1,9 @@
+[
+  { "id": "burst", "unit": "s", "decimals": 2, "terminal": 1.32, "iterm": 5.18, "brisa": 0.71 },
+  { "id": "log", "unit": "%", "decimals": 1, "terminal": 11.5, "iterm": 15.5, "brisa": 10.4 },
+  { "id": "idle", "unit": "%", "decimals": 2, "terminal": 0.42, "iterm": 2.45, "brisa": 0.06, "itermCaveat": true },
+  { "id": "wakeups", "unit": "", "decimals": 2, "terminal": 5.2, "iterm": 9.7, "brisa": 0.55, "itermCaveat": true },
+  { "id": "memIdle", "unit": "MB", "decimals": 0, "terminal": 42, "iterm": 298, "brisa": 41, "itermCaveat": true },
+  { "id": "memPeak", "unit": "MB", "decimals": 0, "terminal": 213, "iterm": 483, "brisa": 117 },
+  { "id": "memAfter", "unit": "MB", "decimals": 0, "terminal": 220, "iterm": 302, "brisa": 63 }
+]

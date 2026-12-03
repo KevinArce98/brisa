@@ -1,0 +1,139 @@
+<brisa-wind transition:persist aria-hidden="true"><canvas></canvas></brisa-wind>
+
+<style>
+  brisa-wind {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  canvas {
+    width: 100%;
+    height: 100%;
+  }
+</style>
+
+<script>
+  const ANGLE = (-9 * Math.PI) / 180;
+  const DX = Math.cos(ANGLE);
+  const DY = Math.sin(ANGLE);
+  const PAIR = [
+    { lane: 0.6, length: 0.42, lead: 0, dot: true, period: 28 },
+    { lane: 0.76, length: 0.32, lead: 0.93, dot: false, period: 28 },
+  ];
+
+  class BrisaWind extends HTMLElement {
+    private started = false;
+    private canvas!: HTMLCanvasElement;
+    private context!: CanvasRenderingContext2D;
+    private width = 0;
+    private height = 0;
+    private color = '214 221 230';
+    private alpha = 0.16;
+    private gust = 0;
+    private clock = 6;
+    private lastScroll = 0;
+    private lastTime = 0;
+    private frame = 0;
+    private still = matchMedia('(prefers-reduced-motion: reduce)');
+
+    connectedCallback() {
+      if (this.started) return;
+      this.started = true;
+      this.canvas = this.querySelector('canvas')!;
+      this.context = this.canvas.getContext('2d')!;
+      this.readColor();
+      this.resize();
+      addEventListener('resize', () => this.resize());
+      document.addEventListener('brisa:theme', () => {
+        this.readColor();
+        this.draw();
+      });
+      document.addEventListener('visibilitychange', () => this.toggle());
+      this.still.addEventListener('change', () => this.toggle());
+      addEventListener(
+        'scroll',
+        () => {
+          const delta = Math.abs(scrollY - this.lastScroll);
+          this.lastScroll = scrollY;
+          this.gust = Math.min(10, this.gust + delta / 22);
+          if (this.still.matches) this.draw();
+        },
+        { passive: true },
+      );
+      this.toggle();
+    }
+
+    private readColor() {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--fg)';
+      this.append(probe);
+      const match = getComputedStyle(probe).color.match(/[\d.]+/g);
+      probe.remove();
+      if (!match) return;
+      this.color = match.slice(0, 3).join(' ');
+      const [red, green, blue] = match.map(Number);
+      this.alpha = red + green + blue < 384 ? 0.07 : 0.16;
+    }
+
+    private resize() {
+      const ratio = Math.min(devicePixelRatio, 2);
+      this.width = innerWidth;
+      this.height = innerHeight;
+      this.canvas.width = this.width * ratio;
+      this.canvas.height = this.height * ratio;
+      this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      this.draw();
+    }
+
+    private toggle() {
+      cancelAnimationFrame(this.frame);
+      if (document.hidden) return;
+      if (this.still.matches) return this.draw();
+      this.lastTime = performance.now();
+      this.frame = requestAnimationFrame((time) => this.tick(time));
+    }
+
+    private tick(time: number) {
+      const elapsed = Math.min(0.05, (time - this.lastTime) / 1000);
+      this.lastTime = time;
+      this.gust *= 0.93;
+      this.clock += elapsed * (1 + this.gust);
+      this.draw();
+      this.frame = requestAnimationFrame((next) => this.tick(next));
+    }
+
+    private draw() {
+      const context = this.context;
+      const thickness = Math.max(14, Math.min(34, this.width * 0.022));
+      context.clearRect(0, 0, this.width, this.height);
+      context.lineCap = 'round';
+      context.lineWidth = thickness;
+      for (const streak of PAIR) {
+        const length = Math.max(220, this.width * streak.length);
+        const travel = this.width + length + 240;
+        const progress = (this.clock / streak.period + streak.lead) % 1;
+        const headX = progress * travel - 60;
+        const headY = this.height * streak.lane + (this.width - headX) * Math.tan(-ANGLE) * 0.35 - ((scrollY * 0.06) % (this.height * 0.3));
+        const tailX = headX - DX * length;
+        const tailY = headY - DY * length;
+        const gradient = context.createLinearGradient(tailX, tailY, headX, headY);
+        gradient.addColorStop(0, `rgb(${this.color} / 0)`);
+        gradient.addColorStop(1, `rgb(${this.color} / ${this.alpha})`);
+        context.strokeStyle = gradient;
+        context.beginPath();
+        context.moveTo(tailX, tailY);
+        context.lineTo(headX, headY);
+        context.stroke();
+        if (!streak.dot) continue;
+        context.fillStyle = `rgb(${this.color} / ${this.alpha})`;
+        context.beginPath();
+        context.arc(headX + DX * thickness * 2.1, headY + DY * thickness * 2.1, thickness / 2, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+  }
+
+  customElements.define('brisa-wind', BrisaWind);
+</script>

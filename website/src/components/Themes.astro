@@ -1,0 +1,258 @@
+---
+import { themes } from '../data/themes';
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  t: Dictionary;
+}
+
+const { t } = Astro.props;
+const s = t.themes;
+const first = themes[0];
+const shapes = ['bar', 'block', 'underline'] as const;
+---
+
+<section class="block themes" id="themes">
+  <div class="themes__keys">
+    {
+      themes.map((theme, index) => (
+        <button class="key themes__key" type="button" data-theme={theme.id} data-action={`theme:${theme.id}`} aria-pressed={index === 0 ? 'true' : 'false'} aria-label={s.pick.replace('{name}', theme.name)}>
+          <span class="themes__name">{theme.name}</span>
+          <span class="themes__line mono" aria-hidden="true">
+            <i style="color:var(--c2)">❯</i> <i style="color:var(--c2)">git</i> log <i style="color:var(--c4)">-3</i>
+            <span class="cursor" />
+          </span>
+          <span class="themes__ansi" aria-hidden="true">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((slot) => <i style={`background:var(--c${slot})`} />)}
+          </span>
+        </button>
+      ))
+    }
+  </div>
+  <h2 class="block__title">{s.title}</h2>
+  <p class="block__lede">{s.lede}</p>
+  <div class="themes__settings">
+    <div>
+      <p class="themes__note">{s.settings}</p>
+      <div class="themes__cursors" role="group" aria-label={s.cursorLabel}>
+        <span class="themes__label">{s.cursorLabel}</span>
+        {
+          shapes.map((shape, index) => (
+            <button class="key themes__shape" type="button" data-action={`cursor:${shape}`} aria-pressed={index === 0 ? 'true' : 'false'}>
+              <span class={`themes__glyph themes__glyph--${shape}`} aria-hidden="true" />
+              {s.cursors[shape]}
+            </button>
+          ))
+        }
+      </div>
+    </div>
+    <brisa-config data-themes={JSON.stringify(themes.map(({ id, background, foreground, cursor, selection }) => ({ id, background, foreground, cursor, selection })))}>
+      <figure class="config mono">
+        <figcaption>~/.config/brisa/config.json</figcaption>
+        <pre>{'{'}
+  <b>"theme"</b>: {'{'}
+    <b>"background"</b>: <i data-field="background">"{first.background}"</i>,
+    <b>"foreground"</b>: <i data-field="foreground">"{first.foreground}"</i>,
+    <b>"cursor"</b>: <i data-field="cursor">"{first.cursor}"</i>,
+    <b>"selection"</b>: <i data-field="selection">"{first.selection}"</i>
+  {'}'},
+  <b>"cursor_shape"</b>: <i data-field="shape">"bar"</i>,
+  <b>"background_opacity"</b>: <u>0.78</u>,
+  <b>"font"</b>: {'{'} <b>"family"</b>: <i>"DM Mono"</i>, <b>"size"</b>: <u>13</u> {'}'}
+{'}'}</pre>
+      </figure>
+    </brisa-config>
+  </div>
+</section>
+
+<style>
+  .themes__keys {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: clamp(0.7rem, 1.6vw, 1.4rem);
+    margin-bottom: clamp(2.5rem, 5vw, 3.75rem);
+  }
+
+  .themes__key {
+    --face: var(--bg);
+    --depth: 0.9rem;
+    --key-r: 1.6rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.1rem;
+    min-width: 0;
+    padding: clamp(1rem, 1.8vw, 1.6rem);
+    outline: 1px solid var(--line);
+    outline-offset: -1px;
+    text-align: left;
+  }
+
+  .themes__key[aria-pressed='true'] {
+    --press: calc(var(--depth) - 3px);
+  }
+
+  .themes__key:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+  }
+
+  .themes__name {
+    font-family: var(--display);
+    font-size: clamp(1.6rem, 1rem + 2.4vw, 3.1rem);
+    font-weight: 800;
+    font-stretch: 105%;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+
+  .themes__line {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: clamp(0.7rem, 0.6rem + 0.4vw, 0.95rem);
+    white-space: nowrap;
+  }
+
+  .themes__line i {
+    font-style: normal;
+  }
+
+  .themes__ansi {
+    display: flex;
+    gap: 0.35rem;
+    margin-top: clamp(1rem, 5vw, 4rem);
+  }
+
+  .themes__ansi i {
+    width: clamp(0.8rem, 1.5vw, 1.35rem);
+    aspect-ratio: 1;
+    border-radius: 0.3rem;
+  }
+
+  .themes__settings {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    align-items: start;
+    gap: 2rem clamp(2rem, 5vw, 5rem);
+    margin-top: clamp(3rem, 7vh, 5rem);
+  }
+
+  .themes__note {
+    max-width: 40ch;
+    font-size: 1.15rem;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .themes__cursors {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.7rem;
+    margin-top: 1.75rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .themes__label {
+    width: 100%;
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .themes__shape {
+    --depth: 0.3rem;
+    --key-r: 0.65rem;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.7rem 0.95rem;
+  }
+
+  .themes__shape[aria-pressed='true'] {
+    --press: calc(var(--depth) - 2px);
+    --face: var(--accent);
+    --ink: var(--on-accent);
+  }
+
+  .themes__glyph {
+    width: 0.16rem;
+    height: 1.1rem;
+    background: currentColor;
+  }
+
+  .themes__glyph--block {
+    width: 0.6rem;
+  }
+
+  .themes__glyph--underline {
+    width: 0.6rem;
+    height: 0.16rem;
+    align-self: flex-end;
+  }
+
+  .config {
+    padding: 1.2rem 1.4rem 1.35rem;
+    border-radius: 1rem;
+    background: var(--pane);
+    backdrop-filter: blur(14px);
+    outline: 1px solid var(--line);
+    font-size: clamp(0.78rem, 0.7rem + 0.3vw, 0.92rem);
+    line-height: 1.65;
+    overflow-x: auto;
+  }
+
+  .config figcaption {
+    margin-bottom: 0.7rem;
+    color: var(--muted);
+  }
+
+  .config pre {
+    margin: 0;
+    font: inherit;
+  }
+
+  .config b {
+    color: var(--c4);
+    font-weight: 400;
+  }
+
+  .config i {
+    color: var(--c3);
+    font-style: normal;
+  }
+
+  .config u {
+    color: var(--c5);
+    text-decoration: none;
+  }
+
+  @media (max-width: 60rem) {
+    .themes__keys {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .themes__settings {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>
+
+<script>
+  class BrisaConfig extends HTMLElement {
+    connectedCallback() {
+      const themes: Record<string, string>[] = JSON.parse(this.dataset.themes!);
+      const root = document.documentElement;
+      const fill = () => {
+        const theme = themes.find((item) => item.id === root.dataset.theme) ?? themes[0];
+        this.querySelectorAll<HTMLElement>('[data-field]').forEach((field) => {
+          const name = field.dataset.field!;
+          field.textContent = `"${name === 'shape' ? (root.dataset.cursor ?? 'bar') : theme[name]}"`;
+        });
+      };
+      fill();
+      const observer = new MutationObserver(fill);
+      observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-cursor'] });
+    }
+  }
+
+  customElements.define('brisa-config', BrisaConfig);
+</script>

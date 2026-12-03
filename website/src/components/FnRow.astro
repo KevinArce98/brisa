@@ -1,0 +1,187 @@
+---
+import Glyph from './Glyph.astro';
+import Logo from './Logo.astro';
+import { themes } from '../data/themes';
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  t: Dictionary;
+}
+
+const { t } = Astro.props;
+const links = [
+  { href: '#prompt', label: t.nav.prompt },
+  { href: '#panes', label: t.nav.panes },
+  { href: '#themes', label: t.nav.themes },
+  { href: '#speed', label: t.nav.speed },
+  { href: '#install', label: t.nav.install },
+];
+---
+
+<header class="fn">
+  <a class="key fn__key fn__esc" href={t.path} aria-label={`Brisa, ${t.nav.home}`}>
+    <Logo id="fn-logo" />
+    <span>Brisa</span>
+  </a>
+  <nav class="fn__nav" aria-label={t.nav.label}>
+    <ul>
+      {
+        links.map((link, index) => (
+          <li>
+            <a class="key fn__key" href={link.href}>
+              <span class="fn__legend mono" aria-hidden="true">F{index + 1}</span>
+              {link.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+  <div class="fn__tools">
+    <div class="fn__themes" role="group" aria-label={t.nav.themeGroup}>
+      {
+        themes.map((theme, index) => (
+          <button
+            class="key fn__swatch"
+            type="button"
+            data-theme={theme.id}
+            data-action={`theme:${theme.id}`}
+            aria-pressed={index === 0 ? 'true' : 'false'}
+            aria-label={t.themes.pick.replace('{name}', theme.name)}
+            title={theme.name}
+          >
+            <i />
+          </button>
+        ))
+      }
+    </div>
+    <a class="key fn__key fn__lang mono" href={t.otherPath} hreflang={t.otherLabel.toLowerCase()} lang={t.otherLabel.toLowerCase()} aria-label={t.nav.language}>
+      {t.otherLabel}
+    </a>
+    <button class="key fn__key fn__palette" type="button" data-action="palette" aria-label={t.nav.palette} aria-keyshortcuts="Meta+Shift+P">
+      <Glyph name="cmd" /><Glyph name="shift" /><span class="mono">P</span>
+    </button>
+  </div>
+</header>
+
+<style>
+  .fn {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.9rem var(--gutter) 1.4rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    pointer-events: none;
+  }
+
+  .fn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(var(--bg) 50%, color-mix(in oklab, var(--bg), transparent 100%));
+  }
+
+  .fn > * {
+    pointer-events: auto;
+  }
+
+  .fn__key {
+    --depth: 0.28rem;
+    --key-r: 0.65rem;
+    height: 2.6rem;
+    padding: 0 0.85rem;
+    align-items: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+  }
+
+  .fn__esc {
+    font-family: var(--display);
+    font-size: 1.05rem;
+    font-weight: 800;
+    font-stretch: 110%;
+    padding-left: 0.6rem;
+  }
+
+  .fn__esc :global(.logo) {
+    font-size: 1.75rem;
+  }
+
+  .fn__nav {
+    margin-left: 0.6rem;
+  }
+
+  .fn__nav ul {
+    display: flex;
+    gap: 0.6rem;
+  }
+
+  .fn__legend {
+    color: color-mix(in oklab, var(--fg), var(--key-face) 22%);
+    font-size: 0.7rem;
+    font-weight: 400;
+  }
+
+  .fn__tools {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-left: auto;
+  }
+
+  .fn__themes {
+    display: flex;
+    gap: 0.45rem;
+    margin-right: 0.4rem;
+  }
+
+  .fn__swatch {
+    --depth: 0.28rem;
+    --key-r: 0.65rem;
+    --face: var(--bg);
+    width: 2.6rem;
+    height: 2.6rem;
+    align-items: center;
+    justify-content: center;
+    outline: 1px solid var(--line);
+    outline-offset: -1px;
+  }
+
+  .fn__swatch i {
+    width: 0.95rem;
+    height: 0.95rem;
+    border-radius: 0.3rem;
+    background: var(--cursor);
+  }
+
+  .fn__swatch[aria-pressed='true'] {
+    --press: calc(var(--depth) - 2px);
+  }
+
+  .fn__swatch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+  }
+
+  .fn__palette {
+    gap: 0.3rem;
+    font-size: 1rem;
+  }
+
+  .fn__palette .mono {
+    font-size: 0.9rem;
+    font-weight: 500;
+  }
+
+  @media (max-width: 68rem) {
+    .fn__nav,
+    .fn__themes {
+      display: none;
+    }
+  }
+</style>

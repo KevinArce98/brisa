@@ -1,0 +1,72 @@
+---
+import { Font } from 'astro:assets';
+import { ClientRouter } from 'astro:transitions';
+import Wind from '../components/Wind.astro';
+import { themeCss, themes } from '../data/themes';
+import type { Dictionary } from '../i18n';
+import '../styles/global.css';
+
+interface Props {
+  t: Dictionary;
+  title?: string;
+}
+
+const { t, title = t.meta.title } = Astro.props;
+const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site) : null;
+const themeIds = JSON.stringify(themes.map((theme) => theme.id));
+---
+
+<!doctype html>
+<html lang={t.lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={t.meta.description} />
+    <meta name="theme-color" content={themes[0].background} />
+    <meta name="generator" content={Astro.generator} />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    {canonical && <link rel="canonical" href={canonical} />}
+    {
+      Astro.site && (
+        <>
+          <link rel="alternate" hreflang="es" href={new URL('/', Astro.site)} />
+          <link rel="alternate" hreflang="en" href={new URL('/en/', Astro.site)} />
+          <link rel="alternate" hreflang="x-default" href={new URL('/', Astro.site)} />
+          <meta property="og:url" content={canonical} />
+          <meta property="og:image" content={new URL('/apple-touch-icon.png', Astro.site)} />
+        </>
+      )
+    }
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={t.meta.description} />
+    <meta property="og:locale" content={t.lang === 'es' ? 'es_ES' : 'en_US'} />
+    <Font cssVariable="--font-anybody" preload />
+    <Font cssVariable="--font-schibsted" preload />
+    <Font cssVariable="--font-dm-mono" />
+    <style is:inline set:html={themeCss}></style>
+    <script is:inline define:vars={{ themeIds }}>
+      const applyStored = (doc) => {
+        try {
+          const theme = localStorage.getItem('brisa-theme');
+          const cursor = localStorage.getItem('brisa-cursor');
+          if (theme && JSON.parse(themeIds).includes(theme)) doc.documentElement.dataset.theme = theme;
+          if (cursor) doc.documentElement.dataset.cursor = cursor;
+        } catch {}
+      };
+      applyStored(document);
+      document.addEventListener('astro:before-swap', (event) => applyStored(event.newDocument));
+    </script>
+    <ClientRouter />
+  </head>
+  <body>
+    <a class="skip" href="#main">{t.skip}</a>
+    <Wind />
+    <slot />
+    <script>
+      import '../scripts/site';
+    </script>
+  </body>
+</html>

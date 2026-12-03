@@ -1,0 +1,31 @@
+---
+import Glyph from './Glyph.astro';
+
+interface Props {
+  chord: string;
+  lang?: string;
+}
+
+const { chord, lang = 'es' } = Astro.props;
+const glyphs = ['cmd', 'shift', 'opt', 'ctrl', 'return', 'left', 'right', 'up', 'down'];
+const names: Record<string, Record<string, string>> = {
+  es: { cmd: 'Comando', shift: 'Mayúsculas', opt: 'Opción', ctrl: 'Control', return: 'Retorno', left: 'Flecha izquierda', right: 'Flecha derecha', up: 'Flecha arriba', down: 'Flecha abajo', space: 'Espacio', click: 'clic' },
+  en: { cmd: 'Command', shift: 'Shift', opt: 'Option', ctrl: 'Control', return: 'Return', left: 'Left arrow', right: 'Right arrow', up: 'Up arrow', down: 'Down arrow', space: 'Space', click: 'click' },
+};
+const words: Record<string, Record<string, string>> = {
+  es: { space: 'espacio', click: 'clic' },
+  en: { space: 'space', click: 'click' },
+};
+const tokens = chord.split('+');
+const spoken = tokens.map((token) => names[lang]?.[token] ?? token.toUpperCase()).join(' ');
+---
+
+<span class="chord" role="img" aria-label={spoken}>
+  {
+    tokens.map((token) => (
+      <span class="key" data-key={token} aria-hidden="true">
+        {glyphs.includes(token) ? <Glyph name={token} /> : (words[lang]?.[token] ?? (tokens.length === 1 ? token : token.toUpperCase()))}
+      </span>
+    ))
+  }
+</span>

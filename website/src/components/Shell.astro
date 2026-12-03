@@ -1,0 +1,486 @@
+---
+import { getImage } from 'astro:assets';
+import Chord from './Chord.astro';
+import Glyph from './Glyph.astro';
+import icon from '../assets/brisa-icon.png';
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  t: Dictionary;
+}
+
+const { t } = Astro.props;
+const p = t.prompt;
+const image = await getImage({ src: icon, width: 192, format: 'webp' });
+const samples = ['git status', 'z proyectos', 'npm run build', 'imgcat brisa.png', 'gti push'];
+---
+
+<section class="block shell" id="prompt">
+  <div class="shell__copy">
+    <div class="poster">
+      <button class="key" type="button" data-key="right" data-shell="accept" aria-label={p.hints[0].text}>
+        <span class="poster__legend">{p.legends.accept}</span>
+        <Glyph name="right" />
+      </button>
+      <button class="key" type="button" data-key="return" data-tone="mint" data-shell="run" aria-label={p.hints[1].text}>
+        <span class="poster__legend">{p.legends.run}</span>
+        <Glyph name="return" />
+      </button>
+    </div>
+    <h2 class="block__title">{p.title}</h2>
+    <p class="block__lede">{p.lede}</p>
+    <ul class="shell__hints">
+      {
+        p.hints.map((hint) => (
+          <li>
+            <Chord chord={hint.chord} lang={t.lang} />
+            {hint.text}
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+  <brisa-shell data-lang={t.lang} data-image={image.src} data-strings={JSON.stringify(p.shell)}>
+    <div class="term mono">
+      <div class="term__log" aria-live="polite"></div>
+      <div class="term__prompt">
+        <div class="term__context"></div>
+        <label class="term__line">
+          <span class="term__chevron" aria-hidden="true">❯</span>
+          <span class="term__field">
+            <span class="term__mirror" aria-hidden="true"></span>
+            <input type="text" aria-label={p.inputLabel} maxlength="48" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          </span>
+        </label>
+      </div>
+    </div>
+    <div class="shell__tools">
+      <span class="shell__try">{p.tryLabel}</span>
+      {
+        samples.map((sample) => (
+          <button class="key shell__chip mono" type="button" data-sample={sample}>
+            {sample}
+          </button>
+        ))
+      }
+      <button class="shell__copy-output" type="button" data-copy data-done={p.copied}>
+        <Chord chord="cmd+shift+c" lang={t.lang} />
+        <span>{p.copy}</span>
+      </button>
+    </div>
+    <p class="shell__note">{p.disclaimer}</p>
+  </brisa-shell>
+</section>
+
+<style>
+  .shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 2.5rem clamp(2rem, 5vw, 5rem);
+  }
+
+  .shell__hints {
+    display: grid;
+    gap: 0.8rem;
+    margin-top: 2rem;
+    color: var(--muted);
+  }
+
+  .shell__hints li {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+
+  .term {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 23rem;
+    padding: 1.25rem 1.4rem 1.4rem;
+    border-radius: 1rem;
+    background: var(--pane);
+    backdrop-filter: blur(14px);
+    outline: 1px solid var(--line);
+    font-size: clamp(0.8rem, 0.72rem + 0.35vw, 0.98rem);
+    line-height: 1.6;
+    cursor: text;
+  }
+
+  .term :global(.term__block) {
+    position: relative;
+    margin-bottom: 1rem;
+  }
+
+  .term :global(.term__block.is-fail)::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 -0.85rem;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--c1);
+  }
+
+  .term :global(pre) {
+    margin: 0;
+    font: inherit;
+    white-space: pre-wrap;
+    color: var(--muted);
+  }
+
+  .term :global(img) {
+    width: 6rem;
+    height: 6rem;
+    margin-top: 0.4rem;
+  }
+
+  .term :global(.term__context),
+  .term__context {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.9rem;
+  }
+
+  .term :global(.t-dir) {
+    color: var(--c4);
+  }
+
+  .term :global(.t-branch) {
+    color: var(--c5);
+  }
+
+  .term :global(.t-dirty) {
+    color: var(--c3);
+  }
+
+  .term :global(.t-time) {
+    color: var(--c8);
+  }
+
+  .term :global(.t-ok) {
+    color: var(--c2);
+  }
+
+  .term :global(.t-bad) {
+    color: var(--c1);
+  }
+
+  .term :global(.t-flag) {
+    color: var(--c4);
+  }
+
+  .term :global(.t-string) {
+    color: var(--c3);
+  }
+
+  .term :global(.t-ghost) {
+    color: var(--c8);
+  }
+
+  .term__line,
+  .term :global(.term__echo) {
+    display: flex;
+    gap: 0.6rem;
+  }
+
+  .term__chevron,
+  .term :global(.term__echo-mark) {
+    color: var(--c2);
+  }
+
+  .term__field {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .term__mirror {
+    position: absolute;
+    inset: 0;
+    white-space: pre;
+    pointer-events: none;
+  }
+
+  input {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: transparent;
+    font: inherit;
+    letter-spacing: inherit;
+    outline: none;
+  }
+
+  .term:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+  }
+
+  .shell__tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.7rem;
+    margin-top: 1.4rem;
+    font-size: 0.875rem;
+  }
+
+  .shell__try {
+    color: var(--muted);
+  }
+
+  .shell__chip {
+    --depth: 0.25rem;
+    --key-r: 0.55rem;
+    padding: 0.5rem 0.75rem;
+    line-height: 1;
+  }
+
+  .shell__copy-output {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-left: auto;
+    color: var(--muted);
+  }
+
+  .shell__copy-output:hover {
+    color: var(--fg);
+  }
+
+  .shell__note {
+    margin-top: 1rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  @media (max-width: 60rem) {
+    .shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .shell__copy-output {
+      margin-left: 0;
+    }
+  }
+</style>
+
+<script>
+  interface Strings {
+    branchDirty: string;
+    notFound: string;
+    status: string[];
+    build: string[];
+    ls: string[];
+    lsProject: string[];
+    help: string[];
+    imgAlt: string;
+    seconds: string;
+  }
+
+  interface Result {
+    lines?: string[];
+    image?: boolean;
+    fail?: boolean;
+    wait?: number;
+    clear?: boolean;
+  }
+
+  const KNOWN = ['git', 'ls', 'z', 'cd', 'npm', 'imgcat', 'clear', 'help', 'echo'];
+  const PROJECT = '~/proyectos/brisa';
+
+  function escape(text: string) {
+    return text.replace(/[&<>]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]!);
+  }
+
+  function highlight(text: string) {
+    let first = true;
+    return text
+      .split(/(\s+)/)
+      .map((token) => {
+        if (!token.trim()) return token;
+        const safe = escape(token);
+        if (first) {
+          first = false;
+          return `<span class="${KNOWN.includes(token) ? 't-ok' : 't-bad'}">${safe}</span>`;
+        }
+        if (token.startsWith('-')) return `<span class="t-flag">${safe}</span>`;
+        if (/^["']/.test(token)) return `<span class="t-string">${safe}</span>`;
+        return safe;
+      })
+      .join('');
+  }
+
+  class BrisaShell extends HTMLElement {
+    private input!: HTMLInputElement;
+    private mirror!: HTMLElement;
+    private log!: HTMLElement;
+    private context!: HTMLElement;
+    private strings!: Strings;
+    private history = ['ls', 'imgcat brisa.png', 'z proyectos', 'npm run build', 'git status'];
+    private cursor = -1;
+    private directory = PROJECT;
+    private duration = '';
+    private busy = false;
+
+    connectedCallback() {
+      this.input = this.querySelector('input')!;
+      this.mirror = this.querySelector('.term__mirror')!;
+      this.log = this.querySelector('.term__log')!;
+      this.context = this.querySelector('.term__context')!;
+      this.strings = JSON.parse(this.dataset.strings!);
+      this.context.innerHTML = this.contextHtml();
+      this.input.addEventListener('input', () => this.paint());
+      this.input.addEventListener('keydown', (event) => this.onKey(event));
+      this.querySelector('.term')!.addEventListener('click', () => this.input.focus({ preventScroll: true }));
+      this.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach((chip) => chip.addEventListener('click', () => this.type(chip.dataset.sample!)));
+      const section = this.closest('section')!;
+      section.querySelector('[data-shell="accept"]')!.addEventListener('click', () => {
+        if (this.busy) return;
+        if (!this.suggestion()) this.input.value = 'git s';
+        else this.input.value += this.suggestion();
+        this.paint();
+      });
+      section.querySelector('[data-shell="run"]')!.addEventListener('click', () => {
+        if (this.busy) return;
+        if (!this.input.value) return void this.type('git status');
+        this.submit();
+      });
+      this.querySelector<HTMLButtonElement>('[data-copy]')!.addEventListener('click', (event) => this.copy(event.currentTarget as HTMLElement));
+    }
+
+    private suggestion() {
+      const value = this.input.value;
+      if (!value) return '';
+      const match = this.history.findLast((entry) => entry.startsWith(value) && entry !== value);
+      return match ? match.slice(value.length) : '';
+    }
+
+    private paint() {
+      const ghost = this.suggestion();
+      this.mirror.innerHTML = highlight(this.input.value) + (ghost ? `<span class="t-ghost">${escape(ghost)}</span>` : '');
+    }
+
+    private contextHtml() {
+      const git = this.directory === PROJECT ? `<span class="t-branch">main</span><span class="t-dirty" title="${this.strings.branchDirty}">●</span>` : '';
+      const time = this.duration ? `<span class="t-time">${this.duration}</span>` : '';
+      return `<span class="t-dir">${this.directory}</span>${git}${time}`;
+    }
+
+    private onKey(event: KeyboardEvent) {
+      if (this.busy) return event.preventDefault();
+      const atEnd = this.input.selectionStart === this.input.value.length;
+      if ((event.key === 'ArrowRight' || event.key === 'End') && atEnd && this.suggestion() && !event.shiftKey) {
+        event.preventDefault();
+        this.input.value += this.suggestion();
+        this.paint();
+      } else if (event.key === 'ArrowUp' && !event.metaKey) {
+        event.preventDefault();
+        this.recall(1);
+      } else if (event.key === 'ArrowDown' && !event.metaKey) {
+        event.preventDefault();
+        this.recall(-1);
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        this.submit();
+      }
+    }
+
+    private recall(step: number) {
+      this.cursor = Math.max(-1, Math.min(this.history.length - 1, this.cursor + step));
+      this.input.value = this.cursor < 0 ? '' : this.history[this.history.length - 1 - this.cursor];
+      this.paint();
+    }
+
+    private async type(command: string) {
+      if (this.busy) return;
+      this.busy = true;
+      this.input.value = '';
+      for (const char of command) {
+        this.input.value += char;
+        this.paint();
+        await new Promise((resolve) => setTimeout(resolve, 32));
+      }
+      this.busy = false;
+      this.submit();
+    }
+
+    private evaluate(command: string): Result {
+      const [name, ...rest] = command.split(/\s+/);
+      const argument = rest.join(' ');
+      const inProject = this.directory === PROJECT;
+      if (command === 'git status') return inProject ? { lines: this.strings.status } : { lines: ['fatal: not a git repository'], fail: true };
+      if (name === 'ls') return { lines: inProject ? this.strings.lsProject : this.directory === '~' ? this.strings.ls : ['brisa'] };
+      if (name === 'z' || name === 'cd') {
+        if (argument === 'brisa' || argument === PROJECT) this.directory = PROJECT;
+        else if (argument === 'proyectos' || (argument === '..' && inProject)) this.directory = '~/proyectos';
+        else if (!argument || argument === '~' || argument === '..') this.directory = '~';
+        else return { lines: [`${name}: no such directory: ${argument}`], fail: true };
+        return {};
+      }
+      if (command === 'npm run build') return inProject ? { lines: this.strings.build, wait: 2400 } : { lines: ['npm error Missing script: "build"'], fail: true };
+      if (name === 'imgcat') return argument === 'brisa.png' ? { image: true } : { lines: [`imgcat: ${argument || '?'}: No such file`], fail: true };
+      if (name === 'clear') return { clear: true };
+      if (name === 'help') return { lines: this.strings.help };
+      if (name === 'echo') return { lines: [argument] };
+      return { lines: [this.strings.notFound + name], fail: true };
+    }
+
+    private async submit() {
+      const command = this.input.value.trim();
+      this.input.value = '';
+      this.paint();
+      this.cursor = -1;
+      if (!command) return;
+      this.history = this.history.filter((entry) => entry !== command).concat(command);
+      const before = this.contextHtml();
+      const result = this.evaluate(command);
+      this.duration = '';
+      if (result.clear) {
+        this.log.replaceChildren();
+        this.context.innerHTML = this.contextHtml();
+        return;
+      }
+      const block = document.createElement('div');
+      block.className = 'term__block';
+      block.innerHTML = `<div class="term__context">${before}</div><div class="term__echo"><span class="term__echo-mark">❯</span><span>${highlight(command)}</span></div>`;
+      const output = document.createElement('pre');
+      block.append(output);
+      this.log.append(block);
+      while (this.log.children.length > 3) this.log.firstElementChild!.remove();
+      if (result.wait) {
+        this.busy = true;
+        for (const line of result.lines ?? []) {
+          output.textContent += `${line}\n`;
+          await new Promise((resolve) => setTimeout(resolve, result.wait! / result.lines!.length));
+        }
+        this.busy = false;
+        this.duration = `${new Intl.NumberFormat(this.dataset.lang, { minimumFractionDigits: 1 }).format(result.wait / 1000)} ${this.strings.seconds}`;
+      } else {
+        output.textContent = (result.lines ?? []).join('\n');
+      }
+      if (result.image) {
+        const image = new Image();
+        image.src = this.dataset.image!;
+        image.alt = this.strings.imgAlt;
+        block.append(image);
+      }
+      block.classList.toggle('is-fail', Boolean(result.fail));
+      this.context.innerHTML = this.contextHtml();
+    }
+
+    private async copy(button: HTMLElement) {
+      const last = this.log.querySelector('.term__block:last-child pre')?.textContent?.trim();
+      if (!last) return;
+      await navigator.clipboard?.writeText(last).catch(() => {});
+      const label = button.querySelector('span:last-child')!;
+      const original = label.textContent;
+      label.textContent = button.dataset.done!;
+      setTimeout(() => (label.textContent = original), 1600);
+    }
+  }
+
+  customElements.define('brisa-shell', BrisaShell);
+</script>

@@ -1,0 +1,49 @@
+---
+interface Props {
+  id: string;
+}
+
+const { id } = Astro.props;
+---
+
+<svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+  <defs>
+    <linearGradient id={`${id}-fade`} gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="44" y2="0">
+      <stop offset="0" stop-color="currentColor" stop-opacity="0"></stop>
+      <stop offset="1" stop-color="currentColor"></stop>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path class="logo__streak" d="M12 19c12-5 18 7 32 2" stroke={`url(#${id}-fade)`} stroke-width="5"></path>
+    <path class="logo__streak logo__streak--low" d="M10 31c10-4 16 6 28 1" stroke={`url(#${id}-fade)`} stroke-width="5"></path>
+    <path d="M15 41l7 6-7 6" stroke="currentColor" stroke-width="5"></path>
+  </g>
+  <circle cx="51" cy="18" r="3.2" fill="currentColor"></circle>
+  <rect class="logo__cursor" x="29" y="41.5" width="15" height="11" rx="2.6"></rect>
+</svg>
+
+<style>
+  .logo {
+    width: 1em;
+    height: 1em;
+    flex: none;
+    overflow: visible;
+  }
+
+  .logo__cursor {
+    fill: var(--c2);
+  }
+
+  .logo__streak {
+    transition: translate 0.6s var(--out);
+  }
+
+  :global(a:hover) .logo__streak {
+    translate: 5px -0.8px;
+  }
+
+  :global(a:hover) .logo__streak--low {
+    translate: 8px -1.2px;
+    transition-delay: 0.05s;
+  }
+</style>
