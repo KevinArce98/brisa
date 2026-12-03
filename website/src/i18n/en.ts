@@ -165,7 +165,6 @@ export const en: Dictionary = {
     table: 'See the full table',
     caption: 'Resource use of Terminal, iTerm2 and Brisa',
     metricHeader: 'Metric',
-    caveat: 'iTerm2 value flagged with a caveat in the original measurement.',
     source: 'Measured by Brisa’s author. The code is public, so you can repeat them.',
   },
   trace: {

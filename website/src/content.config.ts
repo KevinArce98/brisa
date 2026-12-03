@@ -10,7 +10,6 @@ const benchmarks = defineCollection({
     terminal: z.number(),
     iterm: z.number(),
     brisa: z.number(),
-    itermCaveat: z.boolean().default(false),
   }),
 });
 

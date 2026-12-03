@@ -163,7 +163,6 @@ export const es = {
     table: 'Ver la tabla completa',
     caption: 'Consumo de Terminal, iTerm2 y Brisa',
     metricHeader: 'Métrica',
-    caveat: 'Valor de iTerm2 marcado con salvedad en la medición original.',
     source: 'Mediciones del autor de Brisa. El código es público, así que puedes repetirlas.',
   },
   trace: {

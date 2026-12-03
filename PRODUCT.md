@@ -58,7 +58,7 @@ Distribution: free and open source under GPL-3.0 (`LICENSE`). Source at https://
 
 - The app itself, its source and its README.
 - Real themes, real shortcuts and real prompt behavior, all reproducible on the site.
-- Owner's benchmark against Terminal and iTerm2 (CPU, wakeups, memory), stored in `website/src/data/benchmarks.json`. Brisa wins on almost every metric; the exception is Unicode/emoji, where Terminal uses slightly less CPU. Three iTerm2 values carry an asterisk whose meaning is not yet documented.
+- Owner's benchmark against Terminal and iTerm2 (CPU, wakeups, memory), stored in `website/src/data/benchmarks.json`. Brisa wins on almost every metric; the exception is Unicode/emoji, where Terminal uses slightly less CPU.
 - No testimonials, user counts or press. None may be invented.
 
 ## Product Principles

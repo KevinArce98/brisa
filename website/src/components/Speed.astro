@@ -49,7 +49,6 @@ const payload = metrics.map((metric) => ({ ...metric, label: s.metrics[metric.id
             </span>
             <span class="bench__value mono">
               <span data-value>{format(first[app], first.decimals, first.unit)}</span>
-              <span data-caveat hidden={!(app === 'iterm' && first.itermCaveat)}>*</span>
             </span>
           </div>
         ))
@@ -80,7 +79,6 @@ const payload = metrics.map((metric) => ({ ...metric, label: s.metrics[metric.id
                 {apps.map((app) => (
                   <td class:list={{ best: app === 'brisa' }}>
                     {format(metric[app], metric.decimals, metric.unit)}
-                    {app === 'iterm' && metric.itermCaveat ? '*' : ''}
                   </td>
                 ))}
               </tr>
@@ -90,7 +88,7 @@ const payload = metrics.map((metric) => ({ ...metric, label: s.metrics[metric.id
       </table>
     </div>
   </details>
-  <p class="speed__foot">* {s.caveat} {s.source}</p>
+  <p class="speed__foot">{s.source}</p>
 </section>
 
 <style>
@@ -302,7 +300,6 @@ const payload = metrics.map((metric) => ({ ...metric, label: s.metrics[metric.id
     terminal: number;
     iterm: number;
     brisa: number;
-    itermCaveat: boolean;
     label: string;
     note: string;
   }
@@ -365,7 +362,6 @@ const payload = metrics.map((metric) => ({ ...metric, label: s.metrics[metric.id
         const value = this.number(metric[app], metric.decimals);
         row.querySelector<HTMLElement>('.bench__bar')!.style.setProperty('--size', `${(metric[app] / max) * 100}%`);
         row.querySelector('[data-value]')!.textContent = metric.unit ? `${value} ${metric.unit}` : value;
-        row.querySelector<HTMLElement>('[data-caveat]')!.hidden = !(app === 'iterm' && metric.itermCaveat);
       });
       const verdict = this.querySelector('[data-verdict]')!;
       verdict.textContent = this.compare(metric, 'iterm');

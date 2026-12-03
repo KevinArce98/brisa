@@ -9,10 +9,20 @@ npm run build     # type check + static output in dist/
 npm run preview
 ```
 
+## Deploy
+
+Hosted on Cloudflare (Pages, now served as Workers static assets) at https://brisa.aa-kevin.workers.dev, configured in `wrangler.jsonc`.
+
+```bash
+CLOUDFLARE_ACCOUNT_ID=<account id> npm run deploy
+```
+
+`npm run deploy` builds with `SITE_URL` set to the production URL and uploads `dist/` with Wrangler. The account ID is needed only because the logged-in Cloudflare user has access to more than one account. Change the URL in the `deploy` script if the site moves to a custom domain.
+
 ## Before deploying
 
 - `src/config.ts`: bump `version` and `sizeMB` on each release. The download button points to the GitHub Release asset `Brisa-<version>.dmg` on tag `v<version>`, which `terminal/scripts/build-dmg.sh` already produces. The repository must be public for that link to work without signing in.
-- `SITE_URL`: set this environment variable to the final origin (for example `SITE_URL=https://example.com npm run build`). It enables canonical URLs, `hreflang` links, Open Graph URLs and the sitemap.
+- `SITE_URL` enables canonical URLs, `hreflang` links, Open Graph URLs and the sitemap. The `deploy` script sets it.
 
 ## Where things live
 
