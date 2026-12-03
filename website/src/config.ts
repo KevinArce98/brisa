@@ -11,5 +11,6 @@ export const app = {
   license: 'GPLv3',
   downloadUrl: `${repoUrl}/releases/download/v${version}/Brisa-${version}.dmg`,
   author: 'Kevin Arias',
+  authorUrl: 'https://www.kevinarias.dev',
   year: 2026,
 };

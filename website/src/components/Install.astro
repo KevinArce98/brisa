@@ -69,7 +69,7 @@ const credits = [
     }
   </p>
   <p>
-    © {app.year} {app.author}. <a href={app.licenseUrl} rel="noopener">{s.license.replace('{l}', app.license)}</a>.{' '}
+    © {app.year} <a href={app.authorUrl} rel="author noopener">{app.author}</a>. <a href={app.licenseUrl} rel="noopener">{s.license.replace('{l}', app.license)}</a>.{' '}
     <a href={t.otherPath} lang={t.otherLabel.toLowerCase()}>{t.otherName}</a>
   </p>
 </footer>

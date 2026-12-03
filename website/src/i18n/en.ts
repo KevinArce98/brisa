@@ -23,6 +23,7 @@ export const en: Dictionary = {
     palette: 'Open the command palette',
     themeGroup: 'Site theme',
     language: 'Leer este sitio en español',
+    github: 'Brisa source code on GitHub',
   },
   opening: {
     title: 'The terminal that arrives ready.',

@@ -21,6 +21,7 @@ export const es = {
     palette: 'Abrir la paleta de comandos',
     themeGroup: 'Tema del sitio',
     language: 'Read this site in English',
+    github: 'Código de Brisa en GitHub',
   },
   opening: {
     title: 'La terminal que ya viene lista.',
