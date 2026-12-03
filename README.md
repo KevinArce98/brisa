@@ -17,6 +17,10 @@
   <a href="LICENSE"><img alt="GPL-3.0 license" src="https://img.shields.io/github/license/KevinArce98/brisa"></a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshot.png" width="800" alt="Brisa with two split panes: a git log on the left; on the right a failed command marked in red, the git-aware prompt and a grey autosuggestion">
+</p>
+
 A lightweight terminal for macOS, written in Swift on top of [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). It ships with what you would normally install separately: Warp-style line editing, autosuggestions, syntax highlighting, a git-aware prompt and history search. It installs nothing on your system and never touches your `.zshrc`.
 
 The app's interface is in Spanish.

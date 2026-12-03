@@ -17,6 +17,10 @@
   <a href="LICENSE"><img alt="Licencia GPL-3.0" src="https://img.shields.io/github/license/KevinArce98/brisa"></a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshot.png" width="800" alt="Brisa con dos paneles: un git log a la izquierda; a la derecha un comando fallido marcado en rojo, el prompt con git y una sugerencia en gris">
+</p>
+
 Terminal ligera para macOS, escrita en Swift sobre [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). Trae integrado lo que normalmente se instala aparte: atajos de edición tipo Warp, sugerencias, resaltado de sintaxis, prompt con git y búsqueda de historial. No instala nada en el sistema ni toca tu `.zshrc`.
 
 ## Requisitos
