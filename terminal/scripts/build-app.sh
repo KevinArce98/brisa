@@ -3,7 +3,7 @@ set -euo pipefail
 
 project_root=${0:A:h:h}
 app=$project_root/dist/Brisa.app
-version=0.5.0
+version=0.5.1
 build_number=${BRISA_BUILD_NUMBER:-$(date +%Y%m%d%H%M)}
 
 cd $project_root

@@ -2,6 +2,14 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-05
+
+### Fixed
+
+- Cmd+click on a path opened it twice, in your editor and in the default app. It now opens once.
+- VoiceOver read only the first screen of the terminal and placed the cursor on the first line. It now reads the current text and cursor line.
+- A `brisa://` or `ssh://` link opened from another app could show its confirmation twice and also open in Terminal. It now shows one confirmation and stays in Brisa.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added
@@ -61,6 +69,7 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
+[0.5.1]: https://github.com/KevinArce98/brisa/releases/tag/v0.5.1
 [0.5.0]: https://github.com/KevinArce98/brisa/releases/tag/v0.5.0
 [0.4.0]: https://github.com/KevinArce98/brisa/releases/tag/v0.4.0
 [0.3.1]: https://github.com/KevinArce98/brisa/releases/tag/v0.3.1
