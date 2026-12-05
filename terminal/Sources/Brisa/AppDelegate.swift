@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var didFinishLaunching = false
     private var pendingURLs: [URL] = []
     private var quickTerminalIsAnimating = false
+    private var pendingConfirmations = Set<String>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = true
@@ -89,7 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             pendingURLs.append(contentsOf: urls)
             return
         }
-        urls.forEach(handle)
+        DispatchQueue.main.async { [weak self] in
+            urls.forEach { self?.handle($0) }
+        }
     }
 
     @objc func openInBrisa(_ pasteboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
@@ -722,6 +725,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         NSApp.activate(ignoringOtherApps: true)
         if let command, !isTrusted {
+            guard !pendingConfirmations.contains(command) else { return }
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = localized("¿Ejecutar este comando?", "Run this command?")
@@ -731,7 +735,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             )
             alert.addButton(withTitle: localized("Cancelar", "Cancel"))
             alert.addButton(withTitle: localized("Ejecutar", "Run"))
-            guard alert.runModal() == .alertSecondButtonReturn else { return }
+            pendingConfirmations.insert(command)
+            let response = alert.runModal()
+            pendingConfirmations.remove(command)
+            guard response == .alertSecondButtonReturn else { return }
         }
 
         let target = activeController.flatMap { $0.isQuickTerminal ? nil : $0 } ?? controllers.first { !$0.isQuickTerminal }

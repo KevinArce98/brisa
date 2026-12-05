@@ -58,7 +58,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
     var onRunCommandRequest: ((String) -> Void)?
     var supportsShellCursorMoves = true
 
-    private var accessibleLinesCache: [String]?
+    private var accessibleLinesCache: (lines: [String], firstRow: Int, time: TimeInterval)?
     private var accessibilityChangeIsScheduled = false
 
     nonisolated var clipboardReadIsAllowed: Bool {
@@ -542,6 +542,12 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         return false
     }
 
+    override func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
+        let isWebLink = request.link.contains("://") || request.link.lowercased().hasPrefix("mailto:")
+        guard request.isExplicit || isWebLink else { return }
+        super.requestOpenLink(source: source, request: request)
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
         let cell = cell(at: event.locationInWindow)
@@ -645,18 +651,23 @@ final class BrisaTerminalView: LocalProcessTerminalView {
 
     private static let accessibleLineLimit = 2000
 
-    private var accessibleLines: [String] {
-        if let cached = accessibleLinesCache { return cached }
+    private var accessibleLines: [String] { accessibleSnapshot.lines }
+
+    private var accessibleSnapshot: (lines: [String], firstRow: Int) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let cached = accessibleLinesCache, now - cached.time < 0.3 { return (cached.lines, cached.firstRow) }
         let text = String(decoding: getBufferAsData(), as: UTF8.self)
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         while lines.count > 1, lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true {
             lines.removeLast()
         }
+        var firstRow = 0
         if lines.count > BrisaTerminalView.accessibleLineLimit {
-            lines.removeFirst(lines.count - BrisaTerminalView.accessibleLineLimit)
+            firstRow = lines.count - BrisaTerminalView.accessibleLineLimit
+            lines.removeFirst(firstRow)
         }
-        accessibleLinesCache = lines
-        return lines
+        accessibleLinesCache = (lines, firstRow, now)
+        return (lines, firstRow)
     }
 
     private var accessibleText: String { accessibleLines.joined(separator: "\n") }
@@ -719,17 +730,19 @@ final class BrisaTerminalView: LocalProcessTerminalView {
     }
 
     override func accessibilityInsertionPointLineNumber() -> Int {
-        let count = accessibleLines.count
-        guard let viewport = viewportSnapshot(), count > 0 else { return 0 }
-        let fromBottom = max(viewport.rows - 1 - viewport.cursor.y, 0)
-        return min(max(count - 1 - fromBottom, 0), count - 1)
+        let snapshot = accessibleSnapshot
+        guard let viewport = viewportSnapshot(), !snapshot.lines.isEmpty else { return 0 }
+        let line = viewport.topRow + viewport.cursor.y - snapshot.firstRow
+        return min(max(line, 0), snapshot.lines.count - 1)
     }
 
     override func accessibilityVisibleCharacterRange() -> NSRange {
         let ranges = accessibleLineRanges()
-        guard let viewport = viewportSnapshot(), let last = ranges.last else { return NSRange(location: 0, length: 0) }
-        let first = ranges[max(ranges.count - viewport.rows, 0)]
-        return NSRange(location: first.location, length: last.location + last.length - first.location)
+        let firstRow = accessibleSnapshot.firstRow
+        guard let viewport = viewportSnapshot(), !ranges.isEmpty else { return NSRange(location: 0, length: 0) }
+        let top = min(max(viewport.topRow - firstRow, 0), ranges.count - 1)
+        let bottom = min(max(viewport.topRow + viewport.rows - 1 - firstRow, top), ranges.count - 1)
+        return NSRange(location: ranges[top].location, length: ranges[bottom].location + ranges[bottom].length - ranges[top].location)
     }
 
     override func accessibilityString(for range: NSRange) -> String? {
@@ -753,7 +766,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         let ranges = accessibleLineRanges()
         let line = accessibilityLine(for: range.location)
         guard ranges.indices.contains(line) else { return .zero }
-        let viewportRow = viewport.rows - (ranges.count - line)
+        let viewportRow = line + accessibleSnapshot.firstRow - viewport.topRow
         guard viewportRow >= 0, viewportRow < viewport.rows else { return .zero }
         let column = range.location - ranges[line].location
         let local = NSRect(
