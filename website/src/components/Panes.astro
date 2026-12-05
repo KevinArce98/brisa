@@ -47,7 +47,7 @@ const tones = ['--c6', '--c2', '--c3', '--c5', '--c4', '--c1'];
     <div class="stage" aria-label={p.stage}>
       {
         p.items.map((item, index) => (
-          <article class="pane" data-pane={index} style={`--tone:var(${tones[index]});--name:pane-${index};--order:${index}`}>
+          <article class="pane" data-pane={index} style={`--tone:var(${tones[index % tones.length]});--name:pane-${index};--order:${index}`}>
             <header class="pane__head">
               <span class="pane__tab mono" aria-hidden="true">{index + 1}</span>
               <h3>{item.title}</h3>

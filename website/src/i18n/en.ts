@@ -73,12 +73,12 @@ export const en: Dictionary = {
     items: [
       {
         title: 'Tabs, windows and panes',
-        text: 'Split and close without losing anything: when you reopen it, Brisa restores the session as you left it.',
+        text: 'Split, move between panes by direction and type in all of them at once. When you reopen it, Brisa restores the session with the text it had on screen.',
         keys: [
-          { chord: 'cmd+t', text: 'new tab' },
           { chord: 'cmd+d', text: 'split right' },
           { chord: 'cmd+shift+d', text: 'split down' },
-          { chord: 'cmd+shift+return', text: 'zoom pane' },
+          { chord: 'opt+cmd+right', text: 'pane on the right' },
+          { chord: 'opt+cmd+i', text: 'type in all panes' },
         ],
       },
       {
@@ -98,11 +98,12 @@ export const en: Dictionary = {
           { chord: 'cmd+up', text: 'previous command' },
           { chord: 'cmd+down', text: 'next command' },
           { chord: 'cmd+shift+c', text: 'copy the last output' },
+          { chord: 'cmd+shift+e', text: 'run the last command again' },
         ],
       },
       {
         title: 'Everything one shortcut away',
-        text: 'A palette with every action, jumps to your frequent folders with z and a quick terminal that appears over any app.',
+        text: 'A palette with actions, themes, snippets, SSH hosts and history; jumps to your frequent folders with z and a quick terminal that appears over any app.',
         keys: [
           { chord: 'cmd+shift+p', text: 'command palette' },
           { chord: 'ctrl+opt+space', text: 'quick terminal' },
@@ -111,7 +112,7 @@ export const en: Dictionary = {
       },
       {
         title: 'Find, open, look',
-        text: 'Search the screen, open paths with a click and show images inline with imgcat.',
+        text: 'Search the screen, open paths with a click, send file:line to your editor and show images inline with imgcat.',
         keys: [
           { chord: 'cmd+f', text: 'find on screen' },
           { chord: 'cmd+click', text: 'open a path' },
@@ -119,8 +120,18 @@ export const en: Dictionary = {
       },
       {
         title: 'It warns you before the scare',
-        text: 'It warns you when you close with commands running, confirms before pasting risky text and notifies you when a long command ends.',
+        text: 'It warns you when you close with commands running, confirms before pasting risky text and notifies you when a long command ends. No program reads your clipboard without your permission.',
         keys: [],
+      },
+      {
+        title: 'A profile for each project',
+        text: 'A profile changes the theme, font and start command for a tab, or only when you enter a folder. Snippets keep the commands you repeat.',
+        keys: [{ chord: 'cmd+shift+p', text: 'profiles and snippets in the palette' }],
+      },
+      {
+        title: 'Other tools can call it',
+        text: 'The brisa command and brisa:// links open tabs, splits and commands from your scripts. A link from elsewhere asks before it runs anything. It works with zsh, bash and fish.',
+        keys: [{ chord: 'brisa', text: 'command for your scripts' }],
       },
     ],
   },
@@ -128,7 +139,7 @@ export const en: Dictionary = {
     title: 'Four themes. This site is wearing them.',
     lede: 'Bruma, Tinta, Grafito and Papel ship with the app. Pick one and watch everything it governs change.',
     pick: 'Use the {name} theme',
-    settings: 'Font, cursor, opacity and shortcuts change in Settings and are saved to a single file.',
+    settings: 'Font, cursor, opacity and shortcuts change in Settings and are saved to a single file. You can also import themes from iTerm2, Ghostty or base16 and follow the system light or dark mode.',
     cursorLabel: 'Cursor shape',
     cursors: { bar: 'Bar', block: 'Block', underline: 'Underline' },
     ansi: 'The theme’s 16 ANSI colors',
@@ -183,7 +194,7 @@ export const en: Dictionary = {
     steps: ['Download the DMG. It weighs 6.1 MB.', 'Drag Brisa to Applications.', 'Open it. It is signed with Developer ID and notarized by Apple, so it opens without warnings.'],
     cta: 'Download Brisa',
     version: 'Version {v}',
-    requirements: ['macOS 13 or later', 'Apple Silicon or Intel', 'zsh, the default macOS shell'],
+    requirements: ['macOS 13 or later', 'Apple Silicon or Intel', 'zsh, bash or fish'],
     source: 'A terminal sees everything you type. That is why Brisa’s code is public: read it, build it and measure it yourself.',
     sourceCta: 'View the code on GitHub',
     license: '{l} license',

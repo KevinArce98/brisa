@@ -71,12 +71,12 @@ export const es = {
     items: [
       {
         title: 'Pestañas, ventanas y paneles',
-        text: 'Divide y cierra sin perder nada: al reabrir, Brisa restaura la sesión como la dejaste.',
+        text: 'Divide, salta de un panel a otro por dirección y escribe en todos a la vez. Al reabrir, Brisa restaura la sesión con el texto que tenía en pantalla.',
         keys: [
-          { chord: 'cmd+t', text: 'nueva pestaña' },
           { chord: 'cmd+d', text: 'dividir a la derecha' },
           { chord: 'cmd+shift+d', text: 'dividir abajo' },
-          { chord: 'cmd+shift+return', text: 'maximizar panel' },
+          { chord: 'opt+cmd+right', text: 'panel de la derecha' },
+          { chord: 'opt+cmd+i', text: 'escribir en todos los paneles' },
         ],
       },
       {
@@ -96,11 +96,12 @@ export const es = {
           { chord: 'cmd+up', text: 'comando anterior' },
           { chord: 'cmd+down', text: 'comando siguiente' },
           { chord: 'cmd+shift+c', text: 'copiar la última salida' },
+          { chord: 'cmd+shift+e', text: 'repetir el último comando' },
         ],
       },
       {
         title: 'Todo a un atajo',
-        text: 'Una paleta con todas las acciones, salto a tus carpetas frecuentes con z y una terminal rápida que aparece sobre cualquier app.',
+        text: 'Una paleta con acciones, temas, snippets, hosts SSH e historial; salto a tus carpetas frecuentes con z y una terminal rápida que aparece sobre cualquier app.',
         keys: [
           { chord: 'cmd+shift+p', text: 'paleta de comandos' },
           { chord: 'ctrl+opt+space', text: 'terminal rápida' },
@@ -109,7 +110,7 @@ export const es = {
       },
       {
         title: 'Busca, abre, mira',
-        text: 'Busca en pantalla, abre rutas con un clic y muestra imágenes en línea con imgcat.',
+        text: 'Busca en pantalla, abre rutas con un clic, lleva archivo:línea a tu editor y muestra imágenes en línea con imgcat.',
         keys: [
           { chord: 'cmd+f', text: 'buscar en pantalla' },
           { chord: 'cmd+click', text: 'abrir una ruta' },
@@ -117,8 +118,18 @@ export const es = {
       },
       {
         title: 'Te avisa antes del susto',
-        text: 'Avisa si cierras con comandos en marcha, confirma antes de pegar texto riesgoso y te notifica cuando termina un comando largo.',
+        text: 'Avisa si cierras con comandos en marcha, confirma antes de pegar texto riesgoso y te notifica cuando termina un comando largo. Ningún programa lee tu portapapeles sin tu permiso.',
         keys: [],
+      },
+      {
+        title: 'Un perfil para cada proyecto',
+        text: 'Un perfil cambia tema, fuente y comando inicial por pestaña, o solo al entrar en una carpeta. Los snippets guardan los comandos que repites.',
+        keys: [{ chord: 'cmd+shift+p', text: 'perfiles y snippets en la paleta' }],
+      },
+      {
+        title: 'Se deja llamar desde fuera',
+        text: 'El comando brisa y los enlaces brisa:// abren pestañas, divisiones y comandos desde tus scripts. Un enlace ajeno pregunta antes de ejecutar nada. Funciona con zsh, bash y fish.',
+        keys: [{ chord: 'brisa', text: 'comando para tus scripts' }],
       },
     ],
   },
@@ -126,7 +137,7 @@ export const es = {
     title: 'Cuatro temas. Este sitio los lleva puestos.',
     lede: 'Bruma, Tinta, Grafito y Papel vienen con la app. Elige uno y mira cómo cambia todo lo que gobierna.',
     pick: 'Usar el tema {name}',
-    settings: 'Fuente, cursor, opacidad y atajos se cambian en Ajustes y se guardan en un solo archivo.',
+    settings: 'Fuente, cursor, opacidad y atajos se cambian en Ajustes y se guardan en un solo archivo. También puedes importar temas de iTerm2, Ghostty o base16 y seguir el modo claro u oscuro del sistema.',
     cursorLabel: 'Forma del cursor',
     cursors: { bar: 'Barra', block: 'Bloque', underline: 'Subrayado' },
     ansi: 'Los 16 colores ANSI del tema',
@@ -181,7 +192,7 @@ export const es = {
     steps: ['Descarga el DMG. Pesa 6,1 MB.', 'Arrastra Brisa a Aplicaciones.', 'Ábrela. Está firmada con Developer ID y notarizada por Apple, así que abre sin avisos.'],
     cta: 'Descargar Brisa',
     version: 'Versión {v}',
-    requirements: ['macOS 13 o superior', 'Apple Silicon o Intel', 'zsh, el shell por defecto de macOS'],
+    requirements: ['macOS 13 o superior', 'Apple Silicon o Intel', 'zsh, bash o fish'],
     source: 'Una terminal ve todo lo que escribes. Por eso el código de Brisa es público: léelo, compílalo y mide tú mismo.',
     sourceCta: 'Ver el código en GitHub',
     license: 'Licencia {l}',
