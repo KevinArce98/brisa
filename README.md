@@ -47,7 +47,7 @@ The app is signed with a Developer ID and notarized by Apple, so it opens withou
 - Command palette (Cmd+Shift+P), jump to frequent folders with `z`, global quick terminal (Ctrl+Option+Space).
 - On-screen search (Cmd+F), Cmd+click to open paths, inline images with `imgcat`.
 - Warning when closing with running commands, confirmation before pasting risky text, notification when long commands finish.
-- Settings (Cmd+,) for theme, font, cursor, opacity and shortcuts, saved to `~/.config/brisa/config.json`.
+- Settings (Cmd+,) for theme, font, cursor, opacity, shortcuts and interface language (Spanish or English), saved to `~/.config/brisa/config.json`.
 
 ## Project structure
 

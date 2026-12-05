@@ -45,7 +45,7 @@ La app está firmada con Developer ID y notarizada por Apple, así que abre sin 
 - Paleta de comandos (Cmd+Shift+P), salto a carpetas frecuentes con `z`, terminal rápida global (Ctrl+Opción+Espacio).
 - Búsqueda en pantalla (Cmd+F), Cmd+clic para abrir rutas, imágenes en línea con `imgcat`.
 - Aviso al cerrar con comandos en ejecución, confirmación al pegar texto riesgoso, notificación al terminar comandos largos.
-- Ajustes (Cmd+,) para tema, fuente, cursor, opacidad y atajos. Se guardan en `~/.config/brisa/config.json`.
+- Ajustes (Cmd+,) para tema, fuente, cursor, opacidad, atajos e idioma de la interfaz (español o inglés). Se guardan en `~/.config/brisa/config.json`.
 
 ## Estructura
 
