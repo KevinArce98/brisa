@@ -4,7 +4,7 @@ const version = '0.5.2';
 export const app = {
   name: 'Brisa',
   version,
-  sizeMB: 6.1,
+  sizeMB: 6.2,
   minMacOS: '13',
   repoUrl,
   licenseUrl: `${repoUrl}/blob/main/LICENSE`,
