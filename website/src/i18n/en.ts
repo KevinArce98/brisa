@@ -195,6 +195,8 @@ export const en: Dictionary = {
     cta: 'Download Brisa',
     version: 'Version {v}',
     requirements: ['macOS 13 or later', 'Apple Silicon or Intel', 'zsh; bash and fish with fewer extras'],
+    updatesTitle: 'Then it updates itself.',
+    updates: 'From 0.5.2 on, Check for Updates downloads and installs the new version for you. It checks the checksum and Apple’s signature first; if anything is off, your version stays as it is. Your tabs and folders come back after the restart.',
     source: 'A terminal sees everything you type. That is why Brisa’s code is public: read it, build it and measure it yourself.',
     sourceCta: 'View the code on GitHub',
     license: '{l} license',

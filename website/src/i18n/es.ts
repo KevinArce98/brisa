@@ -193,6 +193,8 @@ export const es = {
     cta: 'Descargar Brisa',
     version: 'Versión {v}',
     requirements: ['macOS 13 o superior', 'Apple Silicon o Intel', 'zsh; bash y fish con menos extras'],
+    updatesTitle: 'Y después se actualiza sola.',
+    updates: 'Desde la 0.5.2, Buscar actualizaciones descarga e instala la versión nueva por ti. Antes comprueba el checksum y la firma de Apple; si algo no cuadra, tu versión se queda como está. Tus pestañas y carpetas vuelven al reiniciar.',
     source: 'Una terminal ve todo lo que escribes. Por eso el código de Brisa es público: léelo, compílalo y mídelo tú mismo.',
     sourceCta: 'Ver el código en GitHub',
     license: 'Licencia {l}',

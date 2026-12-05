@@ -42,6 +42,10 @@ const s = t.install;
       </ul>
     </div>
   </div>
+  <div class="install__updates">
+    <h3>{s.updatesTitle}</h3>
+    <p>{s.updates}</p>
+  </div>
   <div class="install__source">
     <p>{s.source}</p>
     <a class="key install__repo" href={app.repoUrl} target="_blank" rel="noopener noreferrer">
@@ -144,6 +148,33 @@ const s = t.install;
     font-size: 0.85rem;
   }
 
+  .install__updates {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 1rem clamp(2rem, 5vw, 5rem);
+    margin-top: clamp(3rem, 7vh, 4.5rem);
+    padding-top: 2rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .install__updates h3 {
+    font-family: var(--display);
+    font-size: clamp(1.4rem, 1.1rem + 1.2vw, 2rem);
+    font-weight: 800;
+    font-stretch: 105%;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+  }
+
+  .install__updates p {
+    max-width: 46ch;
+    color: var(--muted);
+    font-size: clamp(1.05rem, 1rem + 0.35vw, 1.3rem);
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
   .install__source {
     display: flex;
     flex-wrap: wrap;
@@ -184,6 +215,10 @@ const s = t.install;
 
     .install__get {
       margin-top: 3rem;
+    }
+
+    .install__updates {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>
