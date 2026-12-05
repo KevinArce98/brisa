@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "brisa",
+  "account_id": "33d67095010183c971e8d004fce25b38",
   "compatibility_date": "2026-12-03",
   "workers_dev": false,
   "routes": [{ "pattern": "brisa.kevinarias.dev", "custom_domain": true }],
