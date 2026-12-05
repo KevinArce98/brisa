@@ -25,8 +25,8 @@ export const es = {
   opening: {
     title: 'La terminal que ya viene lista.',
     lede: 'Sugerencias, resaltado, prompt con git y los atajos del Mac, integrados desde el primer arranque. No instala nada en tu sistema ni toca tu .zshrc.',
-    chord: 'Pulsa las tres teclas. La paleta de comandos de Brisa también manda en esta página.',
-    chordTouch: 'Toca las teclas. La paleta de comandos de Brisa también manda en esta página.',
+    chord: 'Pulsa las tres teclas. La paleta de comandos de Brisa también funciona en esta página.',
+    chordTouch: 'Toca las teclas. La paleta de comandos de Brisa también funciona en esta página.',
     legends: { cmd: 'comando', shift: 'mayús', p: 'paleta' },
     cta: 'Descargar Brisa',
     ctaMeta: ['6,1 MB', 'macOS 13 o superior', 'Apple Silicon e Intel', 'Gratis y de código abierto'],
@@ -110,7 +110,7 @@ export const es = {
       },
       {
         title: 'Busca, abre, mira',
-        text: 'Busca en pantalla, abre rutas con un clic, lleva archivo:línea a tu editor y muestra imágenes en línea con imgcat.',
+        text: 'Busca en pantalla y abre rutas con un clic. Si la ruta trae archivo:línea, tu editor salta a esa línea. Las imágenes se ven en línea con imgcat.',
         keys: [
           { chord: 'cmd+f', text: 'buscar en pantalla' },
           { chord: 'cmd+click', text: 'abrir una ruta' },
@@ -118,18 +118,18 @@ export const es = {
       },
       {
         title: 'Te avisa antes del susto',
-        text: 'Avisa si cierras con comandos en marcha, confirma antes de pegar texto riesgoso y te notifica cuando termina un comando largo. Ningún programa lee tu portapapeles sin tu permiso.',
+        text: 'Avisa si cierras con comandos en marcha, confirma antes de pegar texto riesgoso y te notifica cuando termina un comando largo. Y ningún programa lee tu portapapeles salvo que lo permitas en Ajustes.',
         keys: [],
       },
       {
         title: 'Un perfil para cada proyecto',
-        text: 'Un perfil cambia tema, fuente y comando inicial por pestaña, o solo al entrar en una carpeta. Los snippets guardan los comandos que repites.',
+        text: 'Un perfil le da a una pestaña su tema, su fuente y su comando inicial. Lo eliges tú o se aplica solo al entrar en una carpeta. Los snippets guardan los comandos que repites.',
         keys: [{ chord: 'cmd+shift+p', text: 'perfiles y snippets en la paleta' }],
       },
       {
-        title: 'Se deja llamar desde fuera',
-        text: 'El comando brisa y los enlaces brisa:// abren pestañas, divisiones y comandos desde tus scripts. Un enlace ajeno pregunta antes de ejecutar nada. Funciona con zsh, bash y fish.',
-        keys: [{ chord: 'brisa', text: 'comando para tus scripts' }],
+        title: 'Contrólala desde tus scripts',
+        text: 'Dentro de Brisa, el comando brisa abre pestañas, divisiones y comandos. Desde otras apps, los enlaces brisa:// hacen lo mismo, y Brisa te pregunta antes de ejecutar nada.',
+        keys: [{ chord: 'brisa', text: 'abre pestañas y comandos' }],
       },
     ],
   },
@@ -178,7 +178,7 @@ export const es = {
   },
   trace: {
     title: 'Lo que ya no instalas.',
-    lede: 'Brisa trae dentro lo que antes montabas a mano y lo guarda dentro de la app.',
+    lede: 'Brisa trae integrado lo que antes montabas a mano, y todo se queda dentro de la app.',
     gone: ['plugin de sugerencias', 'resaltado de sintaxis', 'tema del prompt', 'salto de carpetas', 'búsqueda de historial', 'gestor de plugins', 'líneas nuevas en .zshrc'],
     goneLabel: 'Cosas que ya no necesitas instalar',
     zero: '0',
@@ -192,8 +192,8 @@ export const es = {
     steps: ['Descarga el DMG. Pesa 6,1 MB.', 'Arrastra Brisa a Aplicaciones.', 'Ábrela. Está firmada con Developer ID y notarizada por Apple, así que abre sin avisos.'],
     cta: 'Descargar Brisa',
     version: 'Versión {v}',
-    requirements: ['macOS 13 o superior', 'Apple Silicon o Intel', 'zsh, bash o fish'],
-    source: 'Una terminal ve todo lo que escribes. Por eso el código de Brisa es público: léelo, compílalo y mide tú mismo.',
+    requirements: ['macOS 13 o superior', 'Apple Silicon o Intel', 'zsh; bash y fish con menos extras'],
+    source: 'Una terminal ve todo lo que escribes. Por eso el código de Brisa es público: léelo, compílalo y mídelo tú mismo.',
     sourceCta: 'Ver el código en GitHub',
     license: 'Licencia {l}',
     iconAlt: 'Icono de Brisa: dos ráfagas de viento sobre un prompt con cursor verde menta',

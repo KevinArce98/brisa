@@ -42,7 +42,7 @@ Confirmed in `README.md` and `terminal/Sources`:
 - On-screen search (Cmd+F), Cmd+click opens paths, inline images with `imgcat`.
 - Warning when closing with running commands, confirmation before pasting risky text, notification when long commands finish.
 - Four built-in themes: Bruma (default), Tinta, Grafito, Papel. Font, cursor, opacity and shortcuts are configurable.
-- Version 0.4.0.
+- Version 0.5.0.
 
 Distribution: free and open source under GPL-3.0 (`LICENSE`). Source at https://github.com/KevinArce98/brisa. The DMG is published as a GitHub Release asset (`Brisa-<version>.dmg` on tag `v<version>`).
 
@@ -52,7 +52,7 @@ Distribution: free and open source under GPL-3.0 (`LICENSE`). Source at https://
 - App icon: `terminal/Resources/Brisa.icns`. Two wind streaks, a prompt chevron and a mint cursor block on a navy-to-teal ground.
 - Default palette (theme Bruma) from `terminal/Sources/Brisa/Config.swift`: background `#12161b`, foreground `#d6dde6`, cursor `#8fd0ea`, selection `#26384a`, plus its 16 ANSI colors. The owner asked the site to use the app's palette.
 - Typeface bundled with the app: DM Mono.
-- The app's own interface is in Spanish.
+- The app's own interface is in Spanish and English.
 
 ## Evidence on Hand
 
