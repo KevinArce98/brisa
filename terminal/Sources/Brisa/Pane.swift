@@ -44,7 +44,7 @@ final class Pane: NSView, LocalProcessTerminalViewDelegate {
 
     var runningCommandDescription: String? {
         guard terminal.commandIsRunning else { return nil }
-        return terminal.runningCommand.isEmpty ? "un comando" : terminal.runningCommand
+        return terminal.runningCommand.isEmpty ? localized("un comando", "a command") : terminal.runningCommand
     }
     weak var owner: PaneOwner?
     private(set) var currentDirectory: String?

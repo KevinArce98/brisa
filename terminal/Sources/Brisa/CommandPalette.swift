@@ -54,7 +54,7 @@ struct PaletteView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TextField("Buscar acción, pestaña o carpeta", text: $model.query)
+            TextField(localized("Buscar acción, pestaña o carpeta", "Search actions, tabs or folders"), text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
                 .padding(.horizontal, 16)
@@ -62,7 +62,7 @@ struct PaletteView: View {
                 .focused($searchIsFocused)
             Divider()
             if model.filtered.isEmpty {
-                Text("Sin coincidencias")
+                Text(localized("Sin coincidencias", "No matches"))
                     .foregroundStyle(.secondary)
                     .padding(18)
             } else {

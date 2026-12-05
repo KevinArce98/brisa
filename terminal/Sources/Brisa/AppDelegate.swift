@@ -219,9 +219,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hotkeyProblemWasShown = true
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "Atajo global no disponible"
-            alert.informativeText = "No se pudo registrar \(config.quickTerminalHotkey) para la terminal rápida. "
-                + "Otra app lo usa o la combinación no es válida. Cámbialo en quick_terminal_hotkey de config.json."
+            alert.messageText = localized("Atajo global no disponible", "Global shortcut unavailable")
+            alert.informativeText = localized(
+                "No se pudo registrar \(config.quickTerminalHotkey) para la terminal rápida. "
+                    + "Otra app lo usa o la combinación no es válida. Cámbialo en quick_terminal_hotkey de config.json.",
+                "Could not register \(config.quickTerminalHotkey) for the quick terminal. "
+                    + "Another app uses it or the combination is not valid. Change quick_terminal_hotkey in config.json."
+            )
             alert.runModal()
         }
     }
@@ -275,18 +279,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             })
         }
         for name in TabColor.names {
-            items.append(PaletteItem(title: "Color de pestaña: \(name)", detail: "", symbol: "circle.fill") {
+            let title = "\(localized("Color de pestaña", "Tab color")): \(TabColor.displayName(of: name))"
+            items.append(PaletteItem(title: title, detail: "", symbol: "circle.fill") {
                 controller?.setTabColor(named: name)
             })
         }
-        items.append(PaletteItem(title: "Color de pestaña: ninguno", detail: "", symbol: "circle") {
+        items.append(PaletteItem(title: localized("Color de pestaña: ninguno", "Tab color: none"), detail: "", symbol: "circle") {
             controller?.setTabColor(named: nil)
         })
 
         for candidate in controllers where !candidate.isQuickTerminal {
             let title = candidate.window?.title ?? "Brisa"
             let detail = candidate.activePane?.currentDirectory ?? ""
-            items.append(PaletteItem(title: "Ir a pestaña: \(title)", detail: detail, symbol: "macwindow") {
+            items.append(PaletteItem(title: localized("Ir a pestaña: \(title)", "Go to tab: \(title)"), detail: detail, symbol: "macwindow") {
                 candidate.window?.makeKeyAndOrderFront(nil)
                 candidate.focusActivePane()
             })
@@ -294,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         for directory in recentDirectories() {
             let name = (directory as NSString).lastPathComponent
-            items.append(PaletteItem(title: "Ir a carpeta: \(name)", detail: directory, symbol: "folder") {
+            items.append(PaletteItem(title: localized("Ir a carpeta: \(name)", "Go to folder: \(name)"), detail: directory, symbol: "folder") {
                 let quoted = "'" + directory.replacingOccurrences(of: "'", with: "'\\''") + "'"
                 controller?.activePane?.runCommand("cd \(quoted)")
             })
@@ -332,14 +337,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyConfig(_ newConfig: Config, save: Bool) {
         let bindingsChanged = newConfig.bindingTexts != config.bindingTexts
+        let languageChanged = newConfig.language != config.language
         let quickTerminalChanged = newConfig.quickTerminalEnabled != config.quickTerminalEnabled
             || newConfig.quickTerminalHotkey != config.quickTerminalHotkey
         config = newConfig
+        Localization.language = config.language
         if save {
             scheduleConfigSave()
         }
-        if bindingsChanged {
+        if bindingsChanged || languageChanged {
             NSApp.mainMenu = MainMenu.build(config: config)
+        }
+        if languageChanged {
+            settingsWindowController?.updateTitle()
         }
         controllers.forEach { $0.apply(config) }
         if quickTerminalChanged {
@@ -381,8 +391,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showConfigProblem(_ problem: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Problema en config.json"
-        alert.informativeText = "\(problem)\n\nSe usan los valores por defecto donde aplica.\n\(Config.fileURL.path)"
+        alert.messageText = localized("Problema en config.json", "Problem in config.json")
+        alert.informativeText = localized("\(problem)\n\nSe usan los valores por defecto donde aplica.\n\(Config.fileURL.path)", "\(problem)\n\nDefaults are used where applicable.\n\(Config.fileURL.path)")
         alert.runModal()
     }
 

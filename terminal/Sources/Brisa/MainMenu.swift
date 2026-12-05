@@ -57,43 +57,44 @@ enum MainMenu {
 
     private static func applicationMenu(_ config: Config) -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(standardItem("Acerca de Brisa", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
+        menu.addItem(standardItem(localized("Acerca de Brisa", "About Brisa"), #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Ajustes…", "open_config", config))
-        menu.addItem(actionItem("Recargar ajustes", "reload_config", config))
+        menu.addItem(actionItem(localized("Ajustes…", "Settings…"), "open_config", config))
+        menu.addItem(actionItem(localized("Recargar ajustes", "Reload Settings"), "reload_config", config))
         menu.addItem(.separator())
-        menu.addItem(standardItem("Ocultar Brisa", #selector(NSApplication.hide(_:)), "h"))
+        menu.addItem(standardItem(localized("Ocultar Brisa", "Hide Brisa"), #selector(NSApplication.hide(_:)), "h"))
         menu.addItem(standardItem(
-            "Ocultar otros",
+            localized("Ocultar otros", "Hide Others"),
             #selector(NSApplication.hideOtherApplications(_:)),
             "h",
             modifiers: [.command, .option]
         ))
         menu.addItem(.separator())
-        menu.addItem(standardItem("Salir de Brisa", #selector(NSApplication.terminate(_:)), "q"))
+        menu.addItem(standardItem(localized("Salir de Brisa", "Quit Brisa"), #selector(NSApplication.terminate(_:)), "q"))
         return menu
     }
 
     private static func shellMenu(_ config: Config) -> NSMenu {
         let menu = NSMenu(title: "Shell")
-        menu.addItem(actionItem("Nueva pestaña", "new_tab", config))
-        menu.addItem(actionItem("Nueva ventana", "new_window", config))
+        menu.addItem(actionItem(localized("Nueva pestaña", "New Tab"), "new_tab", config))
+        menu.addItem(actionItem(localized("Nueva ventana", "New Window"), "new_window", config))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Dividir a la derecha", "split_right", config))
-        menu.addItem(actionItem("Dividir abajo", "split_down", config))
-        menu.addItem(actionItem("Panel siguiente", "focus_next_pane", config))
-        menu.addItem(actionItem("Panel anterior", "focus_previous_pane", config))
+        menu.addItem(actionItem(localized("Dividir a la derecha", "Split Right"), "split_right", config))
+        menu.addItem(actionItem(localized("Dividir abajo", "Split Down"), "split_down", config))
+        menu.addItem(actionItem(localized("Panel siguiente", "Next Pane"), "focus_next_pane", config))
+        menu.addItem(actionItem(localized("Panel anterior", "Previous Pane"), "focus_previous_pane", config))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Maximizar panel", "zoom_pane", config))
+        menu.addItem(actionItem(localized("Maximizar panel", "Zoom Pane"), "zoom_pane", config))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Renombrar pestaña…", "rename_tab", config))
-        let colorItem = NSMenuItem(title: "Color de pestaña", action: nil, keyEquivalent: "")
-        let colorMenu = NSMenu(title: "Color de pestaña")
-        let noColor = NSMenuItem(title: "Ninguno", action: #selector(AppDelegate.setTabColor(_:)), keyEquivalent: "")
+        menu.addItem(actionItem(localized("Renombrar pestaña…", "Rename Tab…"), "rename_tab", config))
+        let colorItem = NSMenuItem(title: localized("Color de pestaña", "Tab Color"), action: nil, keyEquivalent: "")
+        let colorMenu = NSMenu(title: localized("Color de pestaña", "Tab Color"))
+        let noColor = NSMenuItem(title: localized("Ninguno", "None"), action: #selector(AppDelegate.setTabColor(_:)), keyEquivalent: "")
         colorMenu.addItem(noColor)
         for name in TabColor.names {
+            let displayName = TabColor.displayName(of: name)
             let entry = NSMenuItem(
-                title: name.prefix(1).uppercased() + name.dropFirst(),
+                title: displayName.prefix(1).uppercased() + displayName.dropFirst(),
                 action: #selector(AppDelegate.setTabColor(_:)),
                 keyEquivalent: ""
             )
@@ -103,52 +104,52 @@ enum MainMenu {
         colorItem.submenu = colorMenu
         menu.addItem(colorItem)
         menu.addItem(.separator())
-        menu.addItem(actionItem("Cerrar panel", "close_pane", config))
-        menu.addItem(actionItem("Cerrar pestaña", "close_tab", config))
+        menu.addItem(actionItem(localized("Cerrar panel", "Close Pane"), "close_pane", config))
+        menu.addItem(actionItem(localized("Cerrar pestaña", "Close Tab"), "close_tab", config))
         return menu
     }
 
     private static func editMenu(_ config: Config) -> NSMenu {
-        let menu = NSMenu(title: "Edición")
-        menu.addItem(responderItem("Copiar", #selector(NSText.copy(_:)), "copy", config))
-        menu.addItem(responderItem("Pegar", #selector(NSText.paste(_:)), "paste", config))
-        menu.addItem(responderItem("Seleccionar todo", #selector(NSText.selectAll(_:)), "select_all", config))
+        let menu = NSMenu(title: localized("Edición", "Edit"))
+        menu.addItem(responderItem(localized("Copiar", "Copy"), #selector(NSText.copy(_:)), "copy", config))
+        menu.addItem(responderItem(localized("Pegar", "Paste"), #selector(NSText.paste(_:)), "paste", config))
+        menu.addItem(responderItem(localized("Seleccionar todo", "Select All"), #selector(NSText.selectAll(_:)), "select_all", config))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Buscar…", "find", config))
-        menu.addItem(actionItem("Buscar siguiente", "find_next", config))
-        menu.addItem(actionItem("Buscar anterior", "find_previous", config))
+        menu.addItem(actionItem(localized("Buscar…", "Find…"), "find", config))
+        menu.addItem(actionItem(localized("Buscar siguiente", "Find Next"), "find_next", config))
+        menu.addItem(actionItem(localized("Buscar anterior", "Find Previous"), "find_previous", config))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Copiar salida del último comando", "copy_last_output", config))
-        menu.addItem(actionItem("Limpiar", "clear", config))
+        menu.addItem(actionItem(localized("Copiar salida del último comando", "Copy Last Command Output"), "copy_last_output", config))
+        menu.addItem(actionItem(localized("Limpiar", "Clear"), "clear", config))
         return menu
     }
 
     private static func viewMenu(_ config: Config) -> NSMenu {
-        let menu = NSMenu(title: "Vista")
-        menu.addItem(actionItem("Aumentar texto", "font_bigger", config))
-        menu.addItem(actionItem("Reducir texto", "font_smaller", config))
-        menu.addItem(actionItem("Tamaño original", "font_reset", config))
+        let menu = NSMenu(title: localized("Vista", "View"))
+        menu.addItem(actionItem(localized("Aumentar texto", "Make Text Bigger"), "font_bigger", config))
+        menu.addItem(actionItem(localized("Reducir texto", "Make Text Smaller"), "font_smaller", config))
+        menu.addItem(actionItem(localized("Tamaño original", "Actual Size"), "font_reset", config))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Paleta de comandos", "command_palette", config))
-        menu.addItem(actionItem("Ir al comando anterior", "previous_prompt", config))
-        menu.addItem(actionItem("Ir al comando siguiente", "next_prompt", config))
+        menu.addItem(actionItem(localized("Paleta de comandos", "Command Palette"), "command_palette", config))
+        menu.addItem(actionItem(localized("Ir al comando anterior", "Jump to Previous Command"), "previous_prompt", config))
+        menu.addItem(actionItem(localized("Ir al comando siguiente", "Jump to Next Command"), "next_prompt", config))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Pantalla completa", "toggle_fullscreen", config))
+        menu.addItem(actionItem(localized("Pantalla completa", "Toggle Full Screen"), "toggle_fullscreen", config))
         return menu
     }
 
     private static func windowMenu(_ config: Config) -> NSMenu {
-        let menu = NSMenu(title: "Ventana")
-        menu.addItem(standardItem("Minimizar", #selector(NSWindow.performMiniaturize(_:)), "m"))
+        let menu = NSMenu(title: localized("Ventana", "Window"))
+        menu.addItem(standardItem(localized("Minimizar", "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m"))
         menu.addItem(standardItem("Zoom", #selector(NSWindow.performZoom(_:))))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Terminal rápida", "toggle_quick_terminal", config))
+        menu.addItem(actionItem(localized("Terminal rápida", "Quick Terminal"), "toggle_quick_terminal", config))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Pestaña anterior", "previous_tab", config))
-        menu.addItem(actionItem("Pestaña siguiente", "next_tab", config))
+        menu.addItem(actionItem(localized("Pestaña anterior", "Previous Tab"), "previous_tab", config))
+        menu.addItem(actionItem(localized("Pestaña siguiente", "Next Tab"), "next_tab", config))
         menu.addItem(.separator())
         for number in 1...9 {
-            menu.addItem(actionItem("Pestaña \(number)", "tab_\(number)", config))
+            menu.addItem(actionItem(localized("Pestaña \(number)", "Tab \(number)"), "tab_\(number)", config))
         }
         return menu
     }

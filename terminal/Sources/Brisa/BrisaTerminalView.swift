@@ -262,10 +262,10 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         let shownChangeCount = pasteboard.changeCount
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "¿Pegar este texto?"
+        alert.messageText = localized("¿Pegar este texto?", "Paste this text?")
         alert.informativeText = "\(risk)\n\n\(BrisaTerminalView.pastePreview(of: text))"
-        alert.addButton(withTitle: "Pegar")
-        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: localized("Pegar", "Paste"))
+        alert.addButton(withTitle: localized("Cancelar", "Cancel"))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             guard NSPasteboard.general.changeCount == shownChangeCount else {
@@ -323,16 +323,16 @@ final class BrisaTerminalView: LocalProcessTerminalView {
 
         var reasons: [String] = []
         if textLines.count > 1 {
-            reasons.append("Tiene \(textLines.count) líneas; cada salto de línea puede ejecutar un comando.")
+            reasons.append(localized("Tiene \(textLines.count) líneas; cada salto de línea puede ejecutar un comando.", "It has \(textLines.count) lines; each line break can run a command."))
         }
         if joined.unicodeScalars.contains(where: { $0.value < 0x20 && $0.value != 0x0a && $0.value != 0x09 }) {
-            reasons.append("Contiene caracteres de control.")
+            reasons.append(localized("Contiene caracteres de control.", "It contains control characters."))
         }
         if joined.range(of: #"(^|[\s;&|])sudo(\s|$)"#, options: .regularExpression) != nil {
-            reasons.append("Contiene sudo.")
+            reasons.append(localized("Contiene sudo.", "It contains sudo."))
         }
         if joined.range(of: #"\brm\s+-[a-zA-Z]*[rf]"#, options: .regularExpression) != nil {
-            reasons.append("Contiene un borrado con rm.")
+            reasons.append(localized("Contiene un borrado con rm.", "It contains a deletion with rm."))
         }
         return reasons.isEmpty ? nil : reasons.joined(separator: " ")
     }

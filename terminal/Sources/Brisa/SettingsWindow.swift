@@ -6,7 +6,7 @@ final class SettingsModel: ObservableObject {
     @Published var recordingAction: String?
     var onChange: ((Config) -> Void)?
 
-    static let systemFontLabel = "Sistema (SF Mono)"
+    static var systemFontLabel: String { localized("Sistema (SF Mono)", "System (SF Mono)") }
 
     let fontFamilies: [String] = {
         let manager = NSFontManager.shared
@@ -16,41 +16,41 @@ final class SettingsModel: ObservableObject {
         return Array(Set(fixedPitch + ["DM Mono"])).sorted()
     }()
 
-    static let shortcutActions: [(name: String, label: String)] = [
-        ("new_tab", "Nueva pestaña"),
-        ("new_window", "Nueva ventana"),
-        ("close_pane", "Cerrar panel"),
-        ("close_tab", "Cerrar pestaña"),
-        ("split_right", "Dividir a la derecha"),
-        ("split_down", "Dividir abajo"),
-        ("focus_next_pane", "Panel siguiente"),
-        ("focus_previous_pane", "Panel anterior"),
-        ("next_tab", "Pestaña siguiente"),
-        ("previous_tab", "Pestaña anterior"),
-        ("find", "Buscar"),
-        ("find_next", "Buscar siguiente"),
-        ("find_previous", "Buscar anterior"),
-        ("clear", "Limpiar pantalla"),
-        ("copy", "Copiar"),
-        ("paste", "Pegar"),
-        ("select_all", "Seleccionar todo"),
-        ("font_bigger", "Aumentar texto"),
-        ("font_smaller", "Reducir texto"),
-        ("font_reset", "Tamaño original"),
-        ("toggle_fullscreen", "Pantalla completa"),
-        ("open_config", "Abrir ajustes"),
-        ("reload_config", "Recargar ajustes"),
-        ("command_palette", "Paleta de comandos"),
-        ("previous_prompt", "Ir al comando anterior"),
-        ("next_prompt", "Ir al comando siguiente"),
-        ("copy_last_output", "Copiar salida del último comando"),
-        ("rename_tab", "Renombrar pestaña"),
-        ("zoom_pane", "Maximizar panel"),
-        ("resize_pane_left", "Mover división a la izquierda"),
-        ("resize_pane_right", "Mover división a la derecha"),
-        ("resize_pane_up", "Mover división arriba"),
-        ("resize_pane_down", "Mover división abajo"),
-    ]
+    static var shortcutActions: [(name: String, label: String)] { [
+        ("new_tab", localized("Nueva pestaña", "New Tab")),
+        ("new_window", localized("Nueva ventana", "New Window")),
+        ("close_pane", localized("Cerrar panel", "Close Pane")),
+        ("close_tab", localized("Cerrar pestaña", "Close Tab")),
+        ("split_right", localized("Dividir a la derecha", "Split Right")),
+        ("split_down", localized("Dividir abajo", "Split Down")),
+        ("focus_next_pane", localized("Panel siguiente", "Next Pane")),
+        ("focus_previous_pane", localized("Panel anterior", "Previous Pane")),
+        ("next_tab", localized("Pestaña siguiente", "Next Tab")),
+        ("previous_tab", localized("Pestaña anterior", "Previous Tab")),
+        ("find", localized("Buscar", "Find")),
+        ("find_next", localized("Buscar siguiente", "Find Next")),
+        ("find_previous", localized("Buscar anterior", "Find Previous")),
+        ("clear", localized("Limpiar pantalla", "Clear Screen")),
+        ("copy", localized("Copiar", "Copy")),
+        ("paste", localized("Pegar", "Paste")),
+        ("select_all", localized("Seleccionar todo", "Select All")),
+        ("font_bigger", localized("Aumentar texto", "Make Text Bigger")),
+        ("font_smaller", localized("Reducir texto", "Make Text Smaller")),
+        ("font_reset", localized("Tamaño original", "Actual Size")),
+        ("toggle_fullscreen", localized("Pantalla completa", "Toggle Full Screen")),
+        ("open_config", localized("Abrir ajustes", "Open Settings")),
+        ("reload_config", localized("Recargar ajustes", "Reload Settings")),
+        ("command_palette", localized("Paleta de comandos", "Command Palette")),
+        ("previous_prompt", localized("Ir al comando anterior", "Jump to Previous Command")),
+        ("next_prompt", localized("Ir al comando siguiente", "Jump to Next Command")),
+        ("copy_last_output", localized("Copiar salida del último comando", "Copy Last Command Output")),
+        ("rename_tab", localized("Renombrar pestaña", "Rename Tab")),
+        ("zoom_pane", localized("Maximizar panel", "Zoom Pane")),
+        ("resize_pane_left", localized("Mover división a la izquierda", "Move Divider Left")),
+        ("resize_pane_right", localized("Mover división a la derecha", "Move Divider Right")),
+        ("resize_pane_up", localized("Mover división arriba", "Move Divider Up")),
+        ("resize_pane_down", localized("Mover división abajo", "Move Divider Down")),
+    ] }
 
     init(config: Config) {
         self.config = config
@@ -79,7 +79,7 @@ final class SettingsModel: ObservableObject {
     }
 
     func chordLabel(for actionName: String) -> String {
-        guard let chord = config.firstChord(for: actionName) else { return "Sin atajo" }
+        guard let chord = config.firstChord(for: actionName) else { return localized("Sin atajo", "No shortcut") }
         return SettingsModel.display(chord)
     }
 
@@ -102,9 +102,9 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
-            appearanceTab.tabItem { Label("Apariencia", systemImage: "paintpalette") }
-            behaviorTab.tabItem { Label("Comportamiento", systemImage: "gearshape") }
-            shortcutsTab.tabItem { Label("Atajos", systemImage: "keyboard") }
+            appearanceTab.tabItem { Label(localized("Apariencia", "Appearance"), systemImage: "paintpalette") }
+            behaviorTab.tabItem { Label(localized("Comportamiento", "Behavior"), systemImage: "gearshape") }
+            shortcutsTab.tabItem { Label(localized("Atajos", "Shortcuts"), systemImage: "keyboard") }
         }
         .frame(width: 520, height: 500)
         .padding(.top, 8)
@@ -131,48 +131,48 @@ struct SettingsView: View {
 
     private var appearanceTab: some View {
         Form {
-            Section("Tema") {
-                Picker("Tema", selection: themeSelection) {
+            Section(localized("Tema", "Theme")) {
+                Picker(localized("Tema", "Theme"), selection: themeSelection) {
                     ForEach(Config.themes.map(\.name), id: \.self) { Text($0) }
                     if model.config.matchingThemeName == nil {
-                        Text("Personalizado").tag("Personalizado")
+                        Text(localized("Personalizado", "Custom")).tag("Personalizado")
                     }
                 }
-                ColorPicker("Fondo", selection: model.colorBinding(\.background), supportsOpacity: false)
-                ColorPicker("Texto", selection: model.colorBinding(\.foreground), supportsOpacity: false)
+                ColorPicker(localized("Fondo", "Background"), selection: model.colorBinding(\.background), supportsOpacity: false)
+                ColorPicker(localized("Texto", "Text"), selection: model.colorBinding(\.foreground), supportsOpacity: false)
                 ColorPicker("Cursor", selection: model.colorBinding(\.cursor), supportsOpacity: false)
-                ColorPicker("Selección", selection: model.colorBinding(\.selection), supportsOpacity: false)
+                ColorPicker(localized("Selección", "Selection"), selection: model.colorBinding(\.selection), supportsOpacity: false)
             }
             Section("Cursor") {
-                Picker("Forma", selection: model.binding(\.cursorShape)) {
-                    Text("Barra").tag("bar")
-                    Text("Bloque").tag("block")
-                    Text("Subrayado").tag("underline")
+                Picker(localized("Forma", "Shape"), selection: model.binding(\.cursorShape)) {
+                    Text(localized("Barra", "Bar")).tag("bar")
+                    Text(localized("Bloque", "Block")).tag("block")
+                    Text(localized("Subrayado", "Underline")).tag("underline")
                 }
-                Toggle("Parpadea", isOn: model.binding(\.cursorBlinks))
+                Toggle(localized("Parpadea", "Blinks"), isOn: model.binding(\.cursorBlinks))
             }
-            Section("Fuente") {
-                Picker("Familia", selection: fontSelection) {
+            Section(localized("Fuente", "Font")) {
+                Picker(localized("Familia", "Family"), selection: fontSelection) {
                     Text(SettingsModel.systemFontLabel).tag(SettingsModel.systemFontLabel)
                     ForEach(model.fontFamilies, id: \.self) { Text($0) }
                 }
                 Stepper(
-                    "Tamaño: \(Int(model.config.fontSize)) pt",
+                    localized("Tamaño: \(Int(model.config.fontSize)) pt", "Size: \(Int(model.config.fontSize)) pt"),
                     value: model.binding(\.fontSize),
                     in: 8...40,
                     step: 1
                 )
             }
-            Section("Ventana") {
+            Section(localized("Ventana", "Window")) {
                 HStack {
-                    Text("Opacidad del fondo")
+                    Text(localized("Opacidad del fondo", "Background opacity"))
                     Slider(value: model.binding(\.backgroundOpacity), in: 0.2...1)
                     Text("\(Int((model.config.backgroundOpacity * 100).rounded())) %")
                         .monospacedDigit()
                         .frame(width: 48, alignment: .trailing)
                 }
                 Stepper(
-                    "Margen interior: \(Int(model.config.padding)) pt",
+                    localized("Margen interior: \(Int(model.config.padding)) pt", "Padding: \(Int(model.config.padding)) pt"),
                     value: model.binding(\.padding),
                     in: 0...32,
                     step: 1
@@ -191,33 +191,40 @@ struct SettingsView: View {
 
     private var behaviorTab: some View {
         Form {
-            Section("Sesión") {
-                Toggle("Restaurar pestañas y carpetas al abrir", isOn: model.binding(\.restoreSession))
+            Section(localized("Idioma", "Language")) {
+                Picker(localized("Idioma de la interfaz", "Interface language"), selection: model.binding(\.language)) {
+                    Text(localized("Sistema", "System")).tag(Language.system)
+                    Text("Español").tag(Language.es)
+                    Text("English").tag(Language.en)
+                }
             }
-            Section("Línea de comando") {
-                Toggle("Clic mueve el cursor", isOn: model.binding(\.clickMovesCursor))
-                Toggle("Confirmar al pegar varias líneas, sudo o rm", isOn: model.binding(\.confirmRiskyPaste))
+            Section(localized("Sesión", "Session")) {
+                Toggle(localized("Restaurar pestañas y carpetas al abrir", "Restore tabs and folders on launch"), isOn: model.binding(\.restoreSession))
             }
-            Section("Cierre") {
-                Toggle("Confirmar al cerrar con un comando en ejecución", isOn: model.binding(\.confirmClose))
+            Section(localized("Línea de comando", "Command line")) {
+                Toggle(localized("Clic mueve el cursor", "Click moves the cursor"), isOn: model.binding(\.clickMovesCursor))
+                Toggle(localized("Confirmar al pegar varias líneas, sudo o rm", "Confirm before pasting multiple lines, sudo or rm"), isOn: model.binding(\.confirmRiskyPaste))
             }
-            Section("Terminal rápida") {
-                Toggle("Atajo global \(SettingsModel.display(Chord.normalize(model.config.quickTerminalHotkey)))", isOn: model.binding(\.quickTerminalEnabled))
+            Section(localized("Cierre", "Closing")) {
+                Toggle(localized("Confirmar al cerrar con un comando en ejecución", "Confirm before closing while a command is running"), isOn: model.binding(\.confirmClose))
             }
-            Section("Notificaciones") {
-                Toggle("Avisar cuando termina un comando largo", isOn: notificationsEnabled)
+            Section(localized("Terminal rápida", "Quick Terminal")) {
+                Toggle(localized("Atajo global \(SettingsModel.display(Chord.normalize(model.config.quickTerminalHotkey)))", "Global shortcut \(SettingsModel.display(Chord.normalize(model.config.quickTerminalHotkey)))"), isOn: model.binding(\.quickTerminalEnabled))
+            }
+            Section(localized("Notificaciones", "Notifications")) {
+                Toggle(localized("Avisar cuando termina un comando largo", "Notify when a long command finishes"), isOn: notificationsEnabled)
                 if model.config.notifyAfterSeconds > 0 {
                     Stepper(
-                        "Después de \(model.config.notifyAfterSeconds) s",
+                        localized("Después de \(model.config.notifyAfterSeconds) s", "After \(model.config.notifyAfterSeconds) s"),
                         value: model.binding(\.notifyAfterSeconds),
                         in: 5...600,
                         step: 5
                     )
                 }
             }
-            Section("Historial de pantalla") {
+            Section(localized("Historial de pantalla", "Scrollback")) {
                 Stepper(
-                    "Líneas guardadas: \(model.config.scrollback)",
+                    localized("Líneas guardadas: \(model.config.scrollback)", "Saved lines: \(model.config.scrollback)"),
                     value: model.binding(\.scrollback),
                     in: 1000...100_000,
                     step: 1000
@@ -235,24 +242,24 @@ struct SettingsView: View {
                         HStack {
                             Text(action.label)
                             Spacer()
-                            Button(model.recordingAction == action.name ? "Presiona teclas…" : model.chordLabel(for: action.name)) {
+                            Button(model.recordingAction == action.name ? localized("Presiona teclas…", "Press keys…") : model.chordLabel(for: action.name)) {
                                 model.recordingAction = model.recordingAction == action.name ? nil : action.name
                             }
                             .frame(minWidth: 130, alignment: .trailing)
                         }
                     }
                 } footer: {
-                    Text("Clic en un atajo y presiona la combinación nueva. Esc cancela. Los atajos de edición de texto se cambian en config.json.")
+                    Text(localized("Clic en un atajo y presiona la combinación nueva. Esc cancela. Los atajos de edición de texto se cambian en config.json.", "Click a shortcut and press the new combination. Esc cancels. Text editing shortcuts are changed in config.json."))
                 }
             }
             .formStyle(.grouped)
             HStack {
-                Button("Restablecer atajos") {
+                Button(localized("Restablecer atajos", "Reset Shortcuts")) {
                     model.recordingAction = nil
                     model.update { $0.resetBindings() }
                 }
                 Spacer()
-                Button("Abrir config.json") {
+                Button(localized("Abrir config.json", "Open config.json")) {
                     NSWorkspace.shared.open(Config.fileURL)
                 }
             }
@@ -274,11 +281,11 @@ final class SettingsWindowController: NSWindowController {
         model = SettingsModel(config: config)
         let hosting = NSHostingController(rootView: SettingsView(model: model))
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Ajustes"
         window.styleMask = [.titled, .closable]
         window.tabbingMode = .disallowed
         window.isReleasedWhenClosed = false
         super.init(window: window)
+        updateTitle()
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -301,8 +308,13 @@ final class SettingsWindowController: NSWindowController {
         return true
     }
 
+    func updateTitle() {
+        window?.title = localized("Ajustes", "Settings")
+    }
+
     func replaceConfig(_ config: Config) {
         model.config = config
+        updateTitle()
     }
 
     func show(config: Config) {

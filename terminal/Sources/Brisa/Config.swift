@@ -21,6 +21,7 @@ struct Config {
     var confirmRiskyPaste = true
     var quickTerminalEnabled = true
     var quickTerminalHotkey = "ctrl+opt+space"
+    var language = Language.system
     var bindings: [String: KeyAction] = [:]
     var bindingTexts: [String: String] = [:]
 
@@ -124,6 +125,7 @@ struct Config {
             "confirm_risky_paste": confirmRiskyPaste,
             "quick_terminal": quickTerminalEnabled,
             "quick_terminal_hotkey": quickTerminalHotkey,
+            "language": language.rawValue,
             "keys": keys,
         ]
         root.merge(known) { _, new in new }
@@ -270,7 +272,7 @@ struct Config {
             let data = try Data(contentsOf: fileURL)
             guard let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 fileOnDiskIsUnreadable = true
-                return (config, "El archivo debe contener un objeto JSON.")
+                return (config, localized("El archivo debe contener un objeto JSON.", "The file must contain a JSON object."))
             }
             root = parsed
             fileOnDiskIsUnreadable = false
@@ -281,11 +283,18 @@ struct Config {
 
         var problems: [String] = []
 
+        let languageName = root["language"] as? String
+        config.language = languageName.flatMap(Language.init(rawValue:)) ?? .system
+        Localization.language = config.language
+        if let languageName, Language(rawValue: languageName) == nil {
+            problems.append(localized("language debe ser system, es o en.", "language must be system, es or en."))
+        }
+
         if let font = root["font"] as? [String: Any] {
             if let family = font["family"] as? String { config.fontFamily = family }
             if let size = font["size"] as? Double, size >= 6, size <= 72 { config.fontSize = CGFloat(size) }
             if !config.fontFamily.isEmpty, resolveFont(family: config.fontFamily, size: 12) == nil {
-                problems.append("Fuente no encontrada: \(config.fontFamily)")
+                problems.append(localized("Fuente no encontrada: \(config.fontFamily)", "Font not found: \(config.fontFamily)"))
             }
         }
         if let theme = root["theme"] as? [String: Any] {
@@ -298,7 +307,7 @@ struct Config {
                 if colors.count == 16 {
                     config.ansiHex = colors.map(hexString)
                 } else {
-                    problems.append("theme.ansi necesita 16 colores hexadecimales.")
+                    problems.append(localized("theme.ansi necesita 16 colores hexadecimales.", "theme.ansi needs 16 hexadecimal colors."))
                 }
             }
         }
@@ -314,7 +323,7 @@ struct Config {
             if cursorShapes.contains(shape) {
                 config.cursorShape = shape
             } else {
-                problems.append("cursor_shape debe ser bar, block o underline.")
+                problems.append(localized("cursor_shape debe ser bar, block o underline.", "cursor_shape must be bar, block or underline."))
             }
         }
         if let blinks = root["cursor_blinks"] as? Bool { config.cursorBlinks = blinks }
@@ -326,11 +335,11 @@ struct Config {
         if let keys = root["keys"] as? [String: Any] {
             for (chord, value) in keys {
                 guard let normalized = Chord.validated(chord) else {
-                    problems.append("Atajo \(chord): combinación no reconocida.")
+                    problems.append(localized("Atajo \(chord): combinación no reconocida.", "Shortcut \(chord): unrecognized combination."))
                     continue
                 }
                 guard let text = value as? String else {
-                    problems.append("Atajo \(chord): el valor debe ser texto.")
+                    problems.append(localized("Atajo \(chord): el valor debe ser texto.", "Shortcut \(chord): the value must be text."))
                     continue
                 }
                 if text == "none" {
@@ -338,7 +347,7 @@ struct Config {
                 } else if KeyAction(parsing: text) != nil {
                     config.setBinding(chord: normalized, text: text)
                 } else {
-                    problems.append("Atajo \(chord): acción desconocida \"\(text)\".")
+                    problems.append(localized("Atajo \(chord): acción desconocida \"\(text)\".", "Shortcut \(chord): unknown action \"\(text)\"."))
                 }
             }
         }
@@ -369,6 +378,7 @@ struct Config {
           "click_moves_cursor": true,
           "cursor_shape": "\(defaults.cursorShape)",
           "cursor_blinks": true,
+          "language": "system",
           "keys": {
         \(keyLines)
           }

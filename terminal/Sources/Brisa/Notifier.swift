@@ -22,7 +22,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()
-            content.title = exitStatus == 0 ? "Comando terminado" : "Comando falló (código \(exitStatus))"
+            content.title = exitStatus == 0 ? localized("Comando terminado", "Command finished") : localized("Comando falló (código \(exitStatus))", "Command failed (code \(exitStatus))")
             content.body = "\(command) · \(Notifier.format(seconds))"
             content.sound = .default
             content.userInfo = ["pane": paneID]

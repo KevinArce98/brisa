@@ -13,6 +13,17 @@ enum TabColor {
         default: return nil
         }
     }
+
+    static func displayName(of name: String) -> String {
+        switch name {
+        case "rojo": return localized("rojo", "red")
+        case "ámbar": return localized("ámbar", "amber")
+        case "verde": return localized("verde", "green")
+        case "azul": return localized("azul", "blue")
+        case "morado": return localized("morado", "purple")
+        default: return name
+        }
+    }
 }
 
 enum CloseConfirmation {
@@ -21,11 +32,11 @@ enum CloseConfirmation {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = commands.count == 1
-            ? "Hay un comando en ejecución"
-            : "Hay \(commands.count) comandos en ejecución"
+            ? localized("Hay un comando en ejecución", "A command is running")
+            : localized("Hay \(commands.count) comandos en ejecución", "\(commands.count) commands are running")
         alert.informativeText = commands.prefix(6).joined(separator: "\n") + "\n\nCerrar los detiene."
-        alert.addButton(withTitle: "Cerrar")
-        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: localized("Cerrar", "Close"))
+        alert.addButton(withTitle: localized("Cancelar", "Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }
 }
@@ -86,11 +97,11 @@ extension TerminalWindowController {
         field.placeholderString = activePane?.title
 
         let alert = NSAlert()
-        alert.messageText = "Nombre de la pestaña"
-        alert.informativeText = "Déjalo vacío para volver al nombre de la carpeta."
+        alert.messageText = localized("Nombre de la pestaña", "Tab name")
+        alert.informativeText = localized("Déjalo vacío para volver al nombre de la carpeta.", "Leave it empty to go back to the folder name.")
         alert.accessoryView = field
-        alert.addButton(withTitle: "Guardar")
-        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: localized("Guardar", "Save"))
+        alert.addButton(withTitle: localized("Cancelar", "Cancel"))
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
