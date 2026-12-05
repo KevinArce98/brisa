@@ -2,6 +2,12 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-12-05
+
+### Added
+
+- Updates install from inside the app. Check for Updates offers Download and Install: Brisa downloads the new version, checks its checksum and Apple signature, and installs it when it restarts. Your tabs and folders are restored.
+
 ## [0.5.1] - 2026-12-05
 
 ### Fixed
@@ -69,6 +75,7 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
+[0.5.2]: https://github.com/KevinArce98/brisa/releases/tag/v0.5.2
 [0.5.1]: https://github.com/KevinArce98/brisa/releases/tag/v0.5.1
 [0.5.0]: https://github.com/KevinArce98/brisa/releases/tag/v0.5.0
 [0.4.0]: https://github.com/KevinArce98/brisa/releases/tag/v0.4.0
