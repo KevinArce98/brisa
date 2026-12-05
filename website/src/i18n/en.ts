@@ -31,7 +31,7 @@ export const en: Dictionary = {
     chordTouch: 'Tap the keys. Brisa’s command palette runs this page too.',
     legends: { cmd: 'command', shift: 'shift', p: 'palette' },
     cta: 'Download Brisa',
-    ctaMeta: ['3.4 MB', 'macOS 13 or later', 'Apple Silicon', 'Free and open source'],
+    ctaMeta: ['6.1 MB', 'macOS 13 or later', 'Apple Silicon and Intel', 'Free and open source'],
   },
   prompt: {
     title: 'Type. Brisa already knows where you’re going.',
@@ -180,10 +180,10 @@ export const en: Dictionary = {
   },
   install: {
     title: 'Three steps, then type.',
-    steps: ['Download the DMG. It weighs 3.4 MB.', 'Drag Brisa to Applications.', 'Open it. It is signed with Developer ID and notarized by Apple, so it opens without warnings.'],
+    steps: ['Download the DMG. It weighs 6.1 MB.', 'Drag Brisa to Applications.', 'Open it. It is signed with Developer ID and notarized by Apple, so it opens without warnings.'],
     cta: 'Download Brisa',
     version: 'Version {v}',
-    requirements: ['macOS 13 or later', 'Apple Silicon', 'zsh, the default macOS shell'],
+    requirements: ['macOS 13 or later', 'Apple Silicon or Intel', 'zsh, the default macOS shell'],
     source: 'A terminal sees everything you type. That is why Brisa’s code is public: read it, build it and measure it yourself.',
     sourceCta: 'View the code on GitHub',
     license: '{l} license',

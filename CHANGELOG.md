@@ -2,7 +2,7 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-04
 
 ### Added
 
@@ -61,5 +61,6 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
+[0.5.0]: https://github.com/KevinArce98/brisa/releases/tag/v0.5.0
 [0.4.0]: https://github.com/KevinArce98/brisa/releases/tag/v0.4.0
 [0.3.1]: https://github.com/KevinArce98/brisa/releases/tag/v0.3.1

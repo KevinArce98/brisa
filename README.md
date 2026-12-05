@@ -23,12 +23,12 @@
 
 A lightweight terminal for macOS, written in Swift on top of [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). It ships with what you would normally install separately: Warp-style line editing, autosuggestions, syntax highlighting, a git-aware prompt and history search. It installs nothing on your system and never touches your `.zshrc`.
 
-The app's interface is in Spanish.
+The app's interface is in Spanish and English.
 
 ## Requirements
 
-- macOS 13 or later, Apple Silicon
-- zsh (the default macOS shell)
+- macOS 13 or later, Apple Silicon or Intel
+- zsh (the default macOS shell). bash and fish also work, with fewer built-in extras.
 
 ## Install
 
@@ -45,7 +45,10 @@ The app is signed with a Developer ID and notarized by Apple, so it opens withou
 - Two-line prompt with folder, git branch and status (computed in the background) and command duration.
 - Command blocks: Cmd+↑/↓ jumps between commands, Cmd+Shift+C copies the last output, failed outputs are marked.
 - Command palette (Cmd+Shift+P), jump to frequent folders with `z`, global quick terminal (Ctrl+Option+Space).
-- On-screen search (Cmd+F), Cmd+click to open paths, inline images with `imgcat`.
+- Type in all panes at once, move between panes by direction, profiles per tab or folder, snippets.
+- Themes: follow the system light/dark appearance, import from iTerm2, Ghostty or base16.
+- `brisa` command and `brisa://` links to open tabs, splits and commands from scripts. SSH hosts in the palette.
+- On-screen search (Cmd+F), Cmd+click to open paths (`file:line` opens in your editor), inline images with `imgcat`.
 - Warning when closing with running commands, confirmation before pasting risky text, notification when long commands finish.
 - Settings (Cmd+,) for theme, font, cursor, opacity, shortcuts and interface language (Spanish or English), saved to `~/.config/brisa/config.json`.
 

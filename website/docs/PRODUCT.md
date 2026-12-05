@@ -20,12 +20,12 @@ Brisa is a lightweight terminal for macOS, written in Swift on top of SwiftTerm.
 
 ## Positioning
 
-Everything is built in and nothing leaks out: Brisa installs nothing on the system and never touches the user's `.zshrc`. The whole app is a 3.4 MB download, and its source is public so anyone can check what a program that sees every keystroke actually does.
+Everything is built in and nothing leaks out: Brisa installs nothing on the system and never touches the user's `.zshrc`. The whole app is a 6.1 MB download, and its source is public so anyone can check what a program that sees every keystroke actually does.
 
 ## Operating Context
 
-- macOS 13 or later, zsh (the macOS default shell).
-- Current build is Apple Silicon (arm64) only.
+- macOS 13 or later. zsh (the macOS default shell) gets the full experience; bash and fish get shell integration without the bundled zsh extras.
+- Universal build: Apple Silicon and Intel.
 - Installed by dragging the app from a DMG to Applications. Signed with Developer ID and notarized by Apple.
 - Settings live in `~/.config/brisa/config.json` and in a settings window (Cmd+,).
 

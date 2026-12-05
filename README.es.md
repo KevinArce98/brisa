@@ -25,8 +25,8 @@ Terminal ligera para macOS, escrita en Swift sobre [SwiftTerm](https://github.co
 
 ## Requisitos
 
-- macOS 13 o superior, Apple Silicon
-- zsh (el shell por defecto de macOS)
+- macOS 13 o superior, Apple Silicon o Intel
+- zsh (el shell por defecto de macOS). bash y fish también funcionan, con menos extras integrados.
 
 ## Instalación
 
@@ -43,7 +43,10 @@ La app está firmada con Developer ID y notarizada por Apple, así que abre sin 
 - Prompt de dos líneas con carpeta, rama y estado de git (calculado en segundo plano) y duración de comandos.
 - Bloques por comando: Cmd+↑/↓ salta entre comandos, Cmd+Shift+C copia la última salida, marca en salidas fallidas.
 - Paleta de comandos (Cmd+Shift+P), salto a carpetas frecuentes con `z`, terminal rápida global (Ctrl+Opción+Espacio).
-- Búsqueda en pantalla (Cmd+F), Cmd+clic para abrir rutas, imágenes en línea con `imgcat`.
+- Escritura en todos los paneles a la vez, foco entre paneles por dirección, perfiles por pestaña o carpeta, snippets.
+- Temas: seguir el modo claro/oscuro del sistema, importar de iTerm2, Ghostty o base16.
+- Comando `brisa` y enlaces `brisa://` para abrir pestañas, divisiones y comandos desde scripts. Hosts SSH en la paleta.
+- Búsqueda en pantalla (Cmd+F), Cmd+clic para abrir rutas (`archivo:línea` abre en tu editor), imágenes en línea con `imgcat`.
 - Aviso al cerrar con comandos en ejecución, confirmación al pegar texto riesgoso, notificación al terminar comandos largos.
 - Ajustes (Cmd+,) para tema, fuente, cursor, opacidad, atajos e idioma de la interfaz (español o inglés). Se guardan en `~/.config/brisa/config.json`.
 

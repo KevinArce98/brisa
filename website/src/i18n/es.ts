@@ -29,7 +29,7 @@ export const es = {
     chordTouch: 'Toca las teclas. La paleta de comandos de Brisa también manda en esta página.',
     legends: { cmd: 'comando', shift: 'mayús', p: 'paleta' },
     cta: 'Descargar Brisa',
-    ctaMeta: ['3,4 MB', 'macOS 13 o superior', 'Apple Silicon', 'Gratis y de código abierto'],
+    ctaMeta: ['6,1 MB', 'macOS 13 o superior', 'Apple Silicon e Intel', 'Gratis y de código abierto'],
   },
   prompt: {
     title: 'Escribe. Brisa ya sabe por dónde vas.',
@@ -178,10 +178,10 @@ export const es = {
   },
   install: {
     title: 'Tres pasos y a escribir.',
-    steps: ['Descarga el DMG. Pesa 3,4 MB.', 'Arrastra Brisa a Aplicaciones.', 'Ábrela. Está firmada con Developer ID y notarizada por Apple, así que abre sin avisos.'],
+    steps: ['Descarga el DMG. Pesa 6,1 MB.', 'Arrastra Brisa a Aplicaciones.', 'Ábrela. Está firmada con Developer ID y notarizada por Apple, así que abre sin avisos.'],
     cta: 'Descargar Brisa',
     version: 'Versión {v}',
-    requirements: ['macOS 13 o superior', 'Apple Silicon', 'zsh, el shell por defecto de macOS'],
+    requirements: ['macOS 13 o superior', 'Apple Silicon o Intel', 'zsh, el shell por defecto de macOS'],
     source: 'Una terminal ve todo lo que escribes. Por eso el código de Brisa es público: léelo, compílalo y mide tú mismo.',
     sourceCta: 'Ver el código en GitHub',
     license: 'Licencia {l}',
