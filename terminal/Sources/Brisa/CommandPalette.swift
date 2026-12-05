@@ -16,17 +16,63 @@ final class PaletteModel: ObservableObject {
         didSet { selection = 0 }
     }
     @Published var selection = 0
-    var items: [PaletteItem] = []
+    var items: [PaletteItem] = [] {
+        didSet { cachedQuery = nil }
+    }
+
+    private var cachedQuery: String?
+    private var cachedResult: [PaletteItem] = []
 
     var filtered: [PaletteItem] {
-        let words = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .split(separator: " ")
-        guard !words.isEmpty else { return items }
-        return items.filter { item in
-            let haystack = "\(item.title) \(item.detail)"
-                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            return words.allSatisfy { haystack.contains($0) }
+        if cachedQuery == query { return cachedResult }
+        let words = PaletteModel.folded(query).split(separator: " ").map { Array($0) }
+        let result: [PaletteItem]
+        if words.isEmpty {
+            result = items
+        } else {
+            let scored: [(item: PaletteItem, score: Int, index: Int)] = items.enumerated().compactMap { index, item in
+                let title = Array(PaletteModel.folded(item.title))
+                let detail = Array(PaletteModel.folded(item.detail))
+                var total = 0
+                for word in words {
+                    let inTitle = PaletteModel.score(word, in: title)
+                    let inDetail = PaletteModel.score(word, in: detail).map { $0 / 2 }
+                    guard let best = [inTitle, inDetail].compactMap({ $0 }).max(), best >= word.count * 5 else { return nil }
+                    total += best
+                }
+                return (item, total, index)
+            }
+            result = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }.map(\.item)
         }
+        cachedQuery = query
+        cachedResult = result
+        return result
+    }
+
+    static func folded(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    static func score(_ needle: [Character], in haystack: [Character]) -> Int? {
+        guard !needle.isEmpty, needle.count <= haystack.count else { return nil }
+        var score = 0
+        var position = 0
+        var previousMatch = -2
+        for character in needle {
+            guard let found = haystack[position...].firstIndex(of: character) else { return nil }
+            if found == previousMatch + 1 {
+                score += 12
+            } else {
+                score += 4
+                score -= min(found - position, 6)
+            }
+            if found == 0 || !(haystack[found - 1].isLetter || haystack[found - 1].isNumber) {
+                score += 8
+            }
+            previousMatch = found
+            position = found + 1
+        }
+        return score - min(haystack.count / 12, 6)
     }
 
     var visible: ArraySlice<PaletteItem> {
@@ -54,7 +100,7 @@ struct PaletteView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TextField(localized("Buscar acción, pestaña o carpeta", "Search actions, tabs or folders"), text: $model.query)
+            TextField(localized("Buscar acción, tema, carpeta, host o historial", "Search actions, themes, folders, hosts or history"), text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
                 .padding(.horizontal, 16)

@@ -7,17 +7,25 @@ version=0.4.0
 build_number=${BRISA_BUILD_NUMBER:-$(date +%Y%m%d%H%M)}
 
 cd $project_root
-swift build -c release
+if [[ ${BRISA_UNIVERSAL:-1} == 1 ]]; then
+  architectures=(--arch arm64 --arch x86_64)
+else
+  architectures=()
+fi
+swift build -c release $architectures
+products=$(swift build -c release $architectures --show-bin-path)
 
 rm -rf $app
 mkdir -p $app/Contents/MacOS $app/Contents/Resources
-cp .build/release/Brisa $app/Contents/MacOS/Brisa
+cp $products/Brisa $app/Contents/MacOS/Brisa
 cp -R Resources/zsh $app/Contents/Resources/zsh
+cp -R Resources/shell $app/Contents/Resources/shell
+cp -R Resources/bin $app/Contents/Resources/bin
 cp -R Resources/fonts $app/Contents/Resources/fonts
 cp Resources/Brisa.icns $app/Contents/Resources/Brisa.icns
 cp Resources/Credits.html $app/Contents/Resources/Credits.html
 cp -R Resources/licenses $app/Contents/Resources/licenses
-for resource_bundle in .build/release/*.bundle(N); do
+for resource_bundle in $products/*.bundle(N); do
   cp -R $resource_bundle $app/Contents/Resources/
 done
 
@@ -39,6 +47,37 @@ cat > $app/Contents/Info.plist <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>kevinarce98.brisa.terminal</string>
+      <key>CFBundleURLSchemes</key><array><string>brisa</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleURLName</key><string>SSH</string>
+      <key>CFBundleURLSchemes</key><array><string>ssh</string></array>
+      <key>LSHandlerRank</key><string>Alternate</string>
+    </dict>
+  </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Folder</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.folder</string></array>
+    </dict>
+  </array>
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Open in Brisa</string></dict>
+      <key>NSMessage</key><string>openInBrisa</string>
+      <key>NSPortName</key><string>Brisa</string>
+      <key>NSSendFileTypes</key><array><string>public.folder</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+  </array>
   <key>NSAppleEventsUsageDescription</key><string>Un programa que corre en Brisa quiere controlar otra app.</string>
   <key>NSMicrophoneUsageDescription</key><string>Un programa que corre en Brisa quiere usar el micrófono.</string>
   <key>NSCameraUsageDescription</key><string>Un programa que corre en Brisa quiere usar la cámara.</string>

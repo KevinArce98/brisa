@@ -53,6 +53,21 @@ extension TerminalWindowController {
 
     func updateTabIndicator() {
         guard let window, !isQuickTerminal else { return }
+        if let progress = panes.compactMap(\.progress).first {
+            let indicator = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 12, height: 12))
+            indicator.style = .spinning
+            indicator.controlSize = .small
+            if let fraction = progress.fraction {
+                indicator.isIndeterminate = false
+                indicator.minValue = 0
+                indicator.maxValue = 1
+                indicator.doubleValue = fraction
+            } else {
+                indicator.startAnimation(nil)
+            }
+            window.tab.accessoryView = fixedSizeAccessory(indicator, side: 12)
+            return
+        }
         if panes.contains(where: { $0.terminal.commandIsRunning }) {
             let spinner = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 12, height: 12))
             spinner.style = .spinning
@@ -63,7 +78,9 @@ extension TerminalWindowController {
         }
 
         let failureColor = Config.hexColor(config.ansiHex.count > 1 ? config.ansiHex[1] : nil) ?? .systemRed
-        guard let color = hasUnseenFailure ? failureColor : TabColor.color(named: tabColorName) else {
+        let bellColor = Config.hexColor(config.ansiHex.count > 3 ? config.ansiHex[3] : nil) ?? .systemYellow
+        let attentionColor = hasUnseenFailure ? failureColor : (hasUnseenBell ? bellColor : nil)
+        guard let color = attentionColor ?? TabColor.color(named: tabColorName) else {
             window.tab.accessoryView = nil
             return
         }

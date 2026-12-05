@@ -8,6 +8,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
     nonisolated private static let screenClearingCommands: Set<String> = ["clear", "reset"]
     private static let tokenSeparators = Set(" \t\"'`<>|;=")
     private static let failedRangeLimit = 200
+    nonisolated private static let commandRecordLimit = 500
 
     private struct ShellState {
         var fullScreenProgramIsRunning = false
@@ -15,6 +16,15 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         var isAtPrompt = false
         var runningCommand = ""
         var promptStart: (col: Int, row: Int)?
+        var clipboardReadIsAllowed = false
+        var pendingFullCommand: String?
+        var commands: [CommandRecord] = []
+    }
+
+    struct CommandRecord {
+        let row: Int
+        let shownText: String
+        let fullText: String?
     }
 
     private struct ViewportSnapshot {
@@ -42,6 +52,21 @@ final class BrisaTerminalView: LocalProcessTerminalView {
     var onPrompt: (() -> Void)?
     var onOpenPathRequest: ((String) -> Void)?
     var onViewportChange: (() -> Void)?
+    var onDidPaste: (() -> Void)?
+    var onContextMenuRequest: ((NSMenu) -> Void)?
+    var onOpenLinkRequest: ((String) -> Void)?
+    var onRunCommandRequest: ((String) -> Void)?
+    var supportsShellCursorMoves = true
+
+    private var accessibleLinesCache: [String]?
+    private var accessibilityChangeIsScheduled = false
+
+    nonisolated var clipboardReadIsAllowed: Bool {
+        get { withState { $0.clipboardReadIsAllowed } }
+        set { withState { $0.clipboardReadIsAllowed = newValue } }
+    }
+
+    nonisolated var lastCommand: CommandRecord? { withState { $0.commands.last } }
 
     private var mouseDownLocation: NSPoint?
     private var wasFocusedOnMouseDown = false
@@ -93,8 +118,42 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         guard terminalReference !== source else { return }
         terminalReference = source
         source.registerOscHandler(code: BrisaTerminalView.shellIntegrationCode) { [weak self] payload in
-            self?.handleShellIntegration(String(decoding: payload.prefix(512), as: UTF8.self))
+            self?.handleShellIntegration(String(decoding: payload.prefix(4096), as: UTF8.self))
         }
+        source.registerOscHandler(code: 52) { [weak self] payload in
+            guard payload.count <= BrisaTerminalView.clipboardPayloadLimit else { return }
+            self?.handleClipboardRequest(Array(payload))
+        }
+    }
+
+    nonisolated private static let clipboardPayloadLimit = 4_000_000
+
+    nonisolated private func handleClipboardRequest(_ payload: [UInt8]) {
+        guard let separator = payload.firstIndex(of: UInt8(ascii: ";")) else { return }
+        let body = payload[(separator + 1)...]
+        if body.elementsEqual([UInt8(ascii: "?")]) {
+            guard clipboardReadIsAllowed else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let text = NSPasteboard.general.string(forType: .string) else { return }
+                let encoded = Data(text.utf8).base64EncodedString()
+                self.send(Array("\u{1b}]52;c;\(encoded)\u{1b}\\".utf8))
+            }
+            return
+        }
+        guard let data = Data(base64Encoded: Data(body), options: .ignoreUnknownCharacters),
+              let text = String(data: data, encoding: .utf8) else { return }
+        DispatchQueue.main.async {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+    }
+
+    nonisolated private static func sanitizedFullCommand(_ text: String) -> String? {
+        let hasControls = text.unicodeScalars.contains { scalar in
+            scalar.value < 0x20 || scalar.value == 0x7f || (0x80...0x9f).contains(scalar.value)
+                || (0x202a...0x202e).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
+        }
+        return hasControls || text.isEmpty ? nil : text
     }
 
     nonisolated private static func sanitized(_ text: String) -> String {
@@ -124,13 +183,25 @@ final class BrisaTerminalView: LocalProcessTerminalView {
             Task { @MainActor [weak self] in
                 self?.onPrompt?()
             }
+        case "command":
+            let rawCommand = message.split(separator: ";", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
+            let fullCommand = BrisaTerminalView.sanitizedFullCommand(rawCommand)
+            withState { $0.pendingFullCommand = fullCommand }
         case "start":
             let rawCommand = message.split(separator: ";", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
             let command = BrisaTerminalView.sanitized(rawCommand)
+            let startRow = terminalReference.map { $0.buffer.yDisp + $0.getCursorLocation().y + $0.buffer.totalLinesTrimmed }
             withState { state in
                 state.isAtPrompt = false
                 state.commandIsRunning = true
                 state.runningCommand = command
+                if let startRow {
+                    state.commands.append(CommandRecord(row: startRow, shownText: command, fullText: state.pendingFullCommand))
+                    if state.commands.count > BrisaTerminalView.commandRecordLimit {
+                        state.commands.removeFirst(state.commands.count - BrisaTerminalView.commandRecordLimit)
+                    }
+                }
+                state.pendingFullCommand = nil
             }
             let firstWord = command.split(separator: " ").first.map(String.init) ?? ""
             Task { @MainActor [weak self] in
@@ -184,6 +255,10 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         }
     }
 
+    func forgetCommandRecords() {
+        withState { $0.commands.removeAll() }
+    }
+
     func clearFailureMarks() {
         failedOutputRanges.removeAll()
         lastOutputEnd = -1
@@ -232,6 +307,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
     override func rangeChanged(source: TerminalView, startY: Int, endY: Int) {
         super.rangeChanged(source: source, startY: startY, endY: endY)
         onViewportChange?()
+        noteAccessibleTextChanged()
     }
 
     func jumpToPrompt(previous: Bool) {
@@ -256,6 +332,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
               let risk = BrisaTerminalView.pasteRisk(in: text),
               let window else {
             super.paste(sender)
+            onDidPaste?()
             return
         }
 
@@ -278,6 +355,11 @@ final class BrisaTerminalView: LocalProcessTerminalView {
 
     private func pasteWithoutConfirmation(_ sender: Any) {
         super.paste(sender)
+        onDidPaste?()
+    }
+
+    func pasteFromBroadcast() {
+        super.paste(self)
     }
 
     private static let lineBreakScalars: Set<UInt32> = [0x0a, 0x0d, 0x0b, 0x0c, 0x85, 0x2028, 0x2029]
@@ -416,7 +498,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
     }
 
     private func moveShellCursor(to cell: (col: Int, row: Int)) {
-        guard clickMovesCursor, wasFocusedOnMouseDown, isAtPrompt, !selectionActive,
+        guard clickMovesCursor, supportsShellCursorMoves, wasFocusedOnMouseDown, isAtPrompt, !selectionActive,
               !canScroll || scrollPosition >= 1,
               let start = withState({ $0.promptStart }),
               let viewport = viewportSnapshot(), !viewport.mouseIsReported else { return }
@@ -430,5 +512,275 @@ final class BrisaTerminalView: LocalProcessTerminalView {
 
         let sequence = "\u{1b}[\(distance > 0 ? 7772 : 7771)~\(min(abs(distance), 99_999));"
         send(Array(sequence.utf8))
+    }
+
+    private func commandRecord(atViewportRow row: Int) -> CommandRecord? {
+        guard let viewport = viewportSnapshot() else { return nil }
+        let absoluteRow = viewport.topRow + row + viewport.trimmedLines
+        return withState { state in state.commands.last { $0.row <= absoluteRow } }
+    }
+
+    private func outputRows(of record: CommandRecord) -> ClosedRange<Int>? {
+        guard let viewport = viewportSnapshot() else { return nil }
+        let commandRow = record.row - viewport.trimmedLines
+        for distance in 1...8 where commandRow - distance >= 0 {
+            if let rows = semanticCommandOutputRows(forPromptAt: commandRow - distance), rows.lowerBound >= commandRow {
+                return rows
+            }
+        }
+        return nil
+    }
+
+    func selectOutput(of record: CommandRecord) -> Bool {
+        guard let viewport = viewportSnapshot() else { return false }
+        let commandRow = record.row - viewport.trimmedLines
+        for distance in 1...8 where commandRow - distance >= 0 {
+            if let rows = semanticCommandOutputRows(forPromptAt: commandRow - distance), rows.lowerBound >= commandRow {
+                return selectSemanticCommandOutput(forPromptAt: commandRow - distance)
+            }
+        }
+        return false
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        let cell = cell(at: event.locationInWindow)
+        let clickedToken = cell.flatMap { token(at: $0)?.text }
+
+        func add(_ title: String, enabled: Bool = true, _ handler: @escaping () -> Void) {
+            let item = ClosureMenuItem(title: title, handler: handler)
+            item.isEnabled = enabled
+            menu.addItem(item)
+        }
+
+        add(localized("Copiar", "Copy"), enabled: selectionActive) { [weak self] in
+            guard let self else { return }
+            self.copy(self)
+        }
+        add(localized("Pegar", "Paste")) { [weak self] in
+            guard let self else { return }
+            self.paste(self)
+        }
+        add(localized("Seleccionar todo", "Select All")) { [weak self] in
+            self?.selectAll(nil)
+        }
+
+        if let clickedToken {
+            menu.addItem(.separator())
+            if clickedToken.contains("://") {
+                add(localized("Abrir enlace", "Open Link")) { [weak self] in
+                    self?.onOpenLinkRequest?(clickedToken)
+                }
+                add(localized("Copiar enlace", "Copy Link")) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(clickedToken, forType: .string)
+                }
+            } else {
+                add(localized("Abrir ruta", "Open Path")) { [weak self] in
+                    self?.onOpenPathRequest?(clickedToken)
+                }
+            }
+        }
+
+        if !fullScreenProgramIsRunning, let cell, let record = commandRecord(atViewportRow: cell.row) {
+            menu.addItem(.separator())
+            let shown = record.shownText.count > 40 ? String(record.shownText.prefix(40)) + "…" : record.shownText
+            let header = NSMenuItem(title: shown, action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+            add(localized("Copiar comando", "Copy Command"), enabled: record.fullText != nil) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(record.fullText ?? "", forType: .string)
+            }
+            add(localized("Volver a ejecutar", "Run Again"), enabled: record.fullText != nil && isAtPrompt) { [weak self] in
+                self?.onRunCommandRequest?(record.fullText ?? "")
+            }
+            let hasOutput = outputRows(of: record) != nil
+            add(localized("Copiar salida", "Copy Output"), enabled: hasOutput) { [weak self] in
+                guard let self, self.selectOutput(of: record) else { return }
+                self.copy(self)
+            }
+            add(localized("Seleccionar salida", "Select Output"), enabled: hasOutput) { [weak self] in
+                _ = self?.selectOutput(of: record)
+            }
+        }
+
+        menu.addItem(.separator())
+        onContextMenuRequest?(menu)
+        menu.autoenablesItems = false
+        return menu
+    }
+
+    static func shellQuoted(_ path: String) -> String {
+        let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+,:@%")
+        var result = ""
+        for scalar in path.unicodeScalars {
+            if scalar.value < 0x20 || scalar.value == 0x7f { continue }
+            if scalar.isASCII && !safe.contains(scalar) {
+                result.append("\\")
+            }
+            result.unicodeScalars.append(scalar)
+        }
+        return result
+    }
+
+    private func droppedFileURLs(_ sender: NSDraggingInfo) -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        return sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        droppedFileURLs(sender).isEmpty ? [] : .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let paths = droppedFileURLs(sender).map { BrisaTerminalView.shellQuoted($0.path) }.filter { !$0.isEmpty }
+        guard !paths.isEmpty else { return false }
+        window?.makeKeyAndOrderFront(nil)
+        onFocusRequest?()
+        window?.makeFirstResponder(self)
+        send(txt: paths.joined(separator: " ") + " ")
+        return true
+    }
+
+    private static let accessibleLineLimit = 2000
+
+    private var accessibleLines: [String] {
+        if let cached = accessibleLinesCache { return cached }
+        let text = String(decoding: getBufferAsData(), as: UTF8.self)
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        while lines.count > 1, lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true {
+            lines.removeLast()
+        }
+        if lines.count > BrisaTerminalView.accessibleLineLimit {
+            lines.removeFirst(lines.count - BrisaTerminalView.accessibleLineLimit)
+        }
+        accessibleLinesCache = lines
+        return lines
+    }
+
+    private var accessibleText: String { accessibleLines.joined(separator: "\n") }
+
+    private func noteAccessibleTextChanged() {
+        accessibleLinesCache = nil
+        guard NSWorkspace.shared.isVoiceOverEnabled, !accessibilityChangeIsScheduled else { return }
+        accessibilityChangeIsScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            self.accessibilityChangeIsScheduled = false
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+    }
+
+    func announce(_ message: String) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        NSAccessibility.post(
+            element: NSApp.mainWindow ?? self,
+            notification: .announcementRequested,
+            userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue]
+        )
+    }
+
+    var lastAccessibleLine: String? {
+        accessibleLines.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    private func accessibleLineRanges() -> [NSRange] {
+        var ranges: [NSRange] = []
+        var location = 0
+        for line in accessibleLines {
+            let length = (line as NSString).length
+            ranges.append(NSRange(location: location, length: length))
+            location += length + 1
+        }
+        return ranges
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
+
+    override func accessibilityRoleDescription() -> String? { "terminal" }
+
+    override func accessibilityLabel() -> String? { localized("Terminal", "Terminal") }
+
+    override func accessibilityValue() -> Any? { accessibleText }
+
+    override func accessibilityNumberOfCharacters() -> Int { (accessibleText as NSString).length }
+
+    override func accessibilitySelectedText() -> String? { getSelection() ?? "" }
+
+    override func accessibilitySelectedTextRange() -> NSRange {
+        let ranges = accessibleLineRanges()
+        let line = accessibilityInsertionPointLineNumber()
+        guard ranges.indices.contains(line) else { return NSRange(location: 0, length: 0) }
+        let column = min(viewportSnapshot()?.cursor.x ?? 0, ranges[line].length)
+        return NSRange(location: ranges[line].location + column, length: 0)
+    }
+
+    override func accessibilityInsertionPointLineNumber() -> Int {
+        let count = accessibleLines.count
+        guard let viewport = viewportSnapshot(), count > 0 else { return 0 }
+        let fromBottom = max(viewport.rows - 1 - viewport.cursor.y, 0)
+        return min(max(count - 1 - fromBottom, 0), count - 1)
+    }
+
+    override func accessibilityVisibleCharacterRange() -> NSRange {
+        let ranges = accessibleLineRanges()
+        guard let viewport = viewportSnapshot(), let last = ranges.last else { return NSRange(location: 0, length: 0) }
+        let first = ranges[max(ranges.count - viewport.rows, 0)]
+        return NSRange(location: first.location, length: last.location + last.length - first.location)
+    }
+
+    override func accessibilityString(for range: NSRange) -> String? {
+        let text = accessibleText as NSString
+        let clamped = NSIntersectionRange(range, NSRange(location: 0, length: text.length))
+        return text.substring(with: clamped)
+    }
+
+    override func accessibilityLine(for index: Int) -> Int {
+        let ranges = accessibleLineRanges()
+        return ranges.firstIndex { index <= $0.location + $0.length } ?? max(ranges.count - 1, 0)
+    }
+
+    override func accessibilityRange(forLine line: Int) -> NSRange {
+        let ranges = accessibleLineRanges()
+        return ranges.indices.contains(line) ? ranges[line] : NSRange(location: 0, length: 0)
+    }
+
+    override func accessibilityFrame(for range: NSRange) -> NSRect {
+        guard let window, let size = cellSize, let viewport = viewportSnapshot() else { return .zero }
+        let ranges = accessibleLineRanges()
+        let line = accessibilityLine(for: range.location)
+        guard ranges.indices.contains(line) else { return .zero }
+        let viewportRow = viewport.rows - (ranges.count - line)
+        guard viewportRow >= 0, viewportRow < viewport.rows else { return .zero }
+        let column = range.location - ranges[line].location
+        let local = NSRect(
+            x: CGFloat(column) * size.width,
+            y: isFlipped ? CGFloat(viewportRow) * size.height : bounds.height - CGFloat(viewportRow + 1) * size.height,
+            width: CGFloat(max(range.length, 1)) * size.width,
+            height: size.height
+        )
+        return window.convertToScreen(convert(local, to: nil))
+    }
+}
+
+final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(runHandler), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) {
+        handler = {}
+        super.init(coder: coder)
+    }
+
+    @objc private func runHandler() {
+        handler()
     }
 }

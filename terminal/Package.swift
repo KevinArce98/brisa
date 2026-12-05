@@ -12,6 +12,11 @@ let package = Package(
             name: "Brisa",
             dependencies: [.product(name: "SwiftTerm", package: "SwiftTerm")],
             path: "Sources/Brisa"
-        )
+        ),
+        .testTarget(
+            name: "BrisaTests",
+            dependencies: ["Brisa"],
+            path: "Tests/BrisaTests"
+        ),
     ]
 )

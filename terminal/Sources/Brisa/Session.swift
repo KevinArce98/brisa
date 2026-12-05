@@ -1,8 +1,8 @@
 import Foundation
 
 indirect enum LayoutNode: Codable {
-    case pane(directory: String?)
-    case split(sideBySide: Bool, children: [LayoutNode])
+    case pane(directory: String?, fontSize: Double? = nil, scrollback: String? = nil)
+    case split(sideBySide: Bool, children: [LayoutNode], ratios: [Double]? = nil)
 }
 
 struct SessionWindow: Codable {
@@ -11,6 +11,7 @@ struct SessionWindow: Codable {
     var selectedTab: Int
     var tabNames: [String?]?
     var tabColors: [String?]?
+    var tabProfiles: [String?]?
 }
 
 struct Session: Codable {

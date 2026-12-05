@@ -2,6 +2,42 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Secure Keyboard Entry (app menu and Settings > Behavior).
+- Drag files onto a pane to paste their escaped paths.
+- Cmd+click on `file:line:col` opens the file at that line in VS Code, Cursor, Zed, Sublime Text or Xcode (`editor` in `config.json`).
+- Tab titles follow the title a running program sets (OSC 0/2), for example `ssh`, `vim` or `htop`.
+- Follow the system light/dark appearance with a theme for each (`follow_system_appearance`, `light_theme`, `dark_theme`).
+- Right-click context menu: copy, paste, open link or path, per-command actions (copy command, run again, copy or select output), splits.
+- Option as Meta, for the left, right or both Option keys (`option_as_meta`).
+- Notifications that programs send with OSC 9 and OSC 777 (`program_notifications`), a visual bell and a tab mark for a bell in the background (`bell`).
+- OSC 9;4 progress on the tab and on the Dock icon.
+- `config.json` reloads by itself when it changes on disk.
+- Copy on select (`copy_on_select`).
+- Move focus between panes by direction (Opt+Cmd+arrows).
+- Snippets: saved commands in the command palette, in Settings > Snippets and as `snippet:Name` shortcuts.
+- Command palette: fuzzy matching, themes, setting toggles, snippets, profiles, SSH hosts and shell history.
+- Type in all panes of a tab at once (Opt+Cmd+I).
+- Import themes from iTerm2 (`.itermcolors`), Ghostty, base16 (`.yaml`) and Brisa JSON, stored in `~/.config/brisa/themes`. The 16 ANSI colors are editable in Settings.
+- Profiles in `config.json` (`profiles`): theme, font, start command and folder for a tab, applied by hand or by folder (`match_directory`).
+- Session restore keeps divider positions, per-pane text size and the screen text (`restore_scrollback`).
+- Quick terminal: slide animation, position, size, screen, hide on focus loss, and a shortcut field in Settings.
+- Run the last command again (Cmd+Shift+E), copy the last command, select the last output.
+- `brisa` command inside Brisa, the `brisa://` URL scheme, `ssh://` links, opening folders with Brisa and an "Open in Brisa" Finder service. A link from outside Brisa asks before it runs a command.
+- Daily check for a new release on GitHub (`check_for_updates`), and Check for Updates in the app menu.
+- Universal build (Apple Silicon and Intel).
+- Optional GPU rendering with Metal (`gpu_rendering`, experimental).
+- bash and fish support with shell integration (`shell` in `config.json`, or your login shell).
+- SSH hosts from `~/.ssh/config` in the command palette and Shell > New SSH Tab.
+- VoiceOver can read the terminal text; command results are announced.
+
+### Security
+
+- Programs can no longer read the clipboard with OSC 52 unless you allow it (`clipboard_read`). Writing to the clipboard still works.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

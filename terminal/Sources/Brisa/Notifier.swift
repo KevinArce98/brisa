@@ -30,6 +30,22 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    func programNotification(title: String, body: String, paneID: String) {
+        guard let center else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastNotification) >= Notifier.minimumInterval else { return }
+        lastNotification = now
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title.isEmpty ? "Brisa" : title
+            content.body = body
+            content.sound = .default
+            content.userInfo = ["pane": paneID]
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        }
+    }
+
     private static func format(_ seconds: Int) -> String {
         if seconds >= 3600 { return "\(seconds / 3600)h \(seconds % 3600 / 60)m" }
         if seconds >= 60 { return "\(seconds / 60)m \(seconds % 60)s" }

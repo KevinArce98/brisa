@@ -1,7 +1,7 @@
 import AppKit
 import SwiftTerm
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var controllers: [TerminalWindowController] = []
     private var keyMonitor: Any?
     private var config = Config()
@@ -15,6 +15,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var applicationBeforeQuickTerminal: NSRunningApplication?
     private var configSaveIsScheduled = false
     private var hotkeyProblemWasShown = false
+    private let configWatcher = ConfigWatcher()
+    private let updateChecker = UpdateChecker()
+    private var appearanceObservation: NSKeyValueObservation?
+    private var didFinishLaunching = false
+    private var pendingURLs: [URL] = []
+    private var quickTerminalIsAnimating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = true
@@ -42,10 +48,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         registerQuickTerminalHotkey()
         NSApp.activate(ignoringOtherApps: true)
+        NSApp.servicesProvider = self
+
+        configWatcher.onChange = { [weak self] in
+            self?.reloadConfig(showsProblems: false)
+        }
+        configWatcher.start()
+        appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async {
+                self?.applySystemAppearanceIfNeeded()
+            }
+        }
+        applySystemAppearanceIfNeeded()
+        SecureInput.set(config.secureKeyboardEntry)
 
         if let problem = loaded.problem {
             showConfigProblem(problem)
         }
+        didFinishLaunching = true
+        let queued = pendingURLs
+        pendingURLs = []
+        queued.forEach(handle)
+        if config.checkForUpdates {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                self?.updateChecker.checkAutomatically()
+            }
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        SecureInput.set(config.secureKeyboardEntry)
+    }
+
+    func applicationWillResignActive(_ notification: Notification) {
+        SecureInput.set(false)
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard didFinishLaunching else {
+            pendingURLs.append(contentsOf: urls)
+            return
+        }
+        urls.forEach(handle)
+    }
+
+    @objc func openInBrisa(_ pasteboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+        urls.forEach(handle)
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.representedObject as? String {
+        case "toggle_secure_input":
+            menuItem.state = config.secureKeyboardEntry ? .on : .off
+        case "toggle_broadcast":
+            menuItem.state = activeController?.isBroadcasting == true ? .on : .off
+        default:
+            break
+        }
+        return true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -65,7 +127,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         controllers.forEach { $0.closeIsConfirmed = true }
         flushConfigSave()
-        saveSession()
+        saveSession(includingScrollback: config.restoreSession && config.restoreScrollback)
+        SecureInput.set(false)
         isTerminating = true
         return .terminateNow
     }
@@ -77,19 +140,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         guard let controller = controllers.first(where: { $0.window === event.window }),
-              controller.focusedTerminal?.hasMarkedText() != true,
-              let chord = Chord.from(event),
-              let action = config.bindings[chord] else { return false }
+              controller.focusedTerminal?.hasMarkedText() != true else { return false }
+        guard let chord = Chord.from(event), let action = config.bindings[chord] else {
+            controller.broadcast(keyEvent: event)
+            return false
+        }
 
         switch action {
         case .send(let bytes):
             guard let terminal = controller.focusedTerminal else { return false }
             terminal.send(bytes)
+            controller.broadcast(bytes: bytes)
             return true
         case .sendToShell(let bytes):
-            guard let terminal = controller.focusedTerminal, !terminal.fullScreenProgramIsRunning else { return false }
+            guard let terminal = controller.focusedTerminal, !terminal.fullScreenProgramIsRunning,
+                  controller.activePane?.shellKind == .zsh else { return false }
             terminal.send(bytes)
+            controller.broadcast(bytes: bytes)
             return true
+        case .snippet(let name):
+            return runSnippet(named: name, in: controller)
         case .app(let name):
             return perform(name, in: controller)
         }
@@ -102,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let terminal = controller?.focusedTerminal else { return false }
             if terminal.selectionActive {
                 terminal.copy(self)
-            } else if !terminal.fullScreenProgramIsRunning {
+            } else if !terminal.fullScreenProgramIsRunning, controller?.activePane?.shellKind == .zsh {
                 terminal.send(Chord.shellCopySequence)
             }
         case "paste":
@@ -123,7 +193,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openTerminal(
                 layout: .pane(directory: controller?.activePane?.currentDirectory),
                 asTabOf: controller,
-                frame: nil
+                frame: nil,
+                profileName: controller?.profileIsManual == true ? controller?.profileName : nil
             )
         case "new_window":
             openTerminal(
@@ -181,6 +252,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller?.resizeActivePane(sideBySide: false, by: 40)
         case "toggle_quick_terminal":
             toggleQuickTerminal()
+        case "focus_pane_left":
+            controller?.focusPane(toward: .minX)
+        case "focus_pane_right":
+            controller?.focusPane(toward: .maxX)
+        case "focus_pane_up":
+            controller?.focusPane(toward: .maxY)
+        case "focus_pane_down":
+            controller?.focusPane(toward: .minY)
+        case "toggle_broadcast":
+            controller?.toggleBroadcast()
+        case "toggle_secure_input":
+            updateConfig { $0.secureKeyboardEntry.toggle() }
+        case "rerun_last_command":
+            controller?.activePane?.rerunLastCommand()
+        case "copy_last_command":
+            controller?.activePane?.copyLastCommand()
+        case "select_last_output":
+            controller?.activePane?.selectLastCommandOutput()
+        case "import_theme":
+            importTheme()
+        case "check_for_updates":
+            updateChecker.check(reportsWhenCurrent: true)
+        case "new_ssh_tab":
+            showSSHPalette(for: controller)
         default:
             guard actionName.hasPrefix("tab_"), let number = Int(actionName.dropFirst(4)) else { return false }
             selectTab(number, in: controller)
@@ -194,6 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !keyWindowIsTerminal, let keyWindow = NSApp.keyWindow {
             let appLevelActions: Set<String> = [
                 "new_tab", "new_window", "open_config", "reload_config", "toggle_quick_terminal",
+                "toggle_secure_input", "import_theme", "check_for_updates", "new_ssh_tab",
             ]
             if actionName == "close_pane" || actionName == "close_tab" {
                 keyWindow.performClose(nil)
@@ -230,42 +326,230 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private var quickTerminalFrame: NSRect {
-        let screen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
-        let height = (screen.height * 0.45).rounded()
-        return NSRect(x: screen.minX, y: screen.maxY - height, width: screen.width, height: height)
+    private func updateConfig(_ change: (inout Config) -> Void) {
+        var updated = config
+        change(&updated)
+        applyConfig(updated, save: true)
+    }
+
+    private func runSnippet(named name: String, in controller: TerminalWindowController?) -> Bool {
+        guard let snippet = config.snippets.first(where: { $0.name == name }), let pane = controller?.activePane else {
+            return false
+        }
+        if snippet.runs {
+            pane.runCommand(snippet.command)
+        } else {
+            pane.insertText(snippet.command)
+        }
+        return true
+    }
+
+    private func applySystemAppearanceIfNeeded() {
+        guard config.followSystemAppearance else { return }
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        guard let theme = config.themeForAppearance(isDark: isDark), config.matchingThemeName != theme.name else { return }
+        updateConfig { $0.apply(theme) }
+    }
+
+    private func importTheme() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = localized(
+            "Elige temas de iTerm2 (.itermcolors), Ghostty, base16 (.yaml) o Brisa (.json).",
+            "Choose iTerm2 (.itermcolors), Ghostty, base16 (.yaml) or Brisa (.json) themes."
+        )
+        guard panel.runModal() == .OK else { return }
+        let imported = panel.urls.compactMap(ThemeImporter.importTheme)
+        guard let last = imported.last else {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = localized("No se pudo importar el tema", "Could not import the theme")
+            alert.informativeText = localized(
+                "El archivo no tiene fondo, texto y 16 colores ANSI en un formato reconocido.",
+                "The file does not have a background, a foreground and 16 ANSI colors in a known format."
+            )
+            alert.runModal()
+            return
+        }
+        updateConfig { $0.apply(last) }
+    }
+
+    private var quickTerminalScreenFrame: NSRect {
+        var screen = NSScreen.main ?? NSScreen.screens.first
+        if config.quickTerminalScreen == "mouse" {
+            let mouse = NSEvent.mouseLocation
+            screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? screen
+        }
+        return screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+    }
+
+    private func quickTerminalFrames() -> (shown: NSRect, hidden: NSRect) {
+        let screen = quickTerminalScreenFrame
+        let fraction = config.quickTerminalSize
+        switch config.quickTerminalPosition {
+        case "bottom":
+            let height = (screen.height * fraction).rounded()
+            let shown = NSRect(x: screen.minX, y: screen.minY, width: screen.width, height: height)
+            return (shown, shown.offsetBy(dx: 0, dy: -height))
+        case "left":
+            let width = (screen.width * fraction).rounded()
+            let shown = NSRect(x: screen.minX, y: screen.minY, width: width, height: screen.height)
+            return (shown, shown.offsetBy(dx: -width, dy: 0))
+        case "right":
+            let width = (screen.width * fraction).rounded()
+            let shown = NSRect(x: screen.maxX - width, y: screen.minY, width: width, height: screen.height)
+            return (shown, shown.offsetBy(dx: width, dy: 0))
+        default:
+            let height = (screen.height * fraction).rounded()
+            let shown = NSRect(x: screen.minX, y: screen.maxY - height, width: screen.width, height: height)
+            return (shown, shown.offsetBy(dx: 0, dy: height))
+        }
+    }
+
+    private var quickTerminalAnimates: Bool {
+        config.quickTerminalAnimates && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func showQuickTerminal(_ controller: TerminalWindowController) {
+        guard let window = controller.window else { return }
+        let frames = quickTerminalFrames()
+        NSApp.activate(ignoringOtherApps: true)
+        if quickTerminalAnimates {
+            window.setFrame(frames.hidden, display: false)
+            window.alphaValue = 0
+            window.makeKeyAndOrderFront(nil)
+            quickTerminalIsAnimating = true
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.16
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                window.animator().setFrame(frames.shown, display: true)
+                window.animator().alphaValue = 1
+            }, completionHandler: { [weak self] in
+                self?.quickTerminalIsAnimating = false
+            })
+        } else {
+            window.alphaValue = 1
+            window.setFrame(frames.shown, display: true)
+            window.makeKeyAndOrderFront(nil)
+        }
+        controller.focusActivePane()
+    }
+
+    private func hideQuickTerminal(_ controller: TerminalWindowController, restoresPreviousApplication: Bool) {
+        guard let window = controller.window, window.isVisible else { return }
+        let previous = applicationBeforeQuickTerminal
+        applicationBeforeQuickTerminal = nil
+        let finish = {
+            window.orderOut(nil)
+            window.alphaValue = 1
+            if restoresPreviousApplication {
+                previous?.activate()
+            }
+        }
+        guard quickTerminalAnimates else {
+            finish()
+            return
+        }
+        quickTerminalIsAnimating = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.14
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            window.animator().setFrame(quickTerminalFrames().hidden, display: true)
+            window.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            self?.quickTerminalIsAnimating = false
+            finish()
+        })
     }
 
     private func toggleQuickTerminal() {
+        guard !quickTerminalIsAnimating else { return }
         if let controller = quickTerminal, let window = controller.window {
             if window.isVisible && window.isKeyWindow && NSApp.isActive {
-                window.orderOut(nil)
-                applicationBeforeQuickTerminal?.activate()
-                applicationBeforeQuickTerminal = nil
+                hideQuickTerminal(controller, restoresPreviousApplication: true)
                 return
             }
             rememberFrontmostApplication()
-            window.setFrame(quickTerminalFrame, display: true)
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
-            controller.focusActivePane()
+            showQuickTerminal(controller)
             return
         }
 
         rememberFrontmostApplication()
-        NSApp.activate(ignoringOtherApps: true)
-        quickTerminal = openTerminal(
+        let controller = openTerminal(
             layout: .pane(directory: nil),
             asTabOf: nil,
-            frame: quickTerminalFrame,
+            frame: quickTerminalFrames().shown,
             isQuickTerminal: true
         )
+        quickTerminal = controller
+        showQuickTerminal(controller)
+    }
+
+    private func quickTerminalDidResignKey(_ controller: TerminalWindowController) {
+        guard config.quickTerminalAutohide, !quickTerminalIsAnimating else { return }
+        DispatchQueue.main.async { [weak self, weak controller] in
+            guard let self, let controller, let window = controller.window, window.isVisible, !window.isKeyWindow,
+                  window.attachedSheet == nil, !(NSApp.keyWindow is PalettePanel) else { return }
+            self.hideQuickTerminal(controller, restoresPreviousApplication: false)
+        }
     }
 
     private func rememberFrontmostApplication() {
         let frontmost = NSWorkspace.shared.frontmostApplication
         if frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             applicationBeforeQuickTerminal = frontmost
+        }
+    }
+
+    private func openSSHTab(host: String, from controller: TerminalWindowController?) {
+        openTerminal(
+            layout: .pane(directory: nil),
+            asTabOf: controller,
+            frame: nil,
+            initialCommand: "ssh " + BrisaTerminalView.shellQuoted(host)
+        )
+    }
+
+    private func sshItems(for controller: TerminalWindowController?) -> [PaletteItem] {
+        SSHHosts.configured().map { host in
+            PaletteItem(title: "SSH: \(host)", detail: "~/.ssh/config", symbol: "network") { [weak self] in
+                self?.openSSHTab(host: host, from: controller)
+            }
+        }
+    }
+
+    private func showSSHPalette(for controller: TerminalWindowController?) {
+        let items = sshItems(for: controller)
+        guard !items.isEmpty else {
+            let alert = NSAlert()
+            alert.messageText = localized("No hay hosts en ~/.ssh/config", "No hosts in ~/.ssh/config")
+            alert.informativeText = localized(
+                "Añade entradas Host a ~/.ssh/config para verlas aquí.",
+                "Add Host entries to ~/.ssh/config to see them here."
+            )
+            alert.runModal()
+            return
+        }
+        palette.show(items: items, over: controller?.window)
+    }
+
+    private func toggleItems() -> [PaletteItem] {
+        let toggles: [(String, String, WritableKeyPath<Config, Bool>)] = [
+            ("Seguir tema claro/oscuro del sistema", "Follow system light/dark theme", \.followSystemAppearance),
+            ("Copiar al seleccionar", "Copy on select", \.copyOnSelect),
+            ("Entrada de teclado segura", "Secure keyboard entry", \.secureKeyboardEntry),
+            ("Permitir que los programas lean el portapapeles", "Let programs read the clipboard", \.clipboardRead),
+            ("Notificaciones de programas", "Notifications from programs", \.programNotifications),
+            ("Renderizado por GPU (Metal)", "GPU rendering (Metal)", \.gpuRendering),
+            ("Ocultar terminal rápida al perder el foco", "Hide quick terminal when it loses focus", \.quickTerminalAutohide),
+            ("Clic mueve el cursor", "Click moves the cursor", \.clickMovesCursor),
+        ]
+        return toggles.map { spanish, english, keyPath in
+            let state = config[keyPath: keyPath] ? localized("activado", "on") : localized("desactivado", "off")
+            return PaletteItem(title: localized("Alternar: \(spanish)", "Toggle: \(english)"), detail: state, symbol: "switch.2") { [weak self] in
+                self?.updateConfig { $0[keyPath: keyPath].toggle() }
+            }
         }
     }
 
@@ -278,6 +562,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.perform(action.name, in: controller)
             })
         }
+        for snippet in config.snippets {
+            items.append(PaletteItem(title: "Snippet: \(snippet.name)", detail: snippet.command, symbol: "text.insert") { [weak self] in
+                _ = self?.runSnippet(named: snippet.name, in: controller)
+            })
+        }
+        for theme in Config.allThemes {
+            items.append(PaletteItem(title: localized("Tema: \(theme.name)", "Theme: \(theme.name)"), detail: "", symbol: "paintpalette") { [weak self] in
+                self?.updateConfig { config in
+                    config.apply(theme)
+                    if config.followSystemAppearance {
+                        if theme.isDark { config.darkTheme = theme.name } else { config.lightTheme = theme.name }
+                    }
+                }
+            })
+        }
+        for profile in config.profiles {
+            items.append(PaletteItem(
+                title: localized("Nueva pestaña con perfil: \(profile.name)", "New tab with profile: \(profile.name)"),
+                detail: profile.command ?? "",
+                symbol: "person.crop.rectangle"
+            ) { [weak self] in
+                self?.openTerminal(
+                    layout: .pane(directory: profile.directory.map { ($0 as NSString).expandingTildeInPath }
+                        ?? controller?.activePane?.currentDirectory),
+                    asTabOf: controller,
+                    frame: nil,
+                    profileName: profile.name,
+                    initialCommand: profile.command
+                )
+            })
+            items.append(PaletteItem(
+                title: localized("Perfil de esta pestaña: \(profile.name)", "Profile for this tab: \(profile.name)"),
+                detail: "",
+                symbol: "person.crop.rectangle"
+            ) {
+                controller?.setProfile(named: profile.name, manual: true)
+            })
+        }
+        if controller?.profileName != nil {
+            items.append(PaletteItem(title: localized("Perfil de esta pestaña: ninguno", "Profile for this tab: none"), detail: "", symbol: "person.crop.rectangle") {
+                controller?.setProfile(named: nil, manual: false)
+                controller?.applyAutomaticProfile()
+            })
+        }
+        items.append(contentsOf: toggleItems())
         for name in TabColor.names {
             let title = "\(localized("Color de pestaña", "Tab color")): \(TabColor.displayName(of: name))"
             items.append(PaletteItem(title: title, detail: "", symbol: "circle.fill") {
@@ -304,8 +633,121 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 controller?.activePane?.runCommand("cd \(quoted)")
             })
         }
+        items.append(contentsOf: sshItems(for: controller))
+        for command in ShellHistory.recent() {
+            items.append(PaletteItem(title: command, detail: localized("historial", "history"), symbol: "clock.arrow.circlepath") {
+                controller?.activePane?.insertText(command)
+            })
+        }
 
         palette.show(items: items, over: controller?.window)
+    }
+
+    private static let requestsDirectory = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Brisa/requests")
+
+    private func existingDirectory(_ path: String?) -> String? {
+        guard let path, !path.isEmpty else { return nil }
+        let expanded = ((path as NSString).expandingTildeInPath as NSString).standardizingPath
+        var isDirectory: ObjCBool = false
+        guard expanded.hasPrefix("/"), FileManager.default.fileExists(atPath: expanded, isDirectory: &isDirectory) else { return nil }
+        return isDirectory.boolValue ? expanded : (expanded as NSString).deletingLastPathComponent
+    }
+
+    private func handle(_ url: URL) {
+        if url.isFileURL {
+            performRequest(action: "new-tab", directory: url.path, command: nil, isTrusted: true)
+            return
+        }
+        switch url.scheme?.lowercased() {
+        case "ssh":
+            guard let host = url.host, SSHHosts.isValidHost(host) else { return }
+            var arguments: [String] = []
+            if let port = url.port, (1...65_535).contains(port) {
+                arguments += ["-p", String(port)]
+            }
+            if let user = url.user, SSHHosts.isValidHost(user) {
+                arguments.append("\(user)@\(host)")
+            } else {
+                arguments.append(host)
+            }
+            performRequest(action: "run", directory: nil, command: "ssh " + arguments.joined(separator: " "), isTrusted: false)
+        case "brisa":
+            guard let action = url.host?.lowercased() else { return }
+            if action == "request" {
+                handleLocalRequest(named: url.lastPathComponent)
+                return
+            }
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+            var resolved = action
+            if action == "split" {
+                resolved = value("direction") == "down" ? "split-down" : "split-right"
+            }
+            performRequest(action: resolved, directory: value("dir"), command: value("cmd"), isTrusted: false)
+        default:
+            break
+        }
+    }
+
+    private func handleLocalRequest(named name: String) {
+        guard UUID(uuidString: name) != nil else { return }
+        let file = AppDelegate.requestsDirectory.appendingPathComponent(name)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              let text = try? String(contentsOf: file, encoding: .utf8) else { return }
+        let lines = text.split(separator: "\n", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        guard lines.count == 3 else { return }
+        let command = lines[2].trimmingCharacters(in: .newlines)
+        performRequest(action: lines[0], directory: lines[1], command: command.isEmpty ? nil : command, isTrusted: true)
+    }
+
+    private func performRequest(action: String, directory: String?, command: String?, isTrusted: Bool) {
+        let directory = existingDirectory(directory)
+        var command = command
+        if let text = command {
+            let hasControls = text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7f }
+            guard !hasControls, text.count <= 2000 else {
+                NSSound.beep()
+                return
+            }
+        }
+        guard ["new-tab", "new-window", "split-right", "split-down", "run"].contains(action) else { return }
+        if action != "run" && !isTrusted {
+            command = nil
+        }
+        if action == "run", command == nil { return }
+
+        NSApp.activate(ignoringOtherApps: true)
+        if let command, !isTrusted {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = localized("¿Ejecutar este comando?", "Run this command?")
+            alert.informativeText = localized(
+                "Un enlace abierto fuera de Brisa quiere ejecutar:\n\n\(command)",
+                "A link opened outside Brisa wants to run:\n\n\(command)"
+            )
+            alert.addButton(withTitle: localized("Cancelar", "Cancel"))
+            alert.addButton(withTitle: localized("Ejecutar", "Run"))
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+
+        let target = activeController.flatMap { $0.isQuickTerminal ? nil : $0 } ?? controllers.first { !$0.isQuickTerminal }
+        switch action {
+        case "split-right", "split-down":
+            guard let target else {
+                openTerminal(layout: .pane(directory: directory), asTabOf: nil, frame: nil, initialCommand: command)
+                return
+            }
+            target.window?.makeKeyAndOrderFront(nil)
+            target.split(sideBySide: action == "split-right", directory: directory, initialCommand: command)
+        case "new-window":
+            openTerminal(layout: .pane(directory: directory), asTabOf: nil, frame: nil, initialCommand: command)
+        default:
+            openTerminal(layout: .pane(directory: directory), asTabOf: target, frame: nil, initialCommand: command)
+        }
     }
 
     private func recentDirectories() -> [String] {
@@ -328,18 +770,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindowController == nil {
             let controller = SettingsWindowController(config: config)
             controller.onChange = { [weak self] newConfig in
-                self?.applyConfig(newConfig, save: true)
+                self?.applyConfig(newConfig, save: true, syncsSettings: false)
+            }
+            controller.onImportTheme = { [weak self] in
+                self?.importTheme()
             }
             settingsWindowController = controller
         }
         settingsWindowController?.show(config: config)
     }
 
-    private func applyConfig(_ newConfig: Config, save: Bool) {
+    private func applyConfig(_ newConfig: Config, save: Bool, syncsSettings: Bool = true) {
         let bindingsChanged = newConfig.bindingTexts != config.bindingTexts
         let languageChanged = newConfig.language != config.language
         let quickTerminalChanged = newConfig.quickTerminalEnabled != config.quickTerminalEnabled
             || newConfig.quickTerminalHotkey != config.quickTerminalHotkey
+        let quickTerminalPlacementChanged = newConfig.quickTerminalPosition != config.quickTerminalPosition
+            || newConfig.quickTerminalSize != config.quickTerminalSize
+            || newConfig.quickTerminalScreen != config.quickTerminalScreen
         config = newConfig
         Localization.language = config.language
         if save {
@@ -356,6 +804,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hotkeyProblemWasShown = false
             registerQuickTerminalHotkey()
         }
+        if quickTerminalPlacementChanged, let window = quickTerminal?.window, window.isVisible {
+            window.setFrame(quickTerminalFrames().shown, display: true)
+        }
+        SecureInput.set(config.secureKeyboardEntry && NSApp.isActive)
+        if syncsSettings {
+            settingsWindowController?.replaceConfig(config)
+        }
+        applySystemAppearanceIfNeeded()
     }
 
     private func scheduleConfigSave() {
@@ -370,6 +826,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard configSaveIsScheduled else { return }
         configSaveIsScheduled = false
         config.save()
+        configWatcher.remember()
     }
 
     private func selectTab(_ number: Int, in controller: TerminalWindowController?) {
@@ -379,11 +836,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tabs[index].makeKeyAndOrderFront(nil)
     }
 
-    private func reloadConfig() {
+    private func reloadConfig(showsProblems: Bool = true) {
+        Config.reloadUserThemes()
         let loaded = Config.load()
+        configWatcher.remember()
+        if Config.fileOnDiskIsUnreadable, !showsProblems { return }
         applyConfig(loaded.config, save: false)
-        settingsWindowController?.replaceConfig(config)
-        if let problem = loaded.problem {
+        if showsProblems, let problem = loaded.problem {
             showConfigProblem(problem)
         }
     }
@@ -401,14 +860,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         layout: LayoutNode,
         asTabOf parent: TerminalWindowController?,
         frame: NSRect?,
-        isQuickTerminal: Bool = false
+        isQuickTerminal: Bool = false,
+        profileName: String? = nil,
+        initialCommand: String? = nil,
+        restoresScrollback: Bool = false
     ) -> TerminalWindowController {
         let controller = TerminalWindowController(
             layout: layout,
             config: config,
             frame: frame,
-            isQuickTerminal: isQuickTerminal
+            isQuickTerminal: isQuickTerminal,
+            profileName: profileName,
+            initialCommand: initialCommand,
+            restoresScrollback: restoresScrollback
         )
+        controller.onProgramNotification = { [weak self, weak controller] pane, title, body in
+            guard let self, let controller, self.config.programNotifications else { return }
+            let userIsWatching = NSApp.isActive && controller.window?.isKeyWindow == true && controller.activePane === pane
+            guard !userIsWatching else { return }
+            self.notifier.programNotification(title: title.isEmpty ? pane.title : title, body: body, paneID: pane.paneID)
+        }
+        controller.onProgressChange = { [weak self] in
+            DockProgress.show(self?.controllers.flatMap(\.panes).compactMap(\.progress).first)
+        }
+        controller.onResignKey = { [weak self] resigned in
+            if resigned.isQuickTerminal {
+                self?.quickTerminalDidResignKey(resigned)
+            }
+        }
         controller.onClose = { [weak self] closed in
             self?.controllers.removeAll { $0 === closed }
             self?.scheduleSessionSave()
@@ -433,8 +912,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let parentWindow = parent?.window, parent?.isQuickTerminal != true {
                 parentWindow.addTabbedWindow(window, ordered: .above)
             }
-            window.makeKeyAndOrderFront(nil)
-            controller.focusActivePane()
+            if !isQuickTerminal {
+                window.makeKeyAndOrderFront(nil)
+                controller.focusActivePane()
+            }
         }
         scheduleSessionSave()
         refreshTitlesSoon()
@@ -476,7 +957,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func saveSession() {
+    private func saveSession(includingScrollback: Bool = false) {
+        if includingScrollback {
+            try? FileManager.default.removeItem(at: Pane.scrollbackDirectory)
+        }
         var savedWindows: [SessionWindow] = []
         var visited = Set<ObjectIdentifier>()
 
@@ -491,10 +975,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let selected = window.tabGroup?.selectedWindow.flatMap { group.firstIndex(of: $0) } ?? 0
             savedWindows.append(SessionWindow(
                 frame: NSStringFromRect(window.frame),
-                tabs: tabControllers.map { $0.snapshot() },
+                tabs: tabControllers.map { $0.snapshot(savingScrollback: includingScrollback) },
                 selectedTab: selected,
                 tabNames: tabControllers.map(\.customTitle),
-                tabColors: tabControllers.map(\.tabColorName)
+                tabColors: tabControllers.map(\.tabColorName),
+                tabProfiles: tabControllers.map { $0.profileIsManual ? $0.profileName : nil }
             ))
         }
 
@@ -504,20 +989,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func restoreSession() -> Bool {
         guard let session = Session.load() else { return false }
         var restoredAny = false
+        defer { try? FileManager.default.removeItem(at: Pane.scrollbackDirectory) }
 
         for savedWindow in session.windows where !savedWindow.tabs.isEmpty {
             var previous: TerminalWindowController?
             var opened: [TerminalWindowController] = []
             for (index, layout) in savedWindow.tabs.enumerated() {
+                var profileName: String?
+                if let profiles = savedWindow.tabProfiles, profiles.indices.contains(index) {
+                    profileName = profiles[index]
+                }
                 let controller = openTerminal(
                     layout: layout,
                     asTabOf: previous,
-                    frame: previous == nil ? NSRectFromString(savedWindow.frame) : nil
+                    frame: previous == nil ? NSRectFromString(savedWindow.frame) : nil,
+                    profileName: profileName,
+                    restoresScrollback: config.restoreScrollback
                 )
                 if let names = savedWindow.tabNames, names.indices.contains(index) {
                     controller.customTitle = names[index]
                 }
-                if let colors = savedWindow.tabColors, colors.indices.contains(index) {
+                if let colors = savedWindow.tabColors, colors.indices.contains(index), colors[index] != nil {
                     controller.tabColorName = colors[index]
                 }
                 controller.updateTitle()

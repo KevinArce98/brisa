@@ -5,6 +5,7 @@ typeset -g _brisa_marker_started=
 _brisa_marker_preexec() {
   emulate -L zsh
   _brisa_marker_started=$EPOCHSECONDS
+  [[ $1 == *[[:cntrl:]]* || -z $1 ]] || builtin printf '\e]7770;command;%s\a' "${1[1,2000]}"
   local command_text=${1//[[:cntrl:]]/ }
   builtin printf '\e]7770;start;%s\a\e]133;C\a' "${command_text[1,120]}"
 }

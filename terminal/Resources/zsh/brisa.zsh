@@ -26,6 +26,8 @@ _brisa_report_directory
 [[ ${BRISA_PROMPT:-1} == 0 ]] || builtin source $BRISA_ZSH/prompt.zsh
 [[ ${BRISA_HISTORY_SEARCH:-1} == 0 ]] || builtin source $BRISA_ZSH/history-search.zsh
 
+[[ -z ${BRISA_BIN-} || -n ${path[(r)$BRISA_BIN]} ]] || path+=($BRISA_BIN)
+
 builtin source $BRISA_ZSH/markers.zsh
 builtin source $BRISA_ZSH/directories.zsh
 builtin source $BRISA_ZSH/completion.zsh

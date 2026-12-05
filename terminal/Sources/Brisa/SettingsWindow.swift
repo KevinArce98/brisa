@@ -5,6 +5,7 @@ final class SettingsModel: ObservableObject {
     @Published var config: Config
     @Published var recordingAction: String?
     var onChange: ((Config) -> Void)?
+    var onImportTheme: (() -> Void)?
 
     static var systemFontLabel: String { localized("Sistema (SF Mono)", "System (SF Mono)") }
 
@@ -50,7 +51,54 @@ final class SettingsModel: ObservableObject {
         ("resize_pane_right", localized("Mover división a la derecha", "Move Divider Right")),
         ("resize_pane_up", localized("Mover división arriba", "Move Divider Up")),
         ("resize_pane_down", localized("Mover división abajo", "Move Divider Down")),
+        ("focus_pane_left", localized("Panel de la izquierda", "Pane on the Left")),
+        ("focus_pane_right", localized("Panel de la derecha", "Pane on the Right")),
+        ("focus_pane_up", localized("Panel de arriba", "Pane Above")),
+        ("focus_pane_down", localized("Panel de abajo", "Pane Below")),
+        ("toggle_broadcast", localized("Escribir en todos los paneles", "Type in All Panes")),
+        ("rerun_last_command", localized("Repetir último comando", "Run Last Command Again")),
+        ("copy_last_command", localized("Copiar último comando", "Copy Last Command")),
+        ("select_last_output", localized("Seleccionar salida del último comando", "Select Last Command Output")),
+        ("new_ssh_tab", localized("Nueva pestaña SSH", "New SSH Tab")),
+        ("toggle_secure_input", localized("Entrada de teclado segura", "Secure Keyboard Entry")),
+        ("import_theme", localized("Importar tema", "Import Theme")),
+        ("check_for_updates", localized("Buscar actualizaciones", "Check for Updates")),
+        ("toggle_quick_terminal", localized("Terminal rápida", "Quick Terminal")),
     ] }
+
+    func ansiBinding(_ index: Int) -> Binding<Color> {
+        Binding(
+            get: { Color(nsColor: Config.hexColor(self.config.ansiHex[index]) ?? .gray) },
+            set: { newValue in
+                let converted = NSColor(newValue).usingColorSpace(.sRGB) ?? NSColor(newValue)
+                self.update { $0.ansiHex[index] = Config.hexString(converted) }
+            }
+        )
+    }
+
+    func snippetBinding(_ id: UUID, _ keyPath: WritableKeyPath<Config.Snippet, String>) -> Binding<String> {
+        Binding(
+            get: { self.config.snippets.first { $0.id == id }?[keyPath: keyPath] ?? "" },
+            set: { newValue in
+                self.update { config in
+                    guard let index = config.snippets.firstIndex(where: { $0.id == id }) else { return }
+                    config.snippets[index][keyPath: keyPath] = newValue
+                }
+            }
+        )
+    }
+
+    func snippetRunsBinding(_ id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { self.config.snippets.first { $0.id == id }?.runs ?? true },
+            set: { newValue in
+                self.update { config in
+                    guard let index = config.snippets.firstIndex(where: { $0.id == id }) else { return }
+                    config.snippets[index].runs = newValue
+                }
+            }
+        )
+    }
 
     init(config: Config) {
         self.config = config
@@ -105,8 +153,9 @@ struct SettingsView: View {
             appearanceTab.tabItem { Label(localized("Apariencia", "Appearance"), systemImage: "paintpalette") }
             behaviorTab.tabItem { Label(localized("Comportamiento", "Behavior"), systemImage: "gearshape") }
             shortcutsTab.tabItem { Label(localized("Atajos", "Shortcuts"), systemImage: "keyboard") }
+            snippetsTab.tabItem { Label("Snippets", systemImage: "text.insert") }
         }
-        .frame(width: 520, height: 500)
+        .frame(width: 560, height: 560)
         .padding(.top, 8)
     }
 
@@ -114,7 +163,7 @@ struct SettingsView: View {
         Binding(
             get: { model.config.matchingThemeName ?? "Personalizado" },
             set: { name in
-                guard let theme = Config.themes.first(where: { $0.name == name }) else { return }
+                guard let theme = Config.theme(named: name) else { return }
                 model.update { $0.apply(theme) }
             }
         )
@@ -133,15 +182,39 @@ struct SettingsView: View {
         Form {
             Section(localized("Tema", "Theme")) {
                 Picker(localized("Tema", "Theme"), selection: themeSelection) {
-                    ForEach(Config.themes.map(\.name), id: \.self) { Text($0) }
+                    ForEach(Config.allThemes.map(\.name), id: \.self) { Text($0) }
                     if model.config.matchingThemeName == nil {
                         Text(localized("Personalizado", "Custom")).tag("Personalizado")
                     }
+                }
+                Toggle(localized("Seguir claro/oscuro del sistema", "Follow system light/dark"), isOn: model.binding(\.followSystemAppearance))
+                if model.config.followSystemAppearance {
+                    Picker(localized("Tema claro", "Light theme"), selection: model.binding(\.lightTheme)) {
+                        ForEach(Config.allThemes.map(\.name), id: \.self) { Text($0) }
+                    }
+                    Picker(localized("Tema oscuro", "Dark theme"), selection: model.binding(\.darkTheme)) {
+                        ForEach(Config.allThemes.map(\.name), id: \.self) { Text($0) }
+                    }
+                }
+                Button(localized("Importar tema…", "Import Theme…")) {
+                    model.onImportTheme?()
                 }
                 ColorPicker(localized("Fondo", "Background"), selection: model.colorBinding(\.background), supportsOpacity: false)
                 ColorPicker(localized("Texto", "Text"), selection: model.colorBinding(\.foreground), supportsOpacity: false)
                 ColorPicker("Cursor", selection: model.colorBinding(\.cursor), supportsOpacity: false)
                 ColorPicker(localized("Selección", "Selection"), selection: model.colorBinding(\.selection), supportsOpacity: false)
+                if model.config.ansiHex.count == 16 {
+                    ForEach(0..<2, id: \.self) { row in
+                        HStack(spacing: 6) {
+                            Text(row == 0 ? "ANSI 0–7" : "ANSI 8–15")
+                            Spacer()
+                            ForEach(0..<8, id: \.self) { column in
+                                ColorPicker("", selection: model.ansiBinding(row * 8 + column), supportsOpacity: false)
+                                    .labelsHidden()
+                            }
+                        }
+                    }
+                }
             }
             Section("Cursor") {
                 Picker(localized("Forma", "Shape"), selection: model.binding(\.cursorShape)) {
@@ -177,6 +250,7 @@ struct SettingsView: View {
                     in: 0...32,
                     step: 1
                 )
+                Toggle(localized("Renderizado por GPU (Metal, experimental)", "GPU rendering (Metal, experimental)"), isOn: model.binding(\.gpuRendering))
             }
         }
         .formStyle(.grouped)
@@ -200,19 +274,69 @@ struct SettingsView: View {
             }
             Section(localized("Sesión", "Session")) {
                 Toggle(localized("Restaurar pestañas y carpetas al abrir", "Restore tabs and folders on launch"), isOn: model.binding(\.restoreSession))
+                Toggle(localized("Restaurar también el texto de pantalla", "Also restore the screen text"), isOn: model.binding(\.restoreScrollback))
+                    .disabled(!model.config.restoreSession)
             }
             Section(localized("Línea de comando", "Command line")) {
                 Toggle(localized("Clic mueve el cursor", "Click moves the cursor"), isOn: model.binding(\.clickMovesCursor))
                 Toggle(localized("Confirmar al pegar varias líneas, sudo o rm", "Confirm before pasting multiple lines, sudo or rm"), isOn: model.binding(\.confirmRiskyPaste))
+                Toggle(localized("Copiar al seleccionar", "Copy on select"), isOn: model.binding(\.copyOnSelect))
+                Picker(localized("Option como Meta", "Option as Meta"), selection: model.binding(\.optionAsMeta)) {
+                    Text(localized("No", "Off")).tag("off")
+                    Text(localized("Option izquierda", "Left Option")).tag("left")
+                    Text(localized("Option derecha", "Right Option")).tag("right")
+                    Text(localized("Ambas", "Both")).tag("both")
+                }
+                Picker(localized("Editor para archivo:línea", "Editor for file:line"), selection: model.binding(\.editor)) {
+                    Text(localized("Automático", "Automatic")).tag("auto")
+                    Text("VS Code").tag("code")
+                    Text("Cursor").tag("cursor")
+                    Text("Zed").tag("zed")
+                    Text("Sublime Text").tag("subl")
+                    Text("Xcode").tag("xcode")
+                }
+            }
+            Section(localized("Seguridad", "Security")) {
+                Toggle(localized("Entrada de teclado segura", "Secure keyboard entry"), isOn: model.binding(\.secureKeyboardEntry))
+                Toggle(localized("Permitir que los programas lean el portapapeles (OSC 52)", "Let programs read the clipboard (OSC 52)"), isOn: model.binding(\.clipboardRead))
+            }
+            Section(localized("Campana", "Bell")) {
+                Picker(localized("Campana", "Bell"), selection: model.binding(\.bell)) {
+                    Text(localized("Ninguna", "None")).tag("none")
+                    Text(localized("Sonido", "Sound")).tag("sound")
+                    Text(localized("Destello", "Flash")).tag("visual")
+                    Text(localized("Sonido y destello", "Sound and flash")).tag("both")
+                }
             }
             Section(localized("Cierre", "Closing")) {
                 Toggle(localized("Confirmar al cerrar con un comando en ejecución", "Confirm before closing while a command is running"), isOn: model.binding(\.confirmClose))
             }
             Section(localized("Terminal rápida", "Quick Terminal")) {
                 Toggle(localized("Atajo global \(SettingsModel.display(Chord.normalize(model.config.quickTerminalHotkey)))", "Global shortcut \(SettingsModel.display(Chord.normalize(model.config.quickTerminalHotkey)))"), isOn: model.binding(\.quickTerminalEnabled))
+                HotkeyField(model: model)
+                Picker(localized("Posición", "Position"), selection: model.binding(\.quickTerminalPosition)) {
+                    Text(localized("Arriba", "Top")).tag("top")
+                    Text(localized("Abajo", "Bottom")).tag("bottom")
+                    Text(localized("Izquierda", "Left")).tag("left")
+                    Text(localized("Derecha", "Right")).tag("right")
+                }
+                Picker(localized("Pantalla", "Screen"), selection: model.binding(\.quickTerminalScreen)) {
+                    Text(localized("Principal", "Main")).tag("main")
+                    Text(localized("Donde está el puntero", "Where the pointer is")).tag("mouse")
+                }
+                HStack {
+                    Text(localized("Tamaño", "Size"))
+                    Slider(value: model.binding(\.quickTerminalSize), in: 0.2...1)
+                    Text("\(Int((model.config.quickTerminalSize * 100).rounded())) %")
+                        .monospacedDigit()
+                        .frame(width: 48, alignment: .trailing)
+                }
+                Toggle(localized("Ocultar al perder el foco", "Hide when it loses focus"), isOn: model.binding(\.quickTerminalAutohide))
+                Toggle(localized("Animar", "Animate"), isOn: model.binding(\.quickTerminalAnimates))
             }
             Section(localized("Notificaciones", "Notifications")) {
                 Toggle(localized("Avisar cuando termina un comando largo", "Notify when a long command finishes"), isOn: notificationsEnabled)
+                Toggle(localized("Mostrar avisos que envían los programas", "Show notifications sent by programs"), isOn: model.binding(\.programNotifications))
                 if model.config.notifyAfterSeconds > 0 {
                     Stepper(
                         localized("Después de \(model.config.notifyAfterSeconds) s", "After \(model.config.notifyAfterSeconds) s"),
@@ -221,6 +345,9 @@ struct SettingsView: View {
                         step: 5
                     )
                 }
+            }
+            Section(localized("Actualizaciones", "Updates")) {
+                Toggle(localized("Buscar versiones nuevas una vez al día", "Check for new versions once a day"), isOn: model.binding(\.checkForUpdates))
             }
             Section(localized("Historial de pantalla", "Scrollback")) {
                 Stepper(
@@ -268,6 +395,69 @@ struct SettingsView: View {
     }
 }
 
+struct HotkeyField: View {
+    @ObservedObject var model: SettingsModel
+    @State private var text = ""
+
+    var body: some View {
+        TextField(localized("Atajo (Intro para aplicar)", "Shortcut (Return to apply)"), text: $text)
+            .onAppear { text = model.config.quickTerminalHotkey }
+            .onSubmit {
+                guard let chord = Chord.validated(text), chord.contains("+") else {
+                    text = model.config.quickTerminalHotkey
+                    NSSound.beep()
+                    return
+                }
+                model.update { $0.quickTerminalHotkey = chord }
+            }
+    }
+}
+
+extension SettingsView {
+    var snippetsTab: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    ForEach(model.config.snippets) { snippet in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                TextField(localized("Nombre", "Name"), text: model.snippetBinding(snippet.id, \.name))
+                                Button(role: .destructive) {
+                                    model.update { $0.snippets.removeAll { $0.id == snippet.id } }
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                            TextField(localized("Comando", "Command"), text: model.snippetBinding(snippet.id, \.command))
+                                .font(.system(.body, design: .monospaced))
+                            Toggle(localized("Ejecutar al insertar", "Run when inserted"), isOn: model.snippetRunsBinding(snippet.id))
+                        }
+                        .padding(.vertical, 4)
+                    }
+                } footer: {
+                    Text(localized(
+                        "Los snippets aparecen en la paleta de comandos. Para un atajo, usa \"snippet:Nombre\" en keys de config.json.",
+                        "Snippets appear in the command palette. For a shortcut, use \"snippet:Name\" in keys of config.json."
+                    ))
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Button(localized("Añadir snippet", "Add Snippet")) {
+                    model.update { config in
+                        var number = config.snippets.count + 1
+                        while config.snippets.contains(where: { $0.name == "Snippet \(number)" }) { number += 1 }
+                        config.snippets.append(Config.Snippet(name: "Snippet \(number)", command: ""))
+                    }
+                }
+                Spacer()
+            }
+            .padding(12)
+        }
+    }
+}
+
 final class SettingsWindowController: NSWindowController {
     private let model: SettingsModel
     private var keyMonitor: Any?
@@ -275,6 +465,11 @@ final class SettingsWindowController: NSWindowController {
     var onChange: ((Config) -> Void)? {
         get { model.onChange }
         set { model.onChange = newValue }
+    }
+
+    var onImportTheme: (() -> Void)? {
+        get { model.onImportTheme }
+        set { model.onImportTheme = newValue }
     }
 
     init(config: Config) {

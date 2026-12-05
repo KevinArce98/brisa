@@ -6,8 +6,20 @@ final class PaneSplitView: NSSplitView {
     override var dividerThickness: CGFloat { 1 }
 }
 
+final class QuickTerminalWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
 final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSplitViewDelegate, PaneOwner {
     var config: Config
+    private var baseConfig: Config
+    var profileName: String?
+    var profileIsManual = false
+    var isBroadcasting = false
+    var hasUnseenBell = false
+    private var savedRatios: [ObjectIdentifier: [Double]] = [:]
+    private var includesScrollbackInSnapshot = false
+    private var restoresScrollback = false
     let container: NSView
     let isQuickTerminal: Bool
     var customTitle: String?
@@ -26,15 +38,34 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
     var onNewTabRequest: ((TerminalWindowController) -> Void)?
     var onStateChange: (() -> Void)?
     var onCommandFinished: ((TerminalWindowController, Pane, String, Int, Int) -> Void)?
+    var onProgramNotification: ((Pane, String, String) -> Void)?
+    var onProgressChange: (() -> Void)?
+    var onResignKey: ((TerminalWindowController) -> Void)?
+    private var pendingInitialCommand: String?
 
-    init(layout: LayoutNode, config: Config, frame savedFrame: NSRect?, isQuickTerminal: Bool = false) {
-        self.config = config
+    init(
+        layout: LayoutNode,
+        config: Config,
+        frame savedFrame: NSRect?,
+        isQuickTerminal: Bool = false,
+        profileName: String? = nil,
+        initialCommand: String? = nil,
+        restoresScrollback: Bool = false
+    ) {
+        baseConfig = config
+        self.profileName = profileName
+        profileIsManual = profileName != nil
+        let profile = config.profile(named: profileName)
+        self.config = config.applying(profile)
         self.isQuickTerminal = isQuickTerminal
+        self.restoresScrollback = restoresScrollback
+        pendingInitialCommand = initialCommand
+        tabColorName = profile?.tabColor
         let frame = NSRect(x: 0, y: 0, width: 920, height: 580)
         container = NSView(frame: frame)
         let backdrop = NSView(frame: frame)
 
-        let window = NSWindow(
+        let window = (isQuickTerminal ? QuickTerminalWindow.self : NSWindow.self).init(
             contentRect: frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
@@ -78,6 +109,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
         }
         DispatchQueue.main.async { [weak self] in
             self?.equalizeAllSplits()
+            self?.applyAutomaticProfile()
         }
     }
 
@@ -132,7 +164,8 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
     }
 
     func updateTitle() {
-        let title = customTitle ?? activePane?.title ?? "Brisa"
+        let baseTitle = customTitle ?? activePane?.title ?? "Brisa"
+        let title = isBroadcasting ? "⦿ " + baseTitle : baseTitle
         window?.title = title
         titleLabel.stringValue = title
         titleLabel.isHidden = (window?.tabGroup?.windows.count ?? 1) > 1
@@ -161,9 +194,17 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
         return []
     }
 
-    private func makePane(directory: String?) -> Pane {
-        let pane = Pane(directory: directory, config: config)
+    private func makePane(directory: String?, fontSize: Double? = nil, scrollback: String? = nil) -> Pane {
+        let pane = Pane(
+            directory: directory,
+            config: config,
+            fontSize: fontSize.map { CGFloat($0) },
+            scrollbackID: restoresScrollback ? scrollback : nil,
+            initialCommand: pendingInitialCommand
+        )
+        pendingInitialCommand = nil
         pane.owner = self
+        pane.isBroadcasting = isBroadcasting
         return pane
     }
 
@@ -178,9 +219,9 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
 
     private func buildView(for layout: LayoutNode) -> NSView {
         switch layout {
-        case .pane(let directory):
-            return makePane(directory: directory)
-        case .split(let sideBySide, let children):
+        case .pane(let directory, let fontSize, let scrollback):
+            return makePane(directory: directory, fontSize: fontSize, scrollback: scrollback)
+        case .split(let sideBySide, let children, let ratios):
             guard children.count > 1 else {
                 return children.first.map(buildView) ?? makePane(directory: nil)
             }
@@ -188,19 +229,38 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
             for child in children {
                 split.addArrangedSubview(buildView(for: child))
             }
+            if let ratios, ratios.count == children.count, ratios.allSatisfy({ $0 > 0.02 && $0 < 1 }) {
+                savedRatios[ObjectIdentifier(split)] = ratios
+            }
             return split
         }
     }
 
-    func snapshot() -> LayoutNode {
-        container.subviews.first.map(snapshot) ?? .pane(directory: nil)
+    func snapshot(savingScrollback: Bool = false) -> LayoutNode {
+        includesScrollbackInSnapshot = savingScrollback
+        defer { includesScrollbackInSnapshot = false }
+        return container.subviews.first.map(snapshot) ?? .pane(directory: nil)
     }
 
     private func snapshot(of view: NSView) -> LayoutNode {
         if let split = view as? PaneSplitView {
-            return .split(sideBySide: split.isVertical, children: split.arrangedSubviews.map(snapshot))
+            let lengths = split.arrangedSubviews.map { Double(split.isVertical ? $0.frame.width : $0.frame.height) }
+            let total = lengths.reduce(0, +)
+            return .split(
+                sideBySide: split.isVertical,
+                children: split.arrangedSubviews.map(snapshot),
+                ratios: total > 0 && zoomedPane == nil ? lengths.map { ($0 / total * 10_000).rounded() / 10_000 } : nil
+            )
         }
-        return .pane(directory: (view as? Pane)?.currentDirectory)
+        guard let pane = view as? Pane else { return .pane(directory: nil) }
+        if includesScrollbackInSnapshot {
+            pane.saveScrollback()
+        }
+        return .pane(
+            directory: pane.currentDirectory,
+            fontSize: pane.fontSizeOverride.map { Double($0) },
+            scrollback: includesScrollbackInSnapshot ? pane.paneID : nil
+        )
     }
 
     private func equalize(_ split: PaneSplitView) {
@@ -208,6 +268,14 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
         let count = split.arrangedSubviews.count
         guard count > 1 else { return }
         let total = split.isVertical ? split.bounds.width : split.bounds.height
+        if let ratios = savedRatios.removeValue(forKey: ObjectIdentifier(split)), ratios.count == count {
+            var position: CGFloat = 0
+            for index in 0..<(count - 1) {
+                position += total * CGFloat(ratios[index])
+                split.setPosition(position, ofDividerAt: index)
+            }
+            return
+        }
         for index in 0..<(count - 1) {
             split.setPosition(total * CGFloat(index + 1) / CGFloat(count), ofDividerAt: index)
         }
@@ -222,10 +290,11 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
         container.subviews.first.map(visit)
     }
 
-    func split(sideBySide: Bool) {
+    func split(sideBySide: Bool, directory: String? = nil, initialCommand: String? = nil) {
         unzoom()
         guard let current = activePane, let parent = current.superview else { return }
-        let newPane = makePane(directory: current.currentDirectory)
+        pendingInitialCommand = initialCommand
+        let newPane = makePane(directory: directory ?? current.currentDirectory)
 
         if let parentSplit = parent as? PaneSplitView, parentSplit.isVertical == sideBySide,
            let index = parentSplit.arrangedSubviews.firstIndex(of: current) {
@@ -336,8 +405,69 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
         }
     }
 
+    func focusPane(toward direction: NSRectEdge) {
+        unzoom()
+        guard let current = activePane else { return }
+        let origin = current.convert(current.bounds, to: container)
+        var best: (pane: Pane, distance: CGFloat)?
+        for candidate in panes where candidate !== current {
+            let frame = candidate.convert(candidate.bounds, to: container)
+            let gap: CGFloat
+            let overlap: CGFloat
+            switch direction {
+            case .minX:
+                gap = origin.minX - frame.maxX
+                overlap = min(origin.maxY, frame.maxY) - max(origin.minY, frame.minY)
+            case .maxX:
+                gap = frame.minX - origin.maxX
+                overlap = min(origin.maxY, frame.maxY) - max(origin.minY, frame.minY)
+            case .maxY:
+                gap = container.isFlipped ? origin.minY - frame.maxY : frame.minY - origin.maxY
+                overlap = min(origin.maxX, frame.maxX) - max(origin.minX, frame.minX)
+            default:
+                gap = container.isFlipped ? frame.minY - origin.maxY : origin.minY - frame.maxY
+                overlap = min(origin.maxX, frame.maxX) - max(origin.minX, frame.minX)
+            }
+            guard gap > -2, overlap > 1 else { continue }
+            let distance = gap - overlap / 10_000
+            if best == nil || distance < best!.distance {
+                best = (candidate, distance)
+            }
+        }
+        if let best {
+            focus(best.pane)
+        }
+    }
+
+    func toggleBroadcast() {
+        isBroadcasting.toggle()
+        panes.forEach { $0.isBroadcasting = isBroadcasting }
+        updateTitle()
+    }
+
+    func setProfile(named name: String?, manual: Bool) {
+        guard name != profileName || manual != profileIsManual else { return }
+        profileName = name
+        profileIsManual = manual && name != nil
+        apply(baseConfig)
+        onStateChange?()
+    }
+
+    func applyAutomaticProfile() {
+        guard !profileIsManual, !isQuickTerminal else { return }
+        let matched = baseConfig.profile(matchingDirectory: activePane?.currentDirectory)?.name
+        if matched != profileName {
+            setProfile(named: matched, manual: false)
+        }
+    }
+
     func apply(_ newConfig: Config) {
-        config = newConfig
+        baseConfig = newConfig
+        if baseConfig.profile(named: profileName) == nil {
+            profileName = nil
+            profileIsManual = false
+        }
+        config = baseConfig.applying(baseConfig.profile(named: profileName))
         applyWindowAppearance()
         panes.forEach { $0.apply(config) }
         updateTabIndicator()
@@ -352,7 +482,12 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
             focusActivePane()
         }
         hasUnseenFailure = false
+        hasUnseenBell = false
         updateTabIndicator()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        onResignKey?(self)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -388,7 +523,98 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
     }
 
     func paneDirectoryDidChange(_ pane: Pane) {
+        if pane === activePane {
+            applyAutomaticProfile()
+        }
         onStateChange?()
+    }
+
+    func paneDidRingBell(_ pane: Pane) {
+        guard window?.isKeyWindow != true || !NSApp.isActive else { return }
+        hasUnseenBell = true
+        updateTabIndicator()
+        if !NSApp.isActive {
+            NSApp.requestUserAttention(.informationalRequest)
+        }
+    }
+
+    func paneProgressDidChange(_ pane: Pane) {
+        updateTabIndicator()
+        onProgressChange?()
+    }
+
+    func pane(_ pane: Pane, didPostNotification title: String, body: String) {
+        onProgramNotification?(pane, title, body)
+    }
+
+    func paneDidPaste(_ pane: Pane) {
+        guard isBroadcasting else { return }
+        for other in panes where other !== pane {
+            other.terminal.pasteFromBroadcast()
+        }
+    }
+
+    private static let broadcastKeySequences: [UInt16: [UInt8]] = [
+        36: [0x0d], 76: [0x0d], 48: [0x09], 51: [0x7f], 53: [0x1b],
+        123: Array("\u{1b}[D".utf8), 124: Array("\u{1b}[C".utf8),
+        125: Array("\u{1b}[B".utf8), 126: Array("\u{1b}[A".utf8),
+        117: Array("\u{1b}[3~".utf8), 115: Array("\u{1b}[H".utf8), 119: Array("\u{1b}[F".utf8),
+        116: Array("\u{1b}[5~".utf8), 121: Array("\u{1b}[6~".utf8),
+    ]
+
+    private func broadcastBytes(for event: NSEvent) -> [UInt8]? {
+        let flags = event.modifierFlags.intersection([.command, .option, .control])
+        guard !flags.contains(.command) else { return nil }
+        if let sequence = TerminalWindowController.broadcastKeySequences[event.keyCode] {
+            return sequence
+        }
+        if flags.contains(.option), config.optionMetaSide != nil,
+           let plain = event.charactersIgnoringModifiers, !plain.isEmpty {
+            return [0x1b] + Array(plain.utf8)
+        }
+        guard let characters = event.characters, !characters.isEmpty,
+              !characters.unicodeScalars.contains(where: { (0xf700...0xf8ff).contains($0.value) }) else { return nil }
+        return Array(characters.utf8)
+    }
+
+    func broadcast(keyEvent event: NSEvent) {
+        guard isBroadcasting, let source = focusedTerminal, let bytes = broadcastBytes(for: event) else { return }
+        for pane in panes where pane.terminal !== source {
+            pane.terminal.send(bytes)
+        }
+    }
+
+    func broadcast(bytes: [UInt8]) {
+        guard isBroadcasting, let source = focusedTerminal else { return }
+        for pane in panes where pane.terminal !== source {
+            pane.terminal.send(bytes)
+        }
+    }
+
+    func pane(_ pane: Pane, willShowContextMenu menu: NSMenu) {
+        focus(pane)
+        menu.addItem(ClosureMenuItem(title: localized("Buscar…", "Find…")) { [weak pane] in
+            pane?.find(.showFindPanel)
+        })
+        menu.addItem(ClosureMenuItem(title: localized("Limpiar", "Clear")) { [weak pane] in
+            pane?.clearScreenAndScrollback()
+        })
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: localized("Dividir a la derecha", "Split Right")) { [weak self] in
+            self?.split(sideBySide: true)
+        })
+        menu.addItem(ClosureMenuItem(title: localized("Dividir abajo", "Split Down")) { [weak self] in
+            self?.split(sideBySide: false)
+        })
+        let broadcast = ClosureMenuItem(title: localized("Escribir en todos los paneles", "Type in All Panes")) { [weak self] in
+            self?.toggleBroadcast()
+        }
+        broadcast.state = isBroadcasting ? .on : .off
+        menu.addItem(broadcast)
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: localized("Cerrar panel", "Close Pane")) { [weak self] in
+            self?.closeActivePane()
+        })
     }
 
     func paneProcessDidExit(_ pane: Pane) {

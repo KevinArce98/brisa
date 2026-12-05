@@ -4,6 +4,7 @@ enum KeyAction {
     case send([UInt8])
     case sendToShell([UInt8])
     case app(String)
+    case snippet(String)
 
     static let appActionNames: Set<String> = [
         "copy", "paste", "select_all", "clear", "find", "find_next", "find_previous",
@@ -14,6 +15,9 @@ enum KeyAction {
         "toggle_fullscreen", "previous_prompt", "next_prompt", "copy_last_output",
         "command_palette", "rename_tab", "zoom_pane", "toggle_quick_terminal", "close_tab",
         "resize_pane_left", "resize_pane_right", "resize_pane_up", "resize_pane_down",
+        "focus_pane_left", "focus_pane_right", "focus_pane_up", "focus_pane_down",
+        "toggle_broadcast", "toggle_secure_input", "rerun_last_command", "copy_last_command",
+        "select_last_output", "import_theme", "check_for_updates", "new_ssh_tab",
     ]
 
     var name: String? {
@@ -26,6 +30,8 @@ enum KeyAction {
             self = .send(KeyAction.bytes(fromEscaped: String(text.dropFirst(5))))
         } else if text.hasPrefix("shell:") {
             self = .sendToShell(KeyAction.bytes(fromEscaped: String(text.dropFirst(6))))
+        } else if text.hasPrefix("snippet:"), text.count > 8 {
+            self = .snippet(String(text.dropFirst(8)))
         } else if KeyAction.appActionNames.contains(text) {
             self = .app(text)
         } else {

@@ -22,6 +22,27 @@ struct Config {
     var quickTerminalEnabled = true
     var quickTerminalHotkey = "ctrl+opt+space"
     var language = Language.system
+    var clipboardRead = false
+    var secureKeyboardEntry = false
+    var editor = "auto"
+    var followSystemAppearance = false
+    var lightTheme = "Papel"
+    var darkTheme = "Bruma"
+    var optionAsMeta = "off"
+    var bell = "sound"
+    var programNotifications = true
+    var copyOnSelect = false
+    var restoreScrollback = true
+    var quickTerminalPosition = "top"
+    var quickTerminalSize: CGFloat = 0.45
+    var quickTerminalScreen = "main"
+    var quickTerminalAutohide = false
+    var quickTerminalAnimates = true
+    var gpuRendering = false
+    var shell = ""
+    var checkForUpdates = true
+    var snippets: [Snippet] = []
+    var profiles: [Profile] = []
     var bindings: [String: KeyAction] = [:]
     var bindingTexts: [String: String] = [:]
 
@@ -30,6 +51,111 @@ struct Config {
     }
 
     static let cursorShapes = ["bar", "block", "underline"]
+    static let optionAsMetaChoices = ["off", "left", "right", "both"]
+    static let bellChoices = ["none", "sound", "visual", "both"]
+    static let quickTerminalPositions = ["top", "bottom", "left", "right"]
+    static let quickTerminalScreens = ["main", "mouse"]
+    static let editors = ["auto", "code", "cursor", "zed", "subl", "xcode"]
+
+    struct Snippet: Equatable, Identifiable {
+        var id = UUID()
+        var name: String
+        var command: String
+        var runs = true
+
+        var dictionary: [String: Any] { ["name": name, "command": command, "run": runs] }
+
+        static func == (left: Snippet, right: Snippet) -> Bool {
+            left.name == right.name && left.command == right.command && left.runs == right.runs
+        }
+    }
+
+    struct Profile: Equatable {
+        var name: String
+        var theme: String?
+        var fontFamily: String?
+        var fontSize: CGFloat?
+        var command: String?
+        var directory: String?
+        var matchDirectory: String?
+        var tabColor: String?
+
+        var dictionary: [String: Any] {
+            var result: [String: Any] = ["name": name]
+            result["theme"] = theme
+            result["font_family"] = fontFamily
+            result["font_size"] = fontSize.map(Double.init)
+            result["command"] = command
+            result["directory"] = directory
+            result["match_directory"] = matchDirectory
+            result["tab_color"] = tabColor
+            return result
+        }
+
+        init?(_ value: Any) {
+            guard let fields = value as? [String: Any], let name = fields["name"] as? String, !name.isEmpty else { return nil }
+            self.name = name
+            theme = fields["theme"] as? String
+            fontFamily = fields["font_family"] as? String
+            if let size = fields["font_size"] as? Double, size >= 6, size <= 72 { fontSize = CGFloat(size) }
+            command = fields["command"] as? String
+            directory = fields["directory"] as? String
+            matchDirectory = fields["match_directory"] as? String
+            tabColor = fields["tab_color"] as? String
+        }
+    }
+
+    func profile(named name: String?) -> Profile? {
+        guard let name else { return nil }
+        return profiles.first { $0.name == name }
+    }
+
+    func profile(matchingDirectory directory: String?) -> Profile? {
+        guard let directory else { return nil }
+        let candidates = profiles.filter { profile in
+            guard let pattern = profile.matchDirectory, !pattern.isEmpty else { return false }
+            let root = (pattern as NSString).expandingTildeInPath
+            return directory == root || directory.hasPrefix(root.hasSuffix("/") ? root : root + "/")
+        }
+        return candidates.max { ($0.matchDirectory?.count ?? 0) < ($1.matchDirectory?.count ?? 0) }
+    }
+
+    func applying(_ profile: Profile?) -> Config {
+        guard let profile else { return self }
+        var result = self
+        if let themeName = profile.theme, let theme = Config.theme(named: themeName) {
+            result.apply(theme)
+        }
+        if let family = profile.fontFamily, Config.resolveFont(family: family, size: 12) != nil {
+            result.fontFamily = family
+        }
+        if let size = profile.fontSize {
+            result.fontSize = size
+        }
+        return result
+    }
+
+    var optionMetaSide: OptionMetaSide? {
+        switch optionAsMeta {
+        case "left": return .left
+        case "right": return .right
+        case "both": return .both
+        default: return nil
+        }
+    }
+
+    var bellStyle: BellStyle {
+        switch bell {
+        case "none": return BellStyle.none
+        case "visual": return .visual
+        case "both": return .soundAndVisual
+        default: return .sound
+        }
+    }
+
+    func themeForAppearance(isDark: Bool) -> Theme? {
+        Config.theme(named: isDark ? darkTheme : lightTheme)
+    }
 
     var cursorStyle: CursorStyle {
         switch cursorShape {
@@ -81,7 +207,7 @@ struct Config {
     }
 
     var matchingThemeName: String? {
-        Config.themes.first {
+        Config.allThemes.first {
             $0.background == Config.hexString(background) && $0.foreground == Config.hexString(foreground)
                 && $0.cursor == Config.hexString(cursor) && $0.ansi == ansiHex
         }?.name
@@ -126,6 +252,27 @@ struct Config {
             "quick_terminal": quickTerminalEnabled,
             "quick_terminal_hotkey": quickTerminalHotkey,
             "language": language.rawValue,
+            "clipboard_read": clipboardRead,
+            "secure_keyboard_entry": secureKeyboardEntry,
+            "editor": editor,
+            "follow_system_appearance": followSystemAppearance,
+            "light_theme": lightTheme,
+            "dark_theme": darkTheme,
+            "option_as_meta": optionAsMeta,
+            "bell": bell,
+            "program_notifications": programNotifications,
+            "copy_on_select": copyOnSelect,
+            "restore_scrollback": restoreScrollback,
+            "quick_terminal_position": quickTerminalPosition,
+            "quick_terminal_size": (Double(quickTerminalSize) * 100).rounded() / 100,
+            "quick_terminal_screen": quickTerminalScreen,
+            "quick_terminal_autohide": quickTerminalAutohide,
+            "quick_terminal_animates": quickTerminalAnimates,
+            "gpu_rendering": gpuRendering,
+            "shell": shell,
+            "check_for_updates": checkForUpdates,
+            "snippets": snippets.map(\.dictionary),
+            "profiles": profiles.map(\.dictionary),
             "keys": keys,
         ]
         root.merge(known) { _, new in new }
@@ -144,6 +291,26 @@ struct Config {
         let cursor: String
         let selection: String
         let ansi: [String]
+
+        var isDark: Bool {
+            guard let color = Config.hexColor(background)?.usingColorSpace(.sRGB) else { return true }
+            return 0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent < 0.5
+        }
+    }
+
+    static let themesDirectory = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".config/brisa/themes")
+
+    nonisolated(unsafe) static var userThemes: [Theme] = ThemeImporter.loadUserThemes()
+
+    static var allThemes: [Theme] { themes + userThemes }
+
+    static func theme(named name: String) -> Theme? {
+        allThemes.first { $0.name == name }
+    }
+
+    static func reloadUserThemes() {
+        userThemes = ThemeImporter.loadUserThemes()
     }
 
     static let themes: [Theme] = [
@@ -227,6 +394,12 @@ struct Config {
         ("ctrl+cmd+right", "resize_pane_right"),
         ("ctrl+cmd+up", "resize_pane_up"),
         ("ctrl+cmd+down", "resize_pane_down"),
+        ("opt+cmd+left", "focus_pane_left"),
+        ("opt+cmd+right", "focus_pane_right"),
+        ("opt+cmd+up", "focus_pane_up"),
+        ("opt+cmd+down", "focus_pane_down"),
+        ("opt+cmd+i", "toggle_broadcast"),
+        ("cmd+shift+e", "rerun_last_command"),
     ]
 
     var isTranslucent: Bool { backgroundOpacity < 1 }
@@ -331,6 +504,50 @@ struct Config {
         if let confirm = root["confirm_risky_paste"] as? Bool { config.confirmRiskyPaste = confirm }
         if let quick = root["quick_terminal"] as? Bool { config.quickTerminalEnabled = quick }
         if let hotkey = root["quick_terminal_hotkey"] as? String, !hotkey.isEmpty { config.quickTerminalHotkey = hotkey }
+        if let allowed = root["clipboard_read"] as? Bool { config.clipboardRead = allowed }
+        if let secure = root["secure_keyboard_entry"] as? Bool { config.secureKeyboardEntry = secure }
+        if let editor = root["editor"] as? String, !editor.isEmpty { config.editor = editor }
+        if let follows = root["follow_system_appearance"] as? Bool { config.followSystemAppearance = follows }
+        if let name = root["light_theme"] as? String { config.lightTheme = name }
+        if let name = root["dark_theme"] as? String { config.darkTheme = name }
+        func choice(_ key: String, among allowed: [String], into keyPath: WritableKeyPath<Config, String>) {
+            guard let value = root[key] as? String else { return }
+            if allowed.contains(value) {
+                config[keyPath: keyPath] = value
+            } else {
+                let list = allowed.joined(separator: ", ")
+                problems.append(localized("\(key) debe ser uno de: \(list).", "\(key) must be one of: \(list)."))
+            }
+        }
+        choice("option_as_meta", among: optionAsMetaChoices, into: \.optionAsMeta)
+        choice("bell", among: bellChoices, into: \.bell)
+        choice("quick_terminal_position", among: quickTerminalPositions, into: \.quickTerminalPosition)
+        choice("quick_terminal_screen", among: quickTerminalScreens, into: \.quickTerminalScreen)
+        if let notifies = root["program_notifications"] as? Bool { config.programNotifications = notifies }
+        if let copies = root["copy_on_select"] as? Bool { config.copyOnSelect = copies }
+        if let restores = root["restore_scrollback"] as? Bool { config.restoreScrollback = restores }
+        if let size = root["quick_terminal_size"] as? Double, size >= 0.2, size <= 1 { config.quickTerminalSize = CGFloat(size) }
+        if let hides = root["quick_terminal_autohide"] as? Bool { config.quickTerminalAutohide = hides }
+        if let animates = root["quick_terminal_animates"] as? Bool { config.quickTerminalAnimates = animates }
+        if let gpu = root["gpu_rendering"] as? Bool { config.gpuRendering = gpu }
+        if let shell = root["shell"] as? String {
+            if shell.isEmpty || FileManager.default.isExecutableFile(atPath: shell) {
+                config.shell = shell
+            } else {
+                problems.append(localized("shell no es un ejecutable: \(shell)", "shell is not an executable: \(shell)"))
+            }
+        }
+        if let checks = root["check_for_updates"] as? Bool { config.checkForUpdates = checks }
+        if let snippets = root["snippets"] as? [[String: Any]] {
+            config.snippets = snippets.compactMap { fields in
+                guard let name = fields["name"] as? String, let command = fields["command"] as? String,
+                      !name.isEmpty else { return nil }
+                return Snippet(name: name, command: command, runs: fields["run"] as? Bool ?? true)
+            }
+        }
+        if let profiles = root["profiles"] as? [Any] {
+            config.profiles = profiles.compactMap(Profile.init)
+        }
 
         if let keys = root["keys"] as? [String: Any] {
             for (chord, value) in keys {
