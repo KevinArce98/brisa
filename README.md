@@ -28,7 +28,7 @@ The app's interface is in Spanish and English.
 ## Requirements
 
 - macOS 13 or later, Apple Silicon or Intel
-- zsh (the default macOS shell). bash and fish also work, with fewer built-in extras.
+- zsh, the default macOS shell, for every feature. bash and fish also work: they get command blocks, folder tracking and the `brisa` command, but not the suggestions, highlighting, prompt, `z` or the line-editing shortcuts.
 
 ## Install
 
@@ -37,20 +37,94 @@ The app's interface is in Spanish and English.
 
 The app is signed with a Developer ID and notarized by Apple, so it opens without warnings.
 
+### Updates
+
+From 0.5.2 on, Brisa updates itself. Brisa > Check for Updates offers **Download and Install**: Brisa downloads the new DMG, checks its SHA-256 against the one GitHub publishes and checks that the app is signed by the same developer, then installs it when it restarts. If a check fails, the installed app stays as it is. Brisa also checks once a day; turn that off with `check_for_updates`.
+
 ## Features
 
-- Tabs, windows and split panes (Cmd+D, Cmd+Shift+D), restored when you reopen the app.
-- Command-line editing: Cmd/Option + arrows, Shift selection, Cmd+C/X/Z, click to move the cursor.
+### Command line (zsh)
+
+- Mac editing shortcuts: Cmd/Option + arrows, Shift selection, Cmd+C/X/Z, click to move the cursor.
 - History suggestions (→ to accept), syntax highlighting and history search with Ctrl+R.
 - Two-line prompt with folder, git branch and status (computed in the background) and command duration.
-- Command blocks: Cmd+↑/↓ jumps between commands, Cmd+Shift+C copies the last output, failed outputs are marked.
-- Command palette (Cmd+Shift+P), jump to frequent folders with `z`, global quick terminal (Ctrl+Option+Space).
-- Type in all panes at once, move between panes by direction, profiles per tab or folder, snippets.
-- Themes: follow the system light/dark appearance, import from iTerm2, Ghostty or base16.
-- `brisa` command and `brisa://` links to open tabs, splits and commands from scripts. SSH hosts in the palette.
-- On-screen search (Cmd+F), Cmd+click to open paths (`file:line` opens in your editor), inline images with `imgcat`.
-- Warning when closing with running commands, confirmation before pasting risky text, notification when long commands finish.
-- Settings (Cmd+,) for theme, font, cursor, opacity, shortcuts and interface language (Spanish or English), saved to `~/.config/brisa/config.json`.
+- Jump to frequent folders with `z`.
+
+### Commands and output
+
+- Every command is a block: Cmd+↑/↓ jumps between commands, failed output is marked in red.
+- Cmd+Shift+C copies the last output and Cmd+Shift+E runs the last command again.
+- Right-click a command to copy it, run it again, or copy or select its output.
+- Notification when a long command finishes, and notifications that programs send with OSC 9 and OSC 777.
+- Progress that programs report with OSC 9;4 shows on the tab and on the Dock icon.
+
+### Tabs, panes and sessions
+
+- Tabs, windows and split panes (Cmd+D, Cmd+Shift+D). Move between panes with Option+Cmd+arrows and zoom one with Cmd+Shift+Return.
+- Type in every pane of a tab at once with Option+Cmd+I.
+- Tab titles follow the title a program sets, such as `ssh`, `vim` or `htop`. A bell in a background tab marks it.
+- On relaunch Brisa restores windows, tabs, splits and their sizes, folders, text size and the text that was on screen.
+- Quick terminal over any app (Ctrl+Option+Space), at the top, bottom or sides of the screen, optionally hidden when it loses focus.
+
+### Find and open
+
+- Command palette (Cmd+Shift+P) with fuzzy search over actions, themes, settings, snippets, profiles, tabs, folders, SSH hosts from `~/.ssh/config` and your shell history.
+- On-screen search (Cmd+F).
+- Cmd+click opens paths. A `file:line:column` path opens in VS Code, Cursor, Zed, Sublime Text or Xcode at that line.
+- Drag files onto a pane to paste their escaped paths. Inline images with `imgcat`.
+
+### Themes and settings
+
+- Four built-in themes (Bruma, Tinta, Grafito, Papel). Follow the system light/dark mode with one theme for each.
+- Import themes from iTerm2 (`.itermcolors`), Ghostty and base16; they are kept in `~/.config/brisa/themes/`.
+- Settings (Cmd+,) for theme, the 16 ANSI colors, font, cursor, opacity, shortcuts, snippets and interface language (Spanish or English). Everything is saved to `~/.config/brisa/config.json`, which reloads by itself when you edit it.
+- Profiles give a tab its own theme, font, start command and folder, chosen by hand or applied when you enter a folder.
+- Snippets are saved commands you run from the palette or bind to a shortcut.
+- Option as Meta, copy on select, bell style and optional GPU rendering with Metal (experimental).
+
+### Safety
+
+- Programs cannot read the clipboard (OSC 52) unless you allow it with `clipboard_read`.
+- Secure Keyboard Entry in the app menu.
+- Warning before closing with commands running, and confirmation before pasting multiple lines, `sudo` or `rm`.
+
+### Other apps and scripts
+
+- Inside Brisa, the `brisa` command opens tabs, windows, splits and commands:
+
+  ```bash
+  brisa                     # new tab in the current folder
+  brisa new-window ~/code
+  brisa split down
+  brisa run npm test        # runs in a new tab
+  brisa ssh my-server
+  ```
+
+- From other apps, `brisa://` links do the same, for example `brisa://new-tab?dir=/tmp` or `brisa://run?cmd=make`. A link that runs a command asks you first.
+- You can choose Brisa as the app that opens `ssh://` links and folders. It also adds an "Open in Brisa" service to Finder.
+- VoiceOver reads the terminal text and announces when a command finishes.
+
+## Configuration
+
+Settings covers the common options. Everything else lives in `~/.config/brisa/config.json`, for example:
+
+```json
+{
+  "shell": "/opt/homebrew/bin/fish",
+  "editor": "code",
+  "option_as_meta": "left",
+  "follow_system_appearance": true,
+  "light_theme": "Papel",
+  "dark_theme": "Bruma",
+  "snippets": [
+    { "name": "Tests", "command": "npm test", "run": true }
+  ],
+  "profiles": [
+    { "name": "Work", "theme": "Tinta", "match_directory": "~/work", "command": "git status" }
+  ],
+  "keys": { "ctrl+cmd+t": "snippet:Tests" }
+}
+```
 
 ## Project structure
 
@@ -64,6 +138,7 @@ Requires Xcode 15 or later (Swift 5.9).
 ```bash
 cd terminal
 BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh   # terminal/dist/Brisa.app
+swift test                                      # unit tests
 ```
 
 ### Releasing
@@ -73,7 +148,7 @@ BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh   # terminal/dist/Brisa.app
 ./scripts/build-dmg.sh   # terminal/dist/Brisa-<version>.dmg, signed and notarized
 ```
 
-Upload the DMG to the `v<version>` release and bump `version` in `website/src/config.ts`.
+Bump `version` in `terminal/scripts/build-app.sh` first. Upload the DMG to the `v<version>` release with the exact name `Brisa-<version>.dmg`: the in-app updater looks for that file and checks it against the SHA-256 that GitHub publishes. Then bump `version` and `sizeMB` in `website/src/config.ts`.
 
 ## Contributing
 
