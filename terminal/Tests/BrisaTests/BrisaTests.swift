@@ -154,4 +154,37 @@ final class BrisaTests: XCTestCase {
         XCTAssertEqual(config.themeForAppearance(isDark: false)?.name, "Papel")
         XCTAssertEqual(config.themeForAppearance(isDark: true)?.name, "Bruma")
     }
+
+    func testReleaseParsing() {
+        let digest = String(repeating: "ab", count: 32)
+        let fields: [String: Any] = [
+            "tag_name": "v0.6.0",
+            "html_url": "https://github.com/KevinArce98/brisa/releases/tag/v0.6.0",
+            "assets": [[
+                "name": "Brisa-0.6.0.dmg",
+                "browser_download_url": "https://github.com/KevinArce98/brisa/releases/download/v0.6.0/Brisa-0.6.0.dmg",
+                "digest": "sha256:" + digest,
+                "size": 6_000_000,
+            ]],
+        ]
+        let release = ReleaseInfo.parse(fields)
+        XCTAssertEqual(release?.version, "0.6.0")
+        XCTAssertEqual(release?.sha256, digest)
+        XCTAssertEqual(release?.size, 6_000_000)
+        XCTAssertEqual(release?.canBeInstalled, true)
+
+        var foreign = fields
+        foreign["assets"] = [[
+            "name": "Brisa-0.6.0.dmg",
+            "browser_download_url": "https://example.com/Brisa-0.6.0.dmg",
+            "digest": "sha256:" + digest,
+        ]]
+        XCTAssertEqual(ReleaseInfo.parse(foreign)?.canBeInstalled, false)
+
+        var noDigest = fields
+        noDigest["assets"] = [["name": "Brisa-0.6.0.dmg", "browser_download_url": "https://github.com/KevinArce98/brisa/releases/download/v0.6.0/Brisa-0.6.0.dmg"]]
+        XCTAssertEqual(ReleaseInfo.parse(noDigest)?.canBeInstalled, false)
+
+        XCTAssertNil(ReleaseInfo.parse(["tag_name": "v1.0; rm -rf"]))
+    }
 }

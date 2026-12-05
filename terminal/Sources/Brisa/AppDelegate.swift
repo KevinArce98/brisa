@@ -124,6 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return true
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        updateChecker.installer.installIfStaged()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if config.confirmClose, !CloseConfirmation.confirm(commands: controllers.flatMap(\.runningCommands)) {
             return .terminateCancel
