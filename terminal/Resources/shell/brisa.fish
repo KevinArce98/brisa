@@ -22,7 +22,7 @@ end
 
 function _brisa_prompt --on-event fish_prompt
     set -l encoded (string replace -a '%' '%25' -- $PWD | string replace -a ' ' '%20')
-    printf '\e]7;file://%s%s\a' (hostname) "$encoded"
+    printf '\e]7;file://%s\a' "$encoded"
     printf '\e]133;A\a\e]7770;prompt\a'
 end
 

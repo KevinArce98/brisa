@@ -564,15 +564,25 @@ final class Pane: NSView, LocalProcessTerminalViewDelegate {
         return !FileManager.default.isExecutableFile(atPath: url.path)
     }
 
-    private static func filePath(fromDirectoryReport report: String) -> String? {
+    static func localHostNames() -> Set<String> {
+        var buffer = [CChar](repeating: 0, count: 256)
+        let kernelName = gethostname(&buffer, buffer.count) == 0 ? String(cString: buffer) : ""
+        var names: Set<String> = ["localhost"]
+        for name in [kernelName, ProcessInfo.processInfo.hostName] where !name.isEmpty {
+            let lowercased = name.lowercased()
+            names.insert(lowercased)
+            names.insert(String(lowercased.prefix { $0 != "." }))
+        }
+        return names
+    }
+
+    static func filePath(fromDirectoryReport report: String) -> String? {
         guard report.hasPrefix("file://") else { return nil }
         let withoutScheme = report.dropFirst("file://".count)
         guard let pathStart = withoutScheme.firstIndex(of: "/") else { return nil }
 
         let host = withoutScheme[..<pathStart].lowercased()
-        let localHost = ProcessInfo.processInfo.hostName.lowercased()
-        let localShortName = localHost.split(separator: ".").first.map(String.init) ?? localHost
-        guard host.isEmpty || host == "localhost" || host == localHost || host == localShortName else { return nil }
+        guard host.isEmpty || localHostNames().contains(host) else { return nil }
 
         let path = String(withoutScheme[pathStart...])
         let decoded = path.removingPercentEncoding ?? path

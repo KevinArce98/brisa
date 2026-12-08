@@ -18,7 +18,7 @@ _brisa_report_directory() {
   local encoded=${PWD//\%/%25}
   encoded=${encoded// /%20}
   encoded=${encoded//$'\n'/%0A}
-  builtin printf '\e]7;file://%s%s\a' "$HOST" "${encoded//[[:cntrl:]]/}"
+  builtin printf '\e]7;file://%s\a' "${encoded//[[:cntrl:]]/}"
 }
 chpwd_functions+=(_brisa_report_directory)
 _brisa_report_directory
