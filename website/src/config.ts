@@ -1,10 +1,10 @@
 const repoUrl = 'https://github.com/KevinArce98/brisa';
-const version = '0.5.2';
+const version = '0.6.0';
 
 export const app = {
   name: 'Brisa',
   version,
-  sizeMB: 6.2,
+  sizeMB: 6.4,
   minMacOS: '13',
   repoUrl,
   licenseUrl: `${repoUrl}/blob/main/LICENSE`,

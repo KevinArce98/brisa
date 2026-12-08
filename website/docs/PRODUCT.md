@@ -20,7 +20,7 @@ Brisa is a lightweight terminal for macOS, written in Swift on top of SwiftTerm.
 
 ## Positioning
 
-Everything is built in and nothing leaks out: Brisa installs nothing on the system and never touches the user's `.zshrc`. The whole app is a 6.2 MB download, and its source is public so anyone can check what a program that sees every keystroke actually does.
+Everything is built in and nothing leaks out: Brisa installs nothing on the system and never touches the user's `.zshrc`. The whole app is a 6.4 MB download, and its source is public so anyone can check what a program that sees every keystroke actually does.
 
 ## Operating Context
 
@@ -42,7 +42,7 @@ Confirmed in `README.md` and `terminal/Sources`:
 - On-screen search (Cmd+F), Cmd+click opens paths, inline images with `imgcat`.
 - Warning when closing with running commands, confirmation before pasting risky text, notification when long commands finish.
 - Four built-in themes: Bruma (default), Tinta, Grafito, Papel. Font, cursor, opacity and shortcuts are configurable.
-- Version 0.5.2.
+- Version 0.6.0.
 
 Distribution: free and open source under GPL-3.0 (`LICENSE`). Source at https://github.com/KevinArce98/brisa. The DMG is published as a GitHub Release asset (`Brisa-<version>.dmg` on tag `v<version>`).
 

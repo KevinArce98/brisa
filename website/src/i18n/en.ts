@@ -33,7 +33,7 @@ export const en: Dictionary = {
     chordTouch: 'Tap the keys. Brisa’s command palette works on this page too.',
     legends: { cmd: 'command', shift: 'shift', p: 'palette' },
     cta: 'Download Brisa',
-    ctaMeta: ['6.2 MB', 'macOS 13 or later', 'Apple Silicon and Intel', 'Free and open source'],
+    ctaMeta: ['6.4 MB', 'macOS 13 or later', 'Apple Silicon and Intel', 'Free and open source'],
   },
   prompt: {
     title: 'Type. Brisa already knows where you’re going.',
@@ -193,7 +193,7 @@ export const en: Dictionary = {
   },
   install: {
     title: 'Three steps, then type.',
-    steps: ['Download the DMG. It weighs 6.2 MB.', 'Drag Brisa to Applications.', 'Open it. It is signed with Developer ID and notarized by Apple, so it opens without warnings.'],
+    steps: ['Download the DMG. It weighs 6.4 MB.', 'Drag Brisa to Applications.', 'Open it. It is signed with Developer ID and notarized by Apple, so it opens without warnings.'],
     cta: 'Download Brisa',
     version: 'Version {v}',
     requirements: ['macOS 13 or later', 'Apple Silicon or Intel', 'zsh; bash and fish with fewer extras'],

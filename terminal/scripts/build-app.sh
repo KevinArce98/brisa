@@ -3,7 +3,7 @@ set -euo pipefail
 
 project_root=${0:A:h:h}
 app=$project_root/dist/Brisa.app
-version=0.5.2
+version=0.6.0
 build_number=${BRISA_BUILD_NUMBER:-$(date +%Y%m%d%H%M)}
 minimum_macos=13.0
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
