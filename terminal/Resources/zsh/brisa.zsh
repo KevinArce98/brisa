@@ -4,6 +4,7 @@ builtin source $BRISA_ZSH/messages.zsh
 ZSH_AUTOSUGGEST_IGNORE_WIDGETS+=('_warp_original_*')
 
 (( $+widgets[warp-copy] )) || builtin source $BRISA_ZSH/selection.zsh
+(( $+widgets[brisa-mouse-edit] )) || builtin source $BRISA_ZSH/mouse-editing.zsh
 
 bindkey '^[Z' redo
 
