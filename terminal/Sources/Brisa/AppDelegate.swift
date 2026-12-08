@@ -307,6 +307,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         perform(actionName, in: activeController)
     }
 
+    @objc func showAboutPanel(_ sender: Any?) {
+        AboutPanel.show()
+    }
+
     @objc func setTabColor(_ sender: NSMenuItem) {
         activeController?.setTabColor(named: sender.representedObject as? String)
     }

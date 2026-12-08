@@ -23,7 +23,6 @@ cp -R Resources/shell $app/Contents/Resources/shell
 cp -R Resources/bin $app/Contents/Resources/bin
 cp -R Resources/fonts $app/Contents/Resources/fonts
 cp Resources/Brisa.icns $app/Contents/Resources/Brisa.icns
-cp Resources/Credits.html $app/Contents/Resources/Credits.html
 cp -R Resources/licenses $app/Contents/Resources/licenses
 for resource_bundle in $products/*.bundle(N); do
   cp -R $resource_bundle $app/Contents/Resources/
