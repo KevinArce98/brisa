@@ -1,78 +1,82 @@
 import AppKit
-import SwiftTerm
-
-final class PaneSplitView: NSSplitView {
-    override var dividerColor: NSColor { NSColor(white: 1, alpha: 0.14) }
-    override var dividerThickness: CGFloat { 1 }
-}
 
 final class QuickTerminalWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
-final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSplitViewDelegate, PaneOwner {
-    var config: Config
-    private var baseConfig: Config
-    var profileName: String?
-    var profileIsManual = false
-    var isBroadcasting = false
-    var hasUnseenBell = false
-    private var savedRatios: [ObjectIdentifier: [Double]] = [:]
-    private var includesScrollbackInSnapshot = false
-    private var restoresScrollback = false
-    let container: NSView
+enum TabShortcuts {
+    static func index(forTabNumber number: Int, tabCount: Int) -> Int? {
+        let index = number == 9 ? tabCount - 1 : number - 1
+        return (0..<tabCount).contains(index) ? index : nil
+    }
+
+    static func modifiers(of chord: String) -> NSEvent.ModifierFlags {
+        let names = chord.hasSuffix("++") ? chord.dropLast(2).split(separator: "+") : chord.split(separator: "+").dropLast()
+        var flags: NSEvent.ModifierFlags = []
+        for name in names {
+            switch name {
+            case "cmd": flags.insert(.command)
+            case "opt": flags.insert(.option)
+            case "ctrl": flags.insert(.control)
+            case "shift": flags.insert(.shift)
+            default: break
+            }
+        }
+        return flags
+    }
+
+    static func badges(for config: Config, tabCount: Int, holding modifiers: NSEvent.ModifierFlags) -> [String?] {
+        var badges = [String?](repeating: nil, count: tabCount)
+        guard !modifiers.isEmpty else { return badges }
+        for number in 1...9 {
+            guard let chord = config.firstChord(for: "tab_\(number)"), self.modifiers(of: chord) == modifiers,
+                  let index = index(forTabNumber: number, tabCount: tabCount), badges[index] == nil else { continue }
+            badges[index] = SettingsModel.display(chord)
+        }
+        return badges
+    }
+
+    static func badgeModifiers(for config: Config) -> Set<UInt> {
+        Set((1...9).compactMap { config.firstChord(for: "tab_\($0)").map { modifiers(of: $0).rawValue } })
+    }
+}
+
+final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabStripDelegate {
     let isQuickTerminal: Bool
-    var customTitle: String?
-    var tabColorName: String?
-    var hasUnseenFailure = false
+    private(set) var tabs: [TerminalTab] = []
+    private(set) weak var selectedTab: TerminalTab?
     var closeIsConfirmed = false
-    weak var zoomedPane: Pane?
-    var dividerPositionsBeforeZoom: [ObjectIdentifier: [CGFloat]] = [:]
-    private var responderObservation: NSKeyValueObservation?
+
+    var onClose: ((TerminalWindowController) -> Void)?
+    var onNewTabRequest: ((TerminalTab) -> Void)?
+    var onResignKey: ((TerminalWindowController) -> Void)?
+    var onStateChange: (() -> Void)?
+    var onSidebarWidthChange: ((Double) -> Void)?
+
+    private var config: Config
     private let blurView = NSVisualEffectView()
     private let tintView = NSView()
     private let titleLabel = NSTextField(labelWithString: "")
-    private weak var lastActivePane: Pane?
+    private let content = NSView()
+    let tabStrip = TabStripView()
+    private let topAccessory = NSTitlebarAccessoryViewController()
+    private var contentLeading: NSLayoutConstraint?
+    private var sidebarConstraints: [NSLayoutConstraint] = []
+    private var responderObservation: NSKeyValueObservation?
+    private var modifierMonitor: Any?
+    private var badgeTimer: Timer?
 
-    var onClose: ((TerminalWindowController) -> Void)?
-    var onNewTabRequest: ((TerminalWindowController) -> Void)?
-    var onStateChange: (() -> Void)?
-    var onCommandFinished: ((TerminalWindowController, Pane, String, Int, Int) -> Void)?
-    var onProgramNotification: ((Pane, String, String) -> Void)?
-    var onProgressChange: (() -> Void)?
-    var onResignKey: ((TerminalWindowController) -> Void)?
-    private var pendingInitialCommand: String?
-
-    init(
-        layout: LayoutNode,
-        config: Config,
-        frame savedFrame: NSRect?,
-        isQuickTerminal: Bool = false,
-        profileName: String? = nil,
-        initialCommand: String? = nil,
-        restoresScrollback: Bool = false
-    ) {
-        baseConfig = config
-        self.profileName = profileName
-        profileIsManual = profileName != nil
-        let profile = config.profile(named: profileName)
-        self.config = config.applying(profile)
+    init(config: Config, frame savedFrame: NSRect?, isQuickTerminal: Bool = false) {
+        self.config = config
         self.isQuickTerminal = isQuickTerminal
-        self.restoresScrollback = restoresScrollback
-        pendingInitialCommand = initialCommand
-        tabColorName = profile?.tabColor
         let frame = NSRect(x: 0, y: 0, width: 920, height: 580)
-        container = NSView(frame: frame)
-        let backdrop = NSView(frame: frame)
-
         let window = (isQuickTerminal ? QuickTerminalWindow.self : NSWindow.self).init(
             contentRect: frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        window.tabbingMode = isQuickTerminal ? .disallowed : .preferred
-        window.tabbingIdentifier = "brisa.terminal"
+        window.tabbingMode = .disallowed
         if isQuickTerminal {
             window.level = .floating
             window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -80,418 +84,358 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
         window.title = "Brisa"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.appearance = NSAppearance(named: .darkAqua)
         window.minSize = NSSize(width: 320, height: 200)
-        window.contentView = backdrop
-
+        window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
-        installBackdrop(in: backdrop, window: window)
-        installTitleLabel(in: window)
-        applyWindowAppearance()
 
+        installViews(in: window)
         if let savedFrame, savedFrame.width >= 320, savedFrame.height >= 200 {
             window.setFrame(savedFrame, display: false)
         } else {
             window.center()
         }
+        applyConfig()
 
-        let root = buildView(for: layout)
-        root.frame = container.bounds
-        root.autoresizingMask = [.width, .height]
-        container.addSubview(root)
-        lastActivePane = panes.first
-        updateTitle()
         responderObservation = window.observe(\.firstResponder) { [weak self] _, _ in
             DispatchQueue.main.async {
-                self?.panes.forEach { $0.clearSearchHighlightIfFindClosed() }
+                self?.selectedTab?.panes.forEach { $0.clearSearchHighlightIfFindClosed() }
             }
         }
-        DispatchQueue.main.async { [weak self] in
-            self?.equalizeAllSplits()
-            self?.applyAutomaticProfile()
+        modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            self?.modifiersChanged(event)
+            return event
         }
     }
 
-    private func installBackdrop(in backdrop: NSView, window: NSWindow) {
-        blurView.material = .hudWindow
+    required init?(coder: NSCoder) { nil }
+
+    deinit {
+        if let modifierMonitor { NSEvent.removeMonitor(modifierMonitor) }
+    }
+
+    private func installViews(in window: NSWindow) {
+        let backdrop = NSView(frame: window.contentLayoutRect)
+        window.contentView = backdrop
         blurView.blendingMode = .behindWindow
         blurView.state = .active
         tintView.wantsLayer = true
-
         for layer in [blurView, tintView] {
             layer.frame = backdrop.bounds
             layer.autoresizingMask = [.width, .height]
             backdrop.addSubview(layer)
         }
 
-        container.translatesAutoresizingMaskIntoConstraints = false
-        backdrop.addSubview(container)
-        var constraints = [
-            container.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor),
-            container.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
-            container.bottomAnchor.constraint(equalTo: backdrop.bottomAnchor),
-        ]
-        if let contentGuide = window.contentLayoutGuide as? NSLayoutGuide {
-            constraints.append(container.topAnchor.constraint(equalTo: contentGuide.topAnchor))
-        } else {
-            constraints.append(container.topAnchor.constraint(equalTo: backdrop.topAnchor, constant: 28))
-        }
-        NSLayoutConstraint.activate(constraints)
-        backdrop.layoutSubtreeIfNeeded()
-    }
-
-    private func installTitleLabel(in window: NSWindow) {
-        guard let titlebar = window.standardWindowButton(.closeButton)?.superview else { return }
-        titleLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titlebar.addSubview(titleLabel)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        backdrop.addSubview(content)
+        let top = (window.contentLayoutGuide as? NSLayoutGuide)?.topAnchor ?? backdrop.topAnchor
+        let leading = content.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor)
+        contentLeading = leading
         NSLayoutConstraint.activate([
-            titleLabel.centerXAnchor.constraint(equalTo: titlebar.centerXAnchor),
-            titleLabel.centerYAnchor.constraint(equalTo: titlebar.centerYAnchor),
+            leading,
+            content.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
+            content.bottomAnchor.constraint(equalTo: backdrop.bottomAnchor),
+            content.topAnchor.constraint(equalTo: top),
         ])
+
+        tabStrip.delegate = self
+        if let titlebar = window.standardWindowButton(.closeButton)?.superview {
+            titleLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            titleLabel.translatesAutoresizingMaskIntoConstraints = false
+            titlebar.addSubview(titleLabel)
+            NSLayoutConstraint.activate([
+                titleLabel.centerXAnchor.constraint(equalTo: titlebar.centerXAnchor),
+                titleLabel.centerYAnchor.constraint(equalTo: titlebar.centerYAnchor),
+            ])
+        }
     }
 
-    private func applyWindowAppearance() {
+    private var placement: String {
+        isQuickTerminal ? "hidden" : config.tabPosition
+    }
+
+    private var tabBarIsVisible: Bool {
+        !isQuickTerminal && (tabs.count > 1 || config.alwaysShowTabBar)
+    }
+
+    func apply(_ newConfig: Config) {
+        config = newConfig
+        applyConfig()
+        tabs.forEach { $0.apply(newConfig) }
+    }
+
+    private func applyConfig() {
+        applyAppearance()
+        layoutTabBar()
+    }
+
+    private func applyAppearance() {
         guard let window else { return }
-        window.isOpaque = !config.isTranslucent
-        window.appearance = NSAppearance(named: config.usesDarkBackground ? .darkAqua : .aqua)
-        blurView.material = config.usesDarkBackground ? .hudWindow : .underWindowBackground
-        window.backgroundColor = config.isTranslucent ? .clear : config.background
-        blurView.isHidden = !config.isTranslucent
-        tintView.layer?.backgroundColor = config.background.withAlphaComponent(config.backgroundOpacity).cgColor
-        titleLabel.textColor = config.foreground.withAlphaComponent(0.45)
+        let appearanceConfig = selectedTab?.config ?? config
+        window.isOpaque = !appearanceConfig.isTranslucent
+        window.appearance = NSAppearance(named: appearanceConfig.usesDarkBackground ? .darkAqua : .aqua)
+        blurView.material = appearanceConfig.usesDarkBackground ? .hudWindow : .underWindowBackground
+        window.backgroundColor = appearanceConfig.isTranslucent ? .clear : appearanceConfig.background
+        blurView.isHidden = !appearanceConfig.isTranslucent
+        tintView.layer?.backgroundColor = appearanceConfig.background.withAlphaComponent(appearanceConfig.backgroundOpacity).cgColor
+        titleLabel.textColor = appearanceConfig.foreground.withAlphaComponent(0.45)
+        tabStrip.foreground = appearanceConfig.foreground
     }
 
-    func updateTitle() {
-        let baseTitle = customTitle ?? activePane?.title ?? "Brisa"
-        let title = isBroadcasting ? "⦿ " + baseTitle : baseTitle
-        window?.title = title
-        titleLabel.stringValue = title
-        titleLabel.isHidden = (window?.tabGroup?.windows.count ?? 1) > 1
-    }
+    private func layoutTabBar() {
+        guard let window, let backdrop = window.contentView else { return }
+        NSLayoutConstraint.deactivate(sidebarConstraints)
+        sidebarConstraints = []
+        let visible = tabBarIsVisible
 
-    required init?(coder: NSCoder) { nil }
-
-    var panes: [Pane] {
-        container.subviews.first.map(collectPanes) ?? []
-    }
-
-    var activePane: Pane? {
-        if let focused = (window?.firstResponder as? BrisaTerminalView)?.superview as? Pane {
-            return focused
-        }
-        return lastActivePane ?? panes.first
-    }
-
-    var focusedTerminal: BrisaTerminalView? {
-        window?.firstResponder as? BrisaTerminalView
-    }
-
-    private func collectPanes(in view: NSView) -> [Pane] {
-        if let pane = view as? Pane { return [pane] }
-        if let split = view as? PaneSplitView { return split.arrangedSubviews.flatMap(collectPanes) }
-        return []
-    }
-
-    private func makePane(directory: String?, fontSize: Double? = nil, scrollback: String? = nil) -> Pane {
-        let pane = Pane(
-            directory: directory,
-            config: config,
-            fontSize: fontSize.map { CGFloat($0) },
-            scrollbackID: restoresScrollback ? scrollback : nil,
-            initialCommand: pendingInitialCommand
-        )
-        pendingInitialCommand = nil
-        pane.owner = self
-        pane.isBroadcasting = isBroadcasting
-        return pane
-    }
-
-    private func makeSplit(sideBySide: Bool) -> PaneSplitView {
-        let split = PaneSplitView()
-        split.isVertical = sideBySide
-        split.dividerStyle = .thin
-        split.delegate = self
-        split.autoresizingMask = [.width, .height]
-        return split
-    }
-
-    private func buildView(for layout: LayoutNode) -> NSView {
-        switch layout {
-        case .pane(let directory, let fontSize, let scrollback):
-            return makePane(directory: directory, fontSize: fontSize, scrollback: scrollback)
-        case .split(let sideBySide, let children, let ratios):
-            guard children.count > 1 else {
-                return children.first.map(buildView) ?? makePane(directory: nil)
+        if visible && placement == "top" {
+            if !window.titlebarAccessoryViewControllers.contains(topAccessory) {
+                tabStrip.removeFromSuperview()
+                tabStrip.translatesAutoresizingMaskIntoConstraints = true
+                tabStrip.frame = NSRect(x: 0, y: 0, width: window.frame.width, height: 34)
+                tabStrip.autoresizingMask = [.width]
+                topAccessory.view = tabStrip
+                topAccessory.layoutAttribute = .bottom
+                topAccessory.fullScreenMinHeight = 34
+                window.addTitlebarAccessoryViewController(topAccessory)
             }
-            let split = makeSplit(sideBySide: sideBySide)
-            for child in children {
-                split.addArrangedSubview(buildView(for: child))
+            tabStrip.orientation = .horizontal
+            topAccessory.isHidden = false
+        } else if let index = window.titlebarAccessoryViewControllers.firstIndex(of: topAccessory) {
+            window.removeTitlebarAccessoryViewController(at: index)
+        }
+
+        if visible && placement == "side" {
+            tabStrip.orientation = .vertical
+            if tabStrip.superview !== backdrop {
+                tabStrip.removeFromSuperview()
+                tabStrip.translatesAutoresizingMaskIntoConstraints = false
+                backdrop.addSubview(tabStrip)
             }
-            if let ratios, ratios.count == children.count, ratios.allSatisfy({ $0 > 0.02 && $0 < 1 }) {
-                savedRatios[ObjectIdentifier(split)] = ratios
-            }
-            return split
-        }
-    }
-
-    func snapshot(savingScrollback: Bool = false) -> LayoutNode {
-        includesScrollbackInSnapshot = savingScrollback
-        defer { includesScrollbackInSnapshot = false }
-        return container.subviews.first.map(snapshot) ?? .pane(directory: nil)
-    }
-
-    private func snapshot(of view: NSView) -> LayoutNode {
-        if let split = view as? PaneSplitView {
-            let lengths = split.arrangedSubviews.map { Double(split.isVertical ? $0.frame.width : $0.frame.height) }
-            let total = lengths.reduce(0, +)
-            return .split(
-                sideBySide: split.isVertical,
-                children: split.arrangedSubviews.map(snapshot),
-                ratios: total > 0 && zoomedPane == nil ? lengths.map { ($0 / total * 10_000).rounded() / 10_000 } : nil
-            )
-        }
-        guard let pane = view as? Pane else { return .pane(directory: nil) }
-        if includesScrollbackInSnapshot {
-            pane.saveScrollback()
-        }
-        return .pane(
-            directory: pane.currentDirectory,
-            fontSize: pane.fontSizeOverride.map { Double($0) },
-            scrollback: includesScrollbackInSnapshot ? pane.paneID : nil
-        )
-    }
-
-    private func equalize(_ split: PaneSplitView) {
-        split.layoutSubtreeIfNeeded()
-        let count = split.arrangedSubviews.count
-        guard count > 1 else { return }
-        let total = split.isVertical ? split.bounds.width : split.bounds.height
-        if let ratios = savedRatios.removeValue(forKey: ObjectIdentifier(split)), ratios.count == count {
-            var position: CGFloat = 0
-            for index in 0..<(count - 1) {
-                position += total * CGFloat(ratios[index])
-                split.setPosition(position, ofDividerAt: index)
-            }
-            return
-        }
-        for index in 0..<(count - 1) {
-            split.setPosition(total * CGFloat(index + 1) / CGFloat(count), ofDividerAt: index)
-        }
-    }
-
-    func equalizeAllSplits() {
-        func visit(_ view: NSView) {
-            guard let split = view as? PaneSplitView else { return }
-            equalize(split)
-            split.arrangedSubviews.forEach(visit)
-        }
-        container.subviews.first.map(visit)
-    }
-
-    func split(sideBySide: Bool, directory: String? = nil, initialCommand: String? = nil) {
-        unzoom()
-        guard let current = activePane, let parent = current.superview else { return }
-        pendingInitialCommand = initialCommand
-        let newPane = makePane(directory: directory ?? current.currentDirectory)
-
-        if let parentSplit = parent as? PaneSplitView, parentSplit.isVertical == sideBySide,
-           let index = parentSplit.arrangedSubviews.firstIndex(of: current) {
-            parentSplit.insertArrangedSubview(newPane, at: index + 1)
-            equalize(parentSplit)
+            let top = (window.contentLayoutGuide as? NSLayoutGuide)?.topAnchor ?? backdrop.topAnchor
+            let width = CGFloat(config.tabSidebarWidth)
+            sidebarConstraints = [
+                tabStrip.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor),
+                tabStrip.topAnchor.constraint(equalTo: top),
+                tabStrip.bottomAnchor.constraint(equalTo: backdrop.bottomAnchor),
+                tabStrip.widthAnchor.constraint(equalToConstant: width),
+            ]
+            NSLayoutConstraint.activate(sidebarConstraints)
+            contentLeading?.constant = width
         } else {
-            let split = makeSplit(sideBySide: sideBySide)
-            split.frame = current.frame
-            if let parentSplit = parent as? PaneSplitView,
-               let index = parentSplit.arrangedSubviews.firstIndex(of: current) {
-                current.removeFromSuperview()
-                parentSplit.insertArrangedSubview(split, at: index)
-            } else {
-                current.removeFromSuperview()
-                split.frame = container.bounds
-                container.addSubview(split)
-            }
-            split.addArrangedSubview(current)
-            split.addArrangedSubview(newPane)
-            equalize(split)
+            if tabStrip.superview === backdrop { tabStrip.removeFromSuperview() }
+            contentLeading?.constant = 0
         }
+        titleLabel.isHidden = visible && placement == "top"
+        refreshStrip()
+    }
 
-        focus(newPane)
+    func add(_ tab: TerminalTab, after anchor: TerminalTab? = nil, selecting: Bool = true) {
+        tab.host = self
+        let index = anchor.flatMap { tabs.firstIndex(of: $0) }.map { $0 + 1 } ?? tabs.count
+        tabs.insert(tab, at: index)
+        window?.contentView?.layoutSubtreeIfNeeded()
+        tab.container.frame = content.bounds
+        tab.container.isHidden = true
+        content.addSubview(tab.container)
+        if selecting || selectedTab == nil {
+            select(tab)
+        }
+        layoutTabBar()
         onStateChange?()
     }
 
-    func closeActivePane() {
-        guard let pane = activePane else { return }
-        guard confirmClosing([pane]) else { return }
-        close(pane)
+    func select(_ tab: TerminalTab) {
+        guard tabs.contains(tab) else { return }
+        let previous = selectedTab
+        selectedTab = tab
+        if previous !== tab {
+            previous?.container.isHidden = true
+            tab.container.isHidden = false
+            tab.container.frame = content.bounds
+            tab.panes.forEach { $0.terminal.needsDisplay = true }
+        }
+        applyAppearance()
+        if window?.isKeyWindow == true || previous == nil || previous !== tab {
+            tab.focusActivePane()
+        }
+        tab.markSeen()
+        refreshStrip()
+        if previous !== tab { onStateChange?() }
     }
 
-    private func close(_ pane: Pane) {
-        unzoom()
-        let all = panes
-        guard all.count > 1, let index = all.firstIndex(of: pane) else {
+    func selectTab(at index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        select(tabs[index])
+    }
+
+    func selectAdjacentTab(forward: Bool) {
+        guard tabs.count > 1, let selectedTab, let index = tabs.firstIndex(of: selectedTab) else { return }
+        selectTab(at: (index + (forward ? 1 : tabs.count - 1)) % tabs.count)
+    }
+
+    func moveTab(from source: Int, to destination: Int) {
+        guard tabs.indices.contains(source), tabs.indices.contains(destination), source != destination else { return }
+        let tab = tabs.remove(at: source)
+        tabs.insert(tab, at: destination)
+        refreshStrip()
+        onStateChange?()
+    }
+
+    func close(_ tab: TerminalTab, confirmed: Bool = false) {
+        guard let index = tabs.firstIndex(of: tab) else { return }
+        guard confirmed || tab.confirmClosing(tab.panes) else { return }
+        guard tabs.count > 1 else {
             closeIsConfirmed = true
             window?.close()
             return
         }
-
-        let closedPaneWasActive = pane === activePane
-        pane.terminate()
-        let parent = pane.superview
-        pane.removeFromSuperview()
-
-        if let split = parent as? PaneSplitView, split.arrangedSubviews.count == 1,
-           let remaining = split.arrangedSubviews.first {
-            if let grandparent = split.superview as? PaneSplitView,
-               let splitIndex = grandparent.arrangedSubviews.firstIndex(of: split) {
-                remaining.removeFromSuperview()
-                split.removeFromSuperview()
-                grandparent.insertArrangedSubview(remaining, at: splitIndex)
-            } else {
-                remaining.removeFromSuperview()
-                split.removeFromSuperview()
-                remaining.translatesAutoresizingMaskIntoConstraints = true
-                remaining.frame = container.bounds
-                remaining.autoresizingMask = [.width, .height]
-                container.addSubview(remaining)
-            }
+        tabs.remove(at: index)
+        tab.container.removeFromSuperview()
+        tab.terminate()
+        if selectedTab === tab || selectedTab == nil {
+            selectedTab = nil
+            select(tabs[min(index, tabs.count - 1)])
         }
-
-        let survivors = panes
-        if closedPaneWasActive || focusedTerminal == nil {
-            focus(survivors[min(index, survivors.count - 1)])
-        } else {
-            updateTitle()
-            DispatchQueue.main.async { [weak self] in
-                self?.focusActivePane()
-            }
-        }
+        layoutTabBar()
         onStateChange?()
     }
 
-    func focus(_ pane: Pane) {
-        lastActivePane = pane
-        window?.makeFirstResponder(pane.terminal)
-        updateTitle()
-        updateFocusAppearance()
+    func closeOtherTabs(than kept: TerminalTab) {
+        let others = tabs.filter { $0 !== kept }
+        guard config.confirmClose == false
+                || CloseConfirmation.confirm(commands: others.flatMap(\.runningCommands)) else { return }
+        others.forEach { close($0, confirmed: true) }
     }
 
-    func focusAdjacentPane(forward: Bool) {
-        unzoom()
-        let all = panes
-        guard all.count > 1, let current = activePane, let index = all.firstIndex(of: current) else { return }
-        let next = (index + (forward ? 1 : all.count - 1)) % all.count
-        focus(all[next])
+    func tabDidChange(_ tab: TerminalTab) {
+        if tab === selectedTab {
+            window?.title = tab.title
+            titleLabel.stringValue = tab.title
+        }
+        refreshStrip()
     }
 
-    func focusPane(withID paneID: String) -> Bool {
-        guard let pane = panes.first(where: { $0.paneID == paneID }) else { return false }
-        unzoom()
-        window?.makeKeyAndOrderFront(nil)
-        focus(pane)
-        return true
+    func tabConfigDidChange(_ tab: TerminalTab) {
+        if tab === selectedTab { applyAppearance() }
     }
 
-    func focusActivePane() {
-        activePane.map(focus)
+    private func refreshStrip() {
+        guard tabBarIsVisible else { return }
+        let items = tabs.map { TabStripItem(id: ObjectIdentifier($0), title: $0.title, activity: $0.activity) }
+        tabStrip.update(items: items, selectedIndex: selectedTab.flatMap { tabs.firstIndex(of: $0) } ?? 0)
     }
 
-    private func updateFocusAppearance() {
-        let all = panes
-        let active = activePane
-        for pane in all {
-            pane.isDimmed = all.count > 1 && pane !== active
+    func sessionWindow(savingScrollback: Bool) -> SessionWindow {
+        SessionWindow(
+            frame: NSStringFromRect(window?.frame ?? .zero),
+            tabs: tabs.map { $0.snapshot(savingScrollback: savingScrollback) },
+            selectedTab: selectedTab.flatMap { tabs.firstIndex(of: $0) } ?? 0,
+            tabNames: tabs.map(\.customTitle),
+            tabColors: tabs.map(\.tabColorName),
+            tabProfiles: tabs.map { $0.profileIsManual ? $0.profileName : nil }
+        )
+    }
+
+    private func modifiersChanged(_ event: NSEvent) {
+        badgeTimer?.invalidate()
+        badgeTimer = nil
+        tabStrip.showBadges([])
+        guard event.window === window, window?.isKeyWindow == true, tabBarIsVisible else { return }
+        let held = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard TabShortcuts.badgeModifiers(for: config).contains(held.rawValue) else { return }
+        badgeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.tabStrip.showBadges(TabShortcuts.badges(for: self.config, tabCount: self.tabs.count, holding: held))
         }
     }
 
-    func focusPane(toward direction: NSRectEdge) {
-        unzoom()
-        guard let current = activePane else { return }
-        let origin = current.convert(current.bounds, to: container)
-        var best: (pane: Pane, distance: CGFloat)?
-        for candidate in panes where candidate !== current {
-            let frame = candidate.convert(candidate.bounds, to: container)
-            let gap: CGFloat
-            let overlap: CGFloat
-            switch direction {
-            case .minX:
-                gap = origin.minX - frame.maxX
-                overlap = min(origin.maxY, frame.maxY) - max(origin.minY, frame.minY)
-            case .maxX:
-                gap = frame.minX - origin.maxX
-                overlap = min(origin.maxY, frame.maxY) - max(origin.minY, frame.minY)
-            case .maxY:
-                gap = container.isFlipped ? origin.minY - frame.maxY : frame.minY - origin.maxY
-                overlap = min(origin.maxX, frame.maxX) - max(origin.minX, frame.minX)
-            default:
-                gap = container.isFlipped ? frame.minY - origin.maxY : origin.minY - frame.maxY
-                overlap = min(origin.maxX, frame.maxX) - max(origin.minX, frame.minX)
+    func tabStrip(_ strip: TabStripView, didSelectItemAt index: Int) {
+        selectTab(at: index)
+    }
+
+    func tabStrip(_ strip: TabStripView, didCloseItemAt index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        close(tabs[index])
+    }
+
+    func tabStrip(_ strip: TabStripView, didMoveItemFrom source: Int, to destination: Int) {
+        moveTab(from: source, to: destination)
+    }
+
+    func tabStripDidRequestNewTab(_ strip: TabStripView) {
+        if let selectedTab { onNewTabRequest?(selectedTab) }
+    }
+
+    func tabStrip(_ strip: TabStripView, isResizingSidebarTo width: CGFloat) {
+        setSidebarWidth(Double(width.rounded()))
+    }
+
+    func tabStripDidFinishResizingSidebar(_ strip: TabStripView) {
+        onSidebarWidthChange?(config.tabSidebarWidth)
+    }
+
+    func setSidebarWidth(_ width: Double) {
+        guard width != config.tabSidebarWidth || contentLeading?.constant != CGFloat(width) else { return }
+        config.tabSidebarWidth = width
+        layoutTabBar()
+    }
+
+    func tabStrip(_ strip: TabStripView, menuForItemAt index: Int) -> NSMenu? {
+        guard tabs.indices.contains(index) else { return nil }
+        let tab = tabs[index]
+        let menu = NSMenu()
+        menu.addItem(ClosureMenuItem(title: localized("Renombrar…", "Rename…")) { [weak self, weak tab] in
+            guard let tab else { return }
+            self?.select(tab)
+            tab.promptForTabName()
+        })
+        let colors = NSMenuItem(title: localized("Color", "Color"), action: nil, keyEquivalent: "")
+        let colorMenu = NSMenu()
+        for name in TabColor.names {
+            let item = ClosureMenuItem(title: TabColor.displayName(of: name).capitalized) { [weak tab] in
+                tab?.setTabColor(named: name)
             }
-            guard gap > -2, overlap > 1 else { continue }
-            let distance = gap - overlap / 10_000
-            if best == nil || distance < best!.distance {
-                best = (candidate, distance)
-            }
+            item.state = tab.tabColorName == name ? .on : .off
+            colorMenu.addItem(item)
         }
-        if let best {
-            focus(best.pane)
+        colorMenu.addItem(.separator())
+        colorMenu.addItem(ClosureMenuItem(title: localized("Ninguno", "None")) { [weak tab] in
+            tab?.setTabColor(named: nil)
+        })
+        colors.submenu = colorMenu
+        menu.addItem(colors)
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: localized("Cerrar pestaña", "Close Tab")) { [weak self, weak tab] in
+            guard let tab else { return }
+            self?.close(tab)
+        })
+        let others = ClosureMenuItem(title: localized("Cerrar las demás pestañas", "Close Other Tabs")) { [weak self, weak tab] in
+            guard let tab else { return }
+            self?.closeOtherTabs(than: tab)
         }
-    }
-
-    func toggleBroadcast() {
-        isBroadcasting.toggle()
-        panes.forEach { $0.isBroadcasting = isBroadcasting }
-        updateTitle()
-    }
-
-    func setProfile(named name: String?, manual: Bool) {
-        guard name != profileName || manual != profileIsManual else { return }
-        profileName = name
-        profileIsManual = manual && name != nil
-        apply(baseConfig)
-        onStateChange?()
-    }
-
-    func applyAutomaticProfile() {
-        guard !profileIsManual, !isQuickTerminal else { return }
-        let matched = baseConfig.profile(matchingDirectory: activePane?.currentDirectory)?.name
-        if matched != profileName {
-            setProfile(named: matched, manual: false)
-        }
-    }
-
-    func apply(_ newConfig: Config) {
-        baseConfig = newConfig
-        if baseConfig.profile(named: profileName) == nil {
-            profileName = nil
-            profileIsManual = false
-        }
-        config = baseConfig.applying(baseConfig.profile(named: profileName))
-        applyWindowAppearance()
-        panes.forEach { $0.apply(config) }
-        updateTabIndicator()
-    }
-
-    override func newWindowForTab(_ sender: Any?) {
-        onNewTabRequest?(self)
+        others.isEnabled = tabs.count > 1
+        menu.addItem(others)
+        menu.autoenablesItems = false
+        return menu
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        if focusedTerminal == nil {
-            focusActivePane()
+        if selectedTab?.focusedTerminal == nil {
+            selectedTab?.focusActivePane()
         }
-        hasUnseenFailure = false
-        hasUnseenBell = false
-        updateTabIndicator()
+        selectedTab?.markSeen()
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        badgeTimer?.invalidate()
+        tabStrip.showBadges([])
         onResignKey?(self)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        closeIsConfirmed || confirmClosing(panes)
+        closeIsConfirmed || !config.confirmClose
+            || CloseConfirmation.confirm(commands: tabs.flatMap(\.runningCommands))
     }
 
     func windowDidResize(_ notification: Notification) {
@@ -503,141 +447,12 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, NSSp
     }
 
     func windowWillClose(_ notification: Notification) {
-        panes.forEach { $0.terminate() }
+        let closing = tabs
+        tabs = []
+        selectedTab = nil
+        closing.forEach { $0.terminate() }
+        if let modifierMonitor { NSEvent.removeMonitor(modifierMonitor) }
+        modifierMonitor = nil
         onClose?(self)
-    }
-
-    func splitView(
-        _ splitView: NSSplitView,
-        effectiveRect proposedEffectiveRect: NSRect,
-        forDrawnRect drawnRect: NSRect,
-        ofDividerAt dividerIndex: Int
-    ) -> NSRect {
-        drawnRect.insetBy(dx: -3, dy: -3)
-    }
-
-    func paneTitleDidChange(_ pane: Pane) {
-        if pane === activePane {
-            updateTitle()
-        }
-    }
-
-    func paneDirectoryDidChange(_ pane: Pane) {
-        if pane === activePane {
-            applyAutomaticProfile()
-        }
-        onStateChange?()
-    }
-
-    func paneDidRingBell(_ pane: Pane) {
-        guard window?.isKeyWindow != true || !NSApp.isActive else { return }
-        hasUnseenBell = true
-        updateTabIndicator()
-        if !NSApp.isActive {
-            NSApp.requestUserAttention(.informationalRequest)
-        }
-    }
-
-    func paneProgressDidChange(_ pane: Pane) {
-        updateTabIndicator()
-        onProgressChange?()
-    }
-
-    func pane(_ pane: Pane, didPostNotification title: String, body: String) {
-        onProgramNotification?(pane, title, body)
-    }
-
-    func paneDidPaste(_ pane: Pane) {
-        guard isBroadcasting else { return }
-        for other in panes where other !== pane {
-            other.terminal.pasteFromBroadcast()
-        }
-    }
-
-    private static let broadcastKeySequences: [UInt16: [UInt8]] = [
-        36: [0x0d], 76: [0x0d], 48: [0x09], 51: [0x7f], 53: [0x1b],
-        123: Array("\u{1b}[D".utf8), 124: Array("\u{1b}[C".utf8),
-        125: Array("\u{1b}[B".utf8), 126: Array("\u{1b}[A".utf8),
-        117: Array("\u{1b}[3~".utf8), 115: Array("\u{1b}[H".utf8), 119: Array("\u{1b}[F".utf8),
-        116: Array("\u{1b}[5~".utf8), 121: Array("\u{1b}[6~".utf8),
-    ]
-
-    private func broadcastBytes(for event: NSEvent) -> [UInt8]? {
-        let flags = event.modifierFlags.intersection([.command, .option, .control])
-        guard !flags.contains(.command) else { return nil }
-        if let sequence = TerminalWindowController.broadcastKeySequences[event.keyCode] {
-            return sequence
-        }
-        if flags.contains(.option), config.optionMetaSide != nil,
-           let plain = event.charactersIgnoringModifiers, !plain.isEmpty {
-            return [0x1b] + Array(plain.utf8)
-        }
-        guard let characters = event.characters, !characters.isEmpty,
-              !characters.unicodeScalars.contains(where: { (0xf700...0xf8ff).contains($0.value) }) else { return nil }
-        return Array(characters.utf8)
-    }
-
-    func broadcast(keyEvent event: NSEvent) {
-        guard isBroadcasting, let source = focusedTerminal, let bytes = broadcastBytes(for: event) else { return }
-        for pane in panes where pane.terminal !== source {
-            pane.terminal.send(bytes)
-        }
-    }
-
-    func broadcast(bytes: [UInt8]) {
-        guard isBroadcasting, let source = focusedTerminal else { return }
-        for pane in panes where pane.terminal !== source {
-            pane.terminal.send(bytes)
-        }
-    }
-
-    func pane(_ pane: Pane, willShowContextMenu menu: NSMenu) {
-        focus(pane)
-        menu.addItem(ClosureMenuItem(title: localized("Buscar…", "Find…")) { [weak pane] in
-            pane?.find(.showFindPanel)
-        })
-        menu.addItem(ClosureMenuItem(title: localized("Limpiar", "Clear")) { [weak pane] in
-            pane?.clearScreenAndScrollback()
-        })
-        menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem(title: localized("Dividir a la derecha", "Split Right")) { [weak self] in
-            self?.split(sideBySide: true)
-        })
-        menu.addItem(ClosureMenuItem(title: localized("Dividir abajo", "Split Down")) { [weak self] in
-            self?.split(sideBySide: false)
-        })
-        let broadcast = ClosureMenuItem(title: localized("Escribir en todos los paneles", "Type in All Panes")) { [weak self] in
-            self?.toggleBroadcast()
-        }
-        broadcast.state = isBroadcasting ? .on : .off
-        menu.addItem(broadcast)
-        menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem(title: localized("Cerrar panel", "Close Pane")) { [weak self] in
-            self?.closeActivePane()
-        })
-    }
-
-    func paneProcessDidExit(_ pane: Pane) {
-        close(pane)
-    }
-
-    func paneDidRequestFocus(_ pane: Pane) {
-        lastActivePane = pane
-        updateTitle()
-        DispatchQueue.main.async { [weak self] in
-            self?.updateFocusAppearance()
-        }
-    }
-
-    func pane(_ pane: Pane, didFinishCommand command: String, exitStatus: Int, seconds: Int) {
-        if exitStatus != 0, window?.isKeyWindow != true {
-            hasUnseenFailure = true
-        }
-        updateTabIndicator()
-        onCommandFinished?(self, pane, command, exitStatus, seconds)
-    }
-
-    func paneCommandDidStart(_ pane: Pane) {
-        updateTabIndicator()
     }
 }

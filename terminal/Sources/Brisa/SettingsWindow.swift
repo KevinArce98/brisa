@@ -252,6 +252,14 @@ struct SettingsView: View {
                 )
                 Toggle(localized("Renderizado por GPU (Metal, experimental)", "GPU rendering (Metal, experimental)"), isOn: model.binding(\.gpuRendering))
             }
+            Section(localized("Pestañas", "Tabs")) {
+                Picker(localized("Posición", "Position"), selection: model.binding(\.tabPosition)) {
+                    Text(localized("Arriba", "Top")).tag("top")
+                    Text(localized("A un lado", "Side")).tag("side")
+                }
+                .pickerStyle(.segmented)
+                Toggle(localized("Mostrar la barra con una sola pestaña", "Show the bar with a single tab"), isOn: model.binding(\.alwaysShowTabBar))
+            }
         }
         .formStyle(.grouped)
     }

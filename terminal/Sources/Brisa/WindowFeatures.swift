@@ -41,7 +41,7 @@ enum CloseConfirmation {
     }
 }
 
-extension TerminalWindowController {
+extension TerminalTab {
     var runningCommands: [String] {
         panes.compactMap(\.runningCommandDescription)
     }
@@ -51,60 +51,22 @@ extension TerminalWindowController {
         return CloseConfirmation.confirm(commands: closingPanes.compactMap(\.runningCommandDescription))
     }
 
-    func updateTabIndicator() {
-        guard let window, !isQuickTerminal else { return }
+    var activity: TabActivity {
         if let progress = panes.compactMap(\.progress).first {
-            let indicator = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 12, height: 12))
-            indicator.style = .spinning
-            indicator.controlSize = .small
-            if let fraction = progress.fraction {
-                indicator.isIndeterminate = false
-                indicator.minValue = 0
-                indicator.maxValue = 1
-                indicator.doubleValue = fraction
-            } else {
-                indicator.startAnimation(nil)
-            }
-            window.tab.accessoryView = fixedSizeAccessory(indicator, side: 12)
-            return
+            return .progress(progress.fraction)
         }
         if panes.contains(where: { $0.terminal.commandIsRunning }) {
-            let spinner = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 12, height: 12))
-            spinner.style = .spinning
-            spinner.controlSize = .small
-            spinner.startAnimation(nil)
-            window.tab.accessoryView = fixedSizeAccessory(spinner, side: 12)
-            return
+            return .running
         }
-
         let failureColor = Config.hexColor(config.ansiHex.count > 1 ? config.ansiHex[1] : nil) ?? .systemRed
         let bellColor = Config.hexColor(config.ansiHex.count > 3 ? config.ansiHex[3] : nil) ?? .systemYellow
         let attentionColor = hasUnseenFailure ? failureColor : (hasUnseenBell ? bellColor : nil)
-        guard let color = attentionColor ?? TabColor.color(named: tabColorName) else {
-            window.tab.accessoryView = nil
-            return
-        }
-        let dot = NSView(frame: NSRect(x: 0, y: 0, width: 8, height: 8))
-        dot.wantsLayer = true
-        dot.layer?.backgroundColor = color.cgColor
-        dot.layer?.cornerRadius = 4
-        window.tab.accessoryView = fixedSizeAccessory(dot, side: 8)
+        guard let color = attentionColor ?? TabColor.color(named: tabColorName) else { return .idle }
+        return .marked(color)
     }
 
-    private func fixedSizeAccessory(_ content: NSView, side: CGFloat) -> NSView {
-        let holder = NSView()
-        content.translatesAutoresizingMaskIntoConstraints = false
-        holder.translatesAutoresizingMaskIntoConstraints = false
-        holder.addSubview(content)
-        NSLayoutConstraint.activate([
-            holder.widthAnchor.constraint(equalToConstant: side + 8),
-            holder.heightAnchor.constraint(equalToConstant: side + 4),
-            content.widthAnchor.constraint(equalToConstant: side),
-            content.heightAnchor.constraint(equalToConstant: side),
-            content.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
-            content.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
-        ])
-        return holder
+    func updateTabIndicator() {
+        host?.tabDidChange(self)
     }
 
     func promptForTabName() {
