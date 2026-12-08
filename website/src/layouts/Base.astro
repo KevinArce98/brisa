@@ -2,6 +2,7 @@
 import { Font } from 'astro:assets';
 import { ClientRouter } from 'astro:transitions';
 import Wind from '../components/Wind.astro';
+import { app } from '../config';
 import { themeCss, themes } from '../data/themes';
 import type { Dictionary } from '../i18n';
 import '../styles/global.css';
@@ -9,10 +10,45 @@ import '../styles/global.css';
 interface Props {
   t: Dictionary;
   title?: string;
+  indexable?: boolean;
 }
 
-const { t, title = t.meta.title } = Astro.props;
-const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site) : null;
+const { t, title = t.meta.title, indexable = true } = Astro.props;
+const site = Astro.site;
+const canonical = site && indexable ? new URL(Astro.url.pathname, site) : null;
+const ogImage = site ? new URL(t.meta.image, site) : null;
+const structuredData = site &&
+  canonical && {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebSite',
+        '@id': new URL('/#website', site),
+        name: app.name,
+        url: new URL('/', site),
+        inLanguage: ['es', 'en'],
+      },
+      {
+        '@type': 'SoftwareApplication',
+        name: app.name,
+        description: t.meta.description,
+        url: canonical,
+        inLanguage: t.lang,
+        applicationCategory: 'DeveloperApplication',
+        operatingSystem: `macOS ${app.minMacOS}+`,
+        softwareVersion: app.version,
+        fileSize: `${app.sizeMB} MB`,
+        downloadUrl: app.downloadUrl,
+        license: app.licenseUrl,
+        isAccessibleForFree: true,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+        author: { '@type': 'Person', name: app.author, url: app.authorUrl },
+        sameAs: [app.repoUrl],
+        image: ogImage,
+        screenshot: ogImage,
+      },
+    ],
+  };
 const themeIds = JSON.stringify(themes.map((theme) => theme.id));
 ---
 
@@ -27,22 +63,36 @@ const themeIds = JSON.stringify(themes.map((theme) => theme.id));
     <meta name="generator" content={Astro.generator} />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    {canonical && <link rel="canonical" href={canonical} />}
+    {!indexable && <meta name="robots" content="noindex" />}
     {
-      Astro.site && (
+      canonical && site && (
         <>
-          <link rel="alternate" hreflang="es" href={new URL('/', Astro.site)} />
-          <link rel="alternate" hreflang="en" href={new URL('/en/', Astro.site)} />
-          <link rel="alternate" hreflang="x-default" href={new URL('/', Astro.site)} />
+          <link rel="canonical" href={canonical} />
+          <link rel="alternate" hreflang="es" href={new URL('/', site)} />
+          <link rel="alternate" hreflang="en" href={new URL('/en/', site)} />
+          <link rel="alternate" hreflang="x-default" href={new URL('/', site)} />
           <meta property="og:url" content={canonical} />
-          <meta property="og:image" content={new URL('/apple-touch-icon.png', Astro.site)} />
         </>
       )
     }
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={app.name} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={t.meta.description} />
     <meta property="og:locale" content={t.lang === 'es' ? 'es_ES' : 'en_US'} />
+    <meta property="og:locale:alternate" content={t.lang === 'es' ? 'en_US' : 'es_ES'} />
+    {
+      ogImage && (
+        <>
+          <meta property="og:image" content={ogImage} />
+          <meta property="og:image:width" content="1200" />
+          <meta property="og:image:height" content="630" />
+          <meta property="og:image:alt" content={t.meta.imageAlt} />
+        </>
+      )
+    }
+    <meta name="twitter:card" content="summary_large_image" />
+    {structuredData && <script is:inline type="application/ld+json" set:html={JSON.stringify(structuredData)} />}
     <Font cssVariable="--font-anybody" preload />
     <Font cssVariable="--font-schibsted" preload />
     <Font cssVariable="--font-dm-mono" />

@@ -5,7 +5,7 @@ import { dictionaries } from '../i18n';
 const t = dictionaries.es;
 ---
 
-<Base t={t} title={`404 · ${t.notFound.title}`}>
+<Base t={t} title={`404 · ${t.notFound.title}`} indexable={false}>
   <main id="main" class="lost">
     <h1 class="block__title mono">{t.notFound.title}<span class="cursor" aria-hidden="true"></span></h1>
     <p class="block__lede">{t.notFound.text}</p>

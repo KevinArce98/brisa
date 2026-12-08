@@ -7,9 +7,11 @@ export const en: Dictionary = {
   otherLabel: 'ES',
   otherName: 'Español',
   meta: {
-    title: 'Brisa · The macOS terminal that arrives ready',
+    title: 'Brisa · Free, open-source terminal for macOS',
     description:
       'Brisa is a lightweight terminal for macOS with suggestions, syntax highlighting, a git prompt and Mac shortcuts built in. It installs nothing and never touches your .zshrc.',
+    image: '/og-en.png',
+    imageAlt: 'Brisa, the macOS terminal, with two panes: git history on the left and a prompt with suggestions on the right.',
   },
   skip: 'Skip to content',
   nav: {
@@ -25,7 +27,7 @@ export const en: Dictionary = {
     github: 'Brisa source code on GitHub',
   },
   opening: {
-    title: 'The terminal that arrives ready.',
+    title: 'The macOS terminal that arrives ready.',
     lede: 'Suggestions, highlighting, a git prompt and the Mac shortcuts you know, built in from the first launch. It installs nothing on your system and never touches your .zshrc.',
     chord: 'Press all three keys. Brisa’s command palette works on this page too.',
     chordTouch: 'Tap the keys. Brisa’s command palette works on this page too.',

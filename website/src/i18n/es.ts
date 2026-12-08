@@ -5,9 +5,11 @@ export const es = {
   otherLabel: 'EN',
   otherName: 'English',
   meta: {
-    title: 'Brisa · La terminal para macOS que ya viene lista',
+    title: 'Brisa · Terminal gratis y de código abierto para macOS',
     description:
       'Brisa es una terminal ligera para macOS con sugerencias, resaltado de sintaxis, prompt con git y los atajos del Mac ya integrados. No instala nada ni toca tu .zshrc.',
+    image: '/og-es.png',
+    imageAlt: 'Brisa, la terminal para macOS, con dos paneles: historial de git a la izquierda y un prompt con sugerencias a la derecha.',
   },
   skip: 'Saltar al contenido',
   nav: {
@@ -23,7 +25,7 @@ export const es = {
     github: 'Código de Brisa en GitHub',
   },
   opening: {
-    title: 'La terminal que ya viene lista.',
+    title: 'La terminal para macOS que ya viene lista.',
     lede: 'Sugerencias, resaltado, prompt con git y los atajos del Mac, integrados desde el primer arranque. No instala nada en tu sistema ni toca tu .zshrc.',
     chord: 'Pulsa las tres teclas. La paleta de comandos de Brisa también funciona en esta página.',
     chordTouch: 'Toca las teclas. La paleta de comandos de Brisa también funciona en esta página.',
