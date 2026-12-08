@@ -311,6 +311,7 @@ final class Pane: NSView, LocalProcessTerminalViewDelegate {
         let hostEnvironment = ProcessInfo.processInfo.environment
         var environment = Terminal.getEnvironmentVariables(termName: "xterm-256color")
         environment.append("TERM_PROGRAM=Brisa")
+        environment.append("BRISA_LANGUAGE=\(config.language.resolved.rawValue)")
         for passthrough in ["SSH_AUTH_SOCK", "TMPDIR", "__CF_USER_TEXT_ENCODING"] {
             if let value = hostEnvironment[passthrough] {
                 environment.append("\(passthrough)=\(value)")

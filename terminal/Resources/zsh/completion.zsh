@@ -6,7 +6,7 @@ zstyle ':completion:*' verbose yes
 zstyle ':completion:*' group-name ''
 zstyle ':completion:*:descriptions' format '%F{8}── %d ──%f'
 zstyle ':completion:*:messages' format '%F{yellow}%d%f'
-zstyle ':completion:*:warnings' format '%F{red}sin coincidencias%f'
+zstyle ':completion:*:warnings' format "%F{red}${_brisa_messages[no_matches]}%f"
 zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*' 'l:|=* r:|=*'
 zstyle ':completion:*' list-colors 'di=36' 'ln=35' 'ex=32' 'ma=30;46'
 zstyle ':completion:*:options' description yes

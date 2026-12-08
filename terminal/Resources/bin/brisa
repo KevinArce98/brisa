@@ -2,13 +2,12 @@
 emulate -L zsh
 setopt err_return no_unset
 
+typeset -A _brisa_messages
+messages=${0:A:h:h}/zsh/messages.zsh
+[[ -r $messages ]] && builtin source $messages
+
 usage() {
-  print -r -- "brisa [carpeta]               nueva pestaña / new tab
-brisa new-tab [carpeta]
-brisa new-window [carpeta]
-brisa split right|down [carpeta]
-brisa run <comando...>        ejecuta en una pestaña nueva / runs in a new tab
-brisa ssh <host>"
+  print -r -- ${_brisa_messages[cli_usage]:-"brisa [folder] | new-tab | new-window | split right|down | run <command...> | ssh <host>"}
 }
 
 action=new-tab
@@ -46,7 +45,7 @@ esac
 
 directory=${directory:A}
 if [[ $directory == *$'\n'* || $command_text == *[[:cntrl:]]* ]]; then
-  print -u2 -r -- "brisa: caracteres de control no admitidos / control characters are not supported"
+  print -u2 -r -- ${_brisa_messages[cli_control_characters]:-"brisa: control characters are not supported"}
   exit 65
 fi
 

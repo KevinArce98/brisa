@@ -1,3 +1,5 @@
+builtin source $BRISA_ZSH/messages.zsh
+
 (( $+functions[_zsh_autosuggest_start] )) || builtin source $BRISA_ZSH/vendor/zsh-autosuggestions/zsh-autosuggestions.zsh
 ZSH_AUTOSUGGEST_IGNORE_WIDGETS+=('_warp_original_*')
 
