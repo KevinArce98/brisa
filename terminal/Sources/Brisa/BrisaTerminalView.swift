@@ -72,6 +72,10 @@ final class BrisaTerminalView: LocalProcessTerminalView {
     private var mouseDownCell: (col: Int, row: Int)?
     private var wasFocusedOnMouseDown = false
     private(set) var shellRegionIsActive = false
+    var usesCompletionMenu = true
+    var suppressesCompletionMenu = false
+    private(set) var completionMenu: CompletionMenu?
+    private var completionToken: String?
 
     private enum ShellEdit: String {
         case place = "p", range = "r", line = "l", extend = "e"
@@ -124,7 +128,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         guard terminalReference !== source else { return }
         terminalReference = source
         source.registerOscHandler(code: BrisaTerminalView.shellIntegrationCode) { [weak self] payload in
-            self?.handleShellIntegration(String(decoding: payload.prefix(4096), as: UTF8.self))
+            self?.handleShellIntegration(String(decoding: payload.prefix(BrisaTerminalView.shellIntegrationPayloadLimit), as: UTF8.self))
         }
         source.registerOscHandler(code: 52) { [weak self] payload in
             guard payload.count <= BrisaTerminalView.clipboardPayloadLimit else { return }
@@ -133,6 +137,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
     }
 
     nonisolated private static let clipboardPayloadLimit = 4_000_000
+    nonisolated private static let shellIntegrationPayloadLimit = 512 * 1024
 
     nonisolated private func handleClipboardRequest(_ payload: [UInt8]) {
         guard let separator = payload.firstIndex(of: UInt8(ascii: ";")) else { return }
@@ -226,6 +231,13 @@ final class BrisaTerminalView: LocalProcessTerminalView {
                 guard let self else { return }
                 self.shellRegionIsActive = isActive
                 if isActive { self.selectNone() }
+            }
+        case "menu":
+            guard parts.count == 3 else { return }
+            let token = String(parts[1])
+            let candidates = CompletionCandidate.parse(parts[2].split(separator: ";", omittingEmptySubsequences: false))
+            Task { @MainActor [weak self] in
+                self?.presentCompletionMenu(token: token, candidates: candidates)
             }
         case "end":
             guard parts.count == 3, let exitStatus = Int(parts[1]), let seconds = Int(parts[2]) else { return }
@@ -434,6 +446,60 @@ final class BrisaTerminalView: LocalProcessTerminalView {
             reasons.append(localized("Contiene un borrado con rm.", "It contains a deletion with rm."))
         }
         return reasons.isEmpty ? nil : reasons.joined(separator: " ")
+    }
+
+    func handleCompletionMenuKey(_ event: NSEvent) -> Bool {
+        if let completionMenu, completionMenu.isVisible {
+            return completionMenu.handle(event) == .handled
+        }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard event.keyCode == 48, modifiers.isEmpty, usesCompletionMenu, !suppressesCompletionMenu,
+              supportsShellCursorMoves, isAtPrompt, !fullScreenProgramIsRunning else { return false }
+        let token = String((0..<8).map { _ in "abcdefghijklmnopqrstuvwxyz0123456789".randomElement()! })
+        completionToken = token
+        send(Array("\u{1b}[7774~\(token);".utf8))
+        return true
+    }
+
+    private func presentCompletionMenu(token: String, candidates: [CompletionCandidate]) {
+        guard token == completionToken, completionMenu == nil, !candidates.isEmpty,
+              let window, let caret = caretRectOnScreen() else {
+            if isAtPrompt { sendCompletionAnswer("x") }
+            return
+        }
+        let menu = CompletionMenu(candidates: candidates, font: font) { [weak self] outcome in
+            self?.completionMenuDidFinish(outcome)
+        }
+        completionMenu = menu
+        menu.show(below: caret, in: window)
+    }
+
+    private func completionMenuDidFinish(_ outcome: CompletionMenu.Outcome) {
+        completionMenu = nil
+        switch outcome {
+        case .accept(let index, let drillIntoDirectory):
+            if !drillIntoDirectory { completionToken = nil }
+            sendCompletionAnswer((drillIntoDirectory ? "d" : "") + "\(index)")
+        case .cancel:
+            completionToken = nil
+            sendCompletionAnswer("x")
+        }
+    }
+
+    private func sendCompletionAnswer(_ answer: String) {
+        send(Array("\u{1b}[7775~\(answer);".utf8))
+    }
+
+    private func caretRectOnScreen() -> NSRect? {
+        guard let window, let size = cellSize, let viewport = viewportSnapshot() else { return nil }
+        let top = CGFloat(viewport.cursor.y) * size.height
+        let local = NSRect(
+            x: CGFloat(viewport.cursor.x) * size.width,
+            y: isFlipped ? top : bounds.height - top - size.height,
+            width: size.width,
+            height: size.height
+        )
+        return window.convertToScreen(convert(local, to: nil))
     }
 
     override func mouseDown(with event: NSEvent) {

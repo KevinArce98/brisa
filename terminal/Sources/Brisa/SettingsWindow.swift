@@ -279,6 +279,7 @@ struct SettingsView: View {
             }
             Section(localized("Línea de comando", "Command line")) {
                 Toggle(localized("Clic mueve el cursor", "Click moves the cursor"), isOn: model.binding(\.clickMovesCursor))
+                Toggle(localized("Tab muestra un menú de completado", "Tab shows a completion menu"), isOn: model.binding(\.completionMenu))
                 Toggle(localized("Confirmar al pegar varias líneas, sudo o rm", "Confirm before pasting multiple lines, sudo or rm"), isOn: model.binding(\.confirmRiskyPaste))
                 Toggle(localized("Copiar al seleccionar", "Copy on select"), isOn: model.binding(\.copyOnSelect))
                 Picker(localized("Option como Meta", "Option as Meta"), selection: model.binding(\.optionAsMeta)) {

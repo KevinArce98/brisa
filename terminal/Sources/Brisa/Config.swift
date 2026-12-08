@@ -15,6 +15,7 @@ struct Config {
     var restoreSession = true
     var notifyAfterSeconds = 10
     var clickMovesCursor = true
+    var completionMenu = true
     var cursorShape = "bar"
     var cursorBlinks = true
     var confirmClose = true
@@ -245,6 +246,7 @@ struct Config {
             "restore_session": restoreSession,
             "notify_after_seconds": notifyAfterSeconds,
             "click_moves_cursor": clickMovesCursor,
+            "completion_menu": completionMenu,
             "cursor_shape": cursorShape,
             "cursor_blinks": cursorBlinks,
             "confirm_close": confirmClose,
@@ -492,6 +494,7 @@ struct Config {
         if let restore = root["restore_session"] as? Bool { config.restoreSession = restore }
         if let seconds = root["notify_after_seconds"] as? Int { config.notifyAfterSeconds = seconds }
         if let clickMoves = root["click_moves_cursor"] as? Bool { config.clickMovesCursor = clickMoves }
+        if let completionMenu = root["completion_menu"] as? Bool { config.completionMenu = completionMenu }
         if let shape = root["cursor_shape"] as? String {
             if cursorShapes.contains(shape) {
                 config.cursorShape = shape
@@ -593,6 +596,7 @@ struct Config {
           "restore_session": true,
           "notify_after_seconds": \(defaults.notifyAfterSeconds),
           "click_moves_cursor": true,
+          "completion_menu": true,
           "cursor_shape": "\(defaults.cursorShape)",
           "cursor_blinks": true,
           "language": "system",

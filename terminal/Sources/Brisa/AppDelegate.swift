@@ -148,6 +148,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         guard let controller = controllers.first(where: { $0.window === event.window }),
               controller.focusedTerminal?.hasMarkedText() != true else { return false }
+        if controller.focusedTerminal?.handleCompletionMenuKey(event) == true {
+            return true
+        }
         guard let chord = Chord.from(event), let action = config.bindings[chord] else {
             controller.broadcast(keyEvent: event)
             return false
@@ -555,6 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             ("Renderizado por GPU (Metal)", "GPU rendering (Metal)", \.gpuRendering),
             ("Ocultar terminal rápida al perder el foco", "Hide quick terminal when it loses focus", \.quickTerminalAutohide),
             ("Clic mueve el cursor", "Click moves the cursor", \.clickMovesCursor),
+            ("Menú de completado con Tab", "Tab completion menu", \.completionMenu),
         ]
         return toggles.map { spanish, english, keyPath in
             let state = config[keyPath: keyPath] ? localized("activado", "on") : localized("desactivado", "off")

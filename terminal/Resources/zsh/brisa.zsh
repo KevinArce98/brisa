@@ -34,6 +34,7 @@ _brisa_report_directory
 builtin source $BRISA_ZSH/markers.zsh
 builtin source $BRISA_ZSH/directories.zsh
 builtin source $BRISA_ZSH/completion.zsh
+builtin source $BRISA_ZSH/completion-menu.zsh
 builtin source $BRISA_ZSH/images.zsh
 
 (( $+functions[_zsh_autosuggest_start] )) && _zsh_autosuggest_start

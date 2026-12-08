@@ -77,7 +77,10 @@ final class Pane: NSView, LocalProcessTerminalViewDelegate {
         }
     }
     var isBroadcasting = false {
-        didSet { updateBroadcastBorder() }
+        didSet {
+            updateBroadcastBorder()
+            terminal.suppressesCompletionMenu = isBroadcasting
+        }
     }
     var hasShellIntegration: Bool { shellKind != .other }
 
@@ -296,6 +299,7 @@ final class Pane: NSView, LocalProcessTerminalViewDelegate {
         terminal.selectedTextBackgroundColor = config.selection
         terminal.changeScrollback(config.scrollback)
         terminal.clickMovesCursor = config.clickMovesCursor
+        terminal.usesCompletionMenu = config.completionMenu
         terminal.confirmsRiskyPaste = config.confirmRiskyPaste
         failureGutter.frame = NSRect(x: max(config.padding - 5, 1), y: 0, width: 2, height: bounds.height)
         failureGutter.topInset = config.padding
