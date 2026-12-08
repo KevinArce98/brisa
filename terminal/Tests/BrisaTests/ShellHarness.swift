@@ -7,6 +7,7 @@ struct LineEditorState: Equatable {
     var cursor: Int
     var mark: Int
     var regionIsActive: Bool
+    var suggestion = ""
 
     var selectedText: String? {
         guard regionIsActive else { return nil }
@@ -39,11 +40,12 @@ final class ShellHarness {
         let startup = """
         \(usesBrisaPrompt ? "" : "BRISA_PROMPT=0\nPROMPT='$ '")
         HISTFILE=/dev/null
-        _harness_report_state() {
-          print -rn -- "$REGION_ACTIVE"$'\\0'"$MARK"$'\\0'"$CURSOR"$'\\0'"$BUFFER" >| \(stateFile.path)
+        HISTSIZE=100
+        orig-harness-report-state() {
+          print -rn -- "$REGION_ACTIVE"$'\\0'"$MARK"$'\\0'"$CURSOR"$'\\0'"$POSTDISPLAY"$'\\0'"$BUFFER" >| \(stateFile.path)
         }
-        zle -N _harness_report_state
-        bindkey '^[[7799~' _harness_report_state
+        zle -N orig-harness-report-state
+        bindkey '^[[7799~' orig-harness-report-state
         \(zshrc)
         """
         try startup.write(to: home.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
@@ -114,11 +116,12 @@ final class ShellHarness {
         var parts: [Substring] = []
         waitUntil {
             guard let data = try? Data(contentsOf: stateFile) else { return false }
-            parts = String(decoding: data, as: UTF8.self).split(separator: "\0", maxSplits: 3, omittingEmptySubsequences: false)
-            return parts.count == 4
+            parts = String(decoding: data, as: UTF8.self).split(separator: "\0", maxSplits: 4, omittingEmptySubsequences: false)
+            return parts.count == 5
         }
-        guard parts.count == 4, let mark = Int(parts[1]), let cursor = Int(parts[2]) else { return nil }
-        return LineEditorState(buffer: String(parts[3]), cursor: cursor, mark: mark, regionIsActive: parts[0] == "1")
+        guard parts.count == 5, let mark = Int(parts[1]), let cursor = Int(parts[2]) else { return nil }
+        return LineEditorState(buffer: String(parts[4]), cursor: cursor, mark: mark, regionIsActive: parts[0] == "1",
+                               suggestion: String(parts[3]))
     }
 
     func waitForState(_ matches: (LineEditorState) -> Bool) -> LineEditorState? {

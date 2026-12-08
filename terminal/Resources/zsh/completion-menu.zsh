@@ -127,6 +127,8 @@ brisa-complete-menu() {
       zle $_brisa_menu_fallback
       return
     fi
+    POSTDISPLAY=
+    zle -R
     _brisa_menu_publish $token
     _brisa_menu_await || return 0
     zle _brisa_menu_insert
@@ -149,4 +151,4 @@ for _brisa_keymap in emacs viins vicmd; do
   bindkey -M $_brisa_keymap '^[[7775~' brisa-ignore-menu-answer
 done
 unset _brisa_keymap
-ZSH_AUTOSUGGEST_IGNORE_WIDGETS+=(brisa-complete-menu brisa-ignore-menu-answer)
+ZSH_AUTOSUGGEST_IGNORE_WIDGETS+=(brisa-ignore-menu-answer)
