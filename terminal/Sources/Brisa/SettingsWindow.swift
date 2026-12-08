@@ -252,6 +252,14 @@ struct SettingsView: View {
                 )
                 Toggle(localized("Renderizado por GPU (Metal, experimental)", "GPU rendering (Metal, experimental)"), isOn: model.binding(\.gpuRendering))
             }
+            Section(localized("Pestañas", "Tabs")) {
+                Picker(localized("Posición", "Position"), selection: model.binding(\.tabPosition)) {
+                    Text(localized("Arriba", "Top")).tag("top")
+                    Text(localized("A un lado", "Side")).tag("side")
+                }
+                .pickerStyle(.segmented)
+                Toggle(localized("Mostrar la barra con una sola pestaña", "Show the bar with a single tab"), isOn: model.binding(\.alwaysShowTabBar))
+            }
         }
         .formStyle(.grouped)
     }
@@ -279,6 +287,7 @@ struct SettingsView: View {
             }
             Section(localized("Línea de comando", "Command line")) {
                 Toggle(localized("Clic mueve el cursor", "Click moves the cursor"), isOn: model.binding(\.clickMovesCursor))
+                Toggle(localized("Tab muestra un menú de completado", "Tab shows a completion menu"), isOn: model.binding(\.completionMenu))
                 Toggle(localized("Confirmar al pegar varias líneas, sudo o rm", "Confirm before pasting multiple lines, sudo or rm"), isOn: model.binding(\.confirmRiskyPaste))
                 Toggle(localized("Copiar al seleccionar", "Copy on select"), isOn: model.binding(\.copyOnSelect))
                 Picker(localized("Option como Meta", "Option as Meta"), selection: model.binding(\.optionAsMeta)) {

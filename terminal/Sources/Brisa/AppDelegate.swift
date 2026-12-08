@@ -2,7 +2,8 @@ import AppKit
 import SwiftTerm
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
-    private var controllers: [TerminalWindowController] = []
+    private var tabs: [TerminalTab] = []
+    private var windowControllers: [TerminalWindowController] = []
     private var keyMonitor: Any?
     private var config = Config()
     private let notifier = Notifier()
@@ -11,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var settingsWindowController: SettingsWindowController?
     private let palette = CommandPaletteController()
     private let quickTerminalHotkey = GlobalHotkey()
-    private weak var quickTerminal: TerminalWindowController?
+    private weak var quickTerminal: TerminalTab?
     private var applicationBeforeQuickTerminal: NSRunningApplication?
     private var configSaveIsScheduled = false
     private var hotkeyProblemWasShown = false
@@ -24,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var pendingConfirmations = Set<String>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSWindow.allowsAutomaticWindowTabbing = true
+        NSWindow.allowsAutomaticWindowTabbing = false
         Config.registerBundledFonts()
         let loaded = Config.load()
         config = loaded.config
@@ -33,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         notifier.start()
         notifier.onActivate = { [weak self] paneID in
             NSApp.activate(ignoringOtherApps: true)
-            _ = self?.controllers.contains { $0.focusPane(withID: paneID) }
+            _ = self?.tabs.contains { $0.focusPane(withID: paneID) }
         }
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -129,10 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if config.confirmClose, !CloseConfirmation.confirm(commands: controllers.flatMap(\.runningCommands)) {
+        if config.confirmClose, !CloseConfirmation.confirm(commands: tabs.flatMap(\.runningCommands)) {
             return .terminateCancel
         }
-        controllers.forEach { $0.closeIsConfirmed = true }
+        windowControllers.forEach { $0.closeIsConfirmed = true }
         flushConfigSave()
         saveSession(includingScrollback: config.restoreSession && config.restoreScrollback)
         SecureInput.set(false)
@@ -140,14 +141,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return .terminateNow
     }
 
-    private var activeController: TerminalWindowController? {
-        controllers.first { $0.window === NSApp.keyWindow }
-            ?? controllers.first { $0.window === NSApp.mainWindow }
+    private var activeController: TerminalTab? {
+        for window in [NSApp.keyWindow, NSApp.mainWindow].compactMap({ $0 }) {
+            if let tab = tabs.first(where: { $0.isSelected && $0.window === window }) { return tab }
+        }
+        return nil
     }
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
-        guard let controller = controllers.first(where: { $0.window === event.window }),
+        guard let controller = tabs.first(where: { $0.isSelected && $0.window === event.window }),
               controller.focusedTerminal?.hasMarkedText() != true else { return false }
+        if controller.focusedTerminal?.handleCompletionMenuKey(event) == true {
+            return true
+        }
         guard let chord = Chord.from(event), let action = config.bindings[chord] else {
             controller.broadcast(keyEvent: event)
             return false
@@ -173,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @discardableResult
-    private func perform(_ actionName: String, in controller: TerminalWindowController?) -> Bool {
+    private func perform(_ actionName: String, in controller: TerminalTab?) -> Bool {
         switch actionName {
         case "copy":
             guard let terminal = controller?.focusedTerminal else { return false }
@@ -212,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "close_pane":
             controller?.closeActivePane()
         case "close_tab":
-            controller?.window?.performClose(nil)
+            if let controller { controller.host?.close(controller) }
         case "split_right":
             controller?.split(sideBySide: true)
         case "split_down":
@@ -222,9 +228,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "focus_previous_pane":
             controller?.focusAdjacentPane(forward: false)
         case "next_tab":
-            controller?.window?.selectNextTab(nil)
+            controller?.host?.selectAdjacentTab(forward: true)
         case "previous_tab":
-            controller?.window?.selectPreviousTab(nil)
+            controller?.host?.selectAdjacentTab(forward: false)
         case "font_bigger":
             controller?.activePane?.changeFontSize(by: 1)
         case "font_smaller":
@@ -292,7 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func performMenuAction(_ sender: NSMenuItem) {
         guard let actionName = sender.representedObject as? String else { return }
-        let keyWindowIsTerminal = controllers.contains { $0.window === NSApp.keyWindow }
+        let keyWindowIsTerminal = windowControllers.contains { $0.window === NSApp.keyWindow }
         if !keyWindowIsTerminal, let keyWindow = NSApp.keyWindow {
             let appLevelActions: Set<String> = [
                 "new_tab", "new_window", "open_config", "reload_config", "toggle_quick_terminal",
@@ -343,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         applyConfig(updated, save: true)
     }
 
-    private func runSnippet(named name: String, in controller: TerminalWindowController?) -> Bool {
+    private func runSnippet(named name: String, in controller: TerminalTab?) -> Bool {
         guard let snippet = config.snippets.first(where: { $0.name == name }), let pane = controller?.activePane else {
             return false
         }
@@ -422,7 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         config.quickTerminalAnimates && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    private func showQuickTerminal(_ controller: TerminalWindowController) {
+    private func showQuickTerminal(_ controller: TerminalTab) {
         guard let window = controller.window else { return }
         let frames = quickTerminalFrames()
         NSApp.activate(ignoringOtherApps: true)
@@ -447,7 +453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         controller.focusActivePane()
     }
 
-    private func hideQuickTerminal(_ controller: TerminalWindowController, restoresPreviousApplication: Bool) {
+    private func hideQuickTerminal(_ controller: TerminalTab, restoresPreviousApplication: Bool) {
         guard let window = controller.window, window.isVisible else { return }
         let previous = applicationBeforeQuickTerminal
         applicationBeforeQuickTerminal = nil
@@ -497,7 +503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         showQuickTerminal(controller)
     }
 
-    private func quickTerminalDidResignKey(_ controller: TerminalWindowController) {
+    private func quickTerminalDidResignKey(_ controller: TerminalTab) {
         guard config.quickTerminalAutohide, !quickTerminalIsAnimating else { return }
         DispatchQueue.main.async { [weak self, weak controller] in
             guard let self, let controller, let window = controller.window, window.isVisible, !window.isKeyWindow,
@@ -513,7 +519,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private func openSSHTab(host: String, from controller: TerminalWindowController?) {
+    private func openSSHTab(host: String, from controller: TerminalTab?) {
         openTerminal(
             layout: .pane(directory: nil),
             asTabOf: controller,
@@ -522,7 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         )
     }
 
-    private func sshItems(for controller: TerminalWindowController?) -> [PaletteItem] {
+    private func sshItems(for controller: TerminalTab?) -> [PaletteItem] {
         SSHHosts.configured().map { host in
             PaletteItem(title: "SSH: \(host)", detail: "~/.ssh/config", symbol: "network") { [weak self] in
                 self?.openSSHTab(host: host, from: controller)
@@ -530,7 +536,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private func showSSHPalette(for controller: TerminalWindowController?) {
+    private func showSSHPalette(for controller: TerminalTab?) {
         let items = sshItems(for: controller)
         guard !items.isEmpty else {
             let alert = NSAlert()
@@ -555,6 +561,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             ("Renderizado por GPU (Metal)", "GPU rendering (Metal)", \.gpuRendering),
             ("Ocultar terminal rápida al perder el foco", "Hide quick terminal when it loses focus", \.quickTerminalAutohide),
             ("Clic mueve el cursor", "Click moves the cursor", \.clickMovesCursor),
+            ("Menú de completado con Tab", "Tab completion menu", \.completionMenu),
+            ("Mostrar la barra con una sola pestaña", "Show the tab bar with a single tab", \.alwaysShowTabBar),
         ]
         return toggles.map { spanish, english, keyPath in
             let state = config[keyPath: keyPath] ? localized("activado", "on") : localized("desactivado", "off")
@@ -564,7 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private func showPalette(for controller: TerminalWindowController?) {
+    private func showPalette(for controller: TerminalTab?) {
         var items: [PaletteItem] = []
 
         for action in SettingsModel.shortcutActions where action.name != "command_palette" {
@@ -627,13 +635,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         items.append(PaletteItem(title: localized("Color de pestaña: ninguno", "Tab color: none"), detail: "", symbol: "circle") {
             controller?.setTabColor(named: nil)
         })
+        let tabsOnSide = config.tabPosition == "side"
+        items.append(PaletteItem(
+            title: tabsOnSide ? localized("Mover las pestañas arriba", "Move tabs to the top") : localized("Mover las pestañas a un lado", "Move tabs to the side"),
+            detail: "",
+            symbol: tabsOnSide ? "rectangle.topthird.inset.filled" : "sidebar.left"
+        ) { [weak self] in
+            self?.updateConfig { $0.tabPosition = tabsOnSide ? "top" : "side" }
+        })
 
-        for candidate in controllers where !candidate.isQuickTerminal {
-            let title = candidate.window?.title ?? "Brisa"
+        for candidate in tabs where !candidate.isQuickTerminal {
+            let title = candidate.title
             let detail = candidate.activePane?.currentDirectory ?? ""
             items.append(PaletteItem(title: localized("Ir a pestaña: \(title)", "Go to tab: \(title)"), detail: detail, symbol: "macwindow") {
-                candidate.window?.makeKeyAndOrderFront(nil)
-                candidate.focusActivePane()
+                candidate.reveal()
             })
         }
 
@@ -749,7 +764,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard response == .alertSecondButtonReturn else { return }
         }
 
-        let target = activeController.flatMap { $0.isQuickTerminal ? nil : $0 } ?? controllers.first { !$0.isQuickTerminal }
+        let target = activeController.flatMap { $0.isQuickTerminal ? nil : $0 } ?? tabs.first { !$0.isQuickTerminal }
         switch action {
         case "split-right", "split-down":
             guard let target else {
@@ -814,7 +829,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if languageChanged {
             settingsWindowController?.updateTitle()
         }
-        controllers.forEach { $0.apply(config) }
+        windowControllers.forEach { $0.apply(config) }
         if quickTerminalChanged {
             hotkeyProblemWasShown = false
             registerQuickTerminalHotkey()
@@ -844,11 +859,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         configWatcher.remember()
     }
 
-    private func selectTab(_ number: Int, in controller: TerminalWindowController?) {
-        guard let tabs = controller?.window?.tabGroup?.windows, !tabs.isEmpty else { return }
-        let index = number == 9 ? tabs.count - 1 : number - 1
-        guard tabs.indices.contains(index) else { return }
-        tabs[index].makeKeyAndOrderFront(nil)
+    private func selectTab(_ number: Int, in controller: TerminalTab?) {
+        guard let host = controller?.host,
+              let index = TabShortcuts.index(forTabNumber: number, tabCount: host.tabs.count) else { return }
+        host.selectTab(at: index)
     }
 
     private func reloadConfig(showsProblems: Bool = true) {
@@ -873,86 +887,107 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @discardableResult
     private func openTerminal(
         layout: LayoutNode,
-        asTabOf parent: TerminalWindowController?,
+        asTabOf parent: TerminalTab?,
         frame: NSRect?,
         isQuickTerminal: Bool = false,
         profileName: String? = nil,
         initialCommand: String? = nil,
         restoresScrollback: Bool = false
-    ) -> TerminalWindowController {
-        let controller = TerminalWindowController(
+    ) -> TerminalTab {
+        let tab = TerminalTab(
             layout: layout,
             config: config,
-            frame: frame,
             isQuickTerminal: isQuickTerminal,
             profileName: profileName,
             initialCommand: initialCommand,
             restoresScrollback: restoresScrollback
         )
-        controller.onProgramNotification = { [weak self, weak controller] pane, title, body in
-            guard let self, let controller, self.config.programNotifications else { return }
-            let userIsWatching = NSApp.isActive && controller.window?.isKeyWindow == true && controller.activePane === pane
-            guard !userIsWatching else { return }
+        tab.onProgramNotification = { [weak self, weak tab] pane, title, body in
+            guard let self, let tab, self.config.programNotifications else { return }
+            guard !(tab.isVisibleToUser && tab.activePane === pane) else { return }
             self.notifier.programNotification(title: title.isEmpty ? pane.title : title, body: body, paneID: pane.paneID)
         }
-        controller.onProgressChange = { [weak self] in
-            DockProgress.show(self?.controllers.flatMap(\.panes).compactMap(\.progress).first)
+        tab.onProgressChange = { [weak self] in
+            DockProgress.show(self?.tabs.flatMap(\.panes).compactMap(\.progress).first)
         }
-        controller.onResignKey = { [weak self] resigned in
-            if resigned.isQuickTerminal {
-                self?.quickTerminalDidResignKey(resigned)
-            }
-        }
-        controller.onClose = { [weak self] closed in
-            self?.controllers.removeAll { $0 === closed }
+        tab.onClose = { [weak self] closed in
+            self?.tabs.removeAll { $0 === closed }
             self?.scheduleSessionSave()
             self?.refreshTitlesSoon()
         }
-        controller.onNewTabRequest = { [weak self] requester in
-            self?.openTerminal(
-                layout: .pane(directory: requester.activePane?.currentDirectory),
-                asTabOf: requester,
-                frame: nil
-            )
-        }
-        controller.onStateChange = { [weak self] in
+        tab.onStateChange = { [weak self] in
             self?.scheduleSessionSave()
         }
-        controller.onCommandFinished = { [weak self] source, pane, command, exitStatus, seconds in
+        tab.onCommandFinished = { [weak self] source, pane, command, exitStatus, seconds in
             self?.commandFinished(in: source, pane: pane, command: command, exitStatus: exitStatus, seconds: seconds)
         }
-        controllers.append(controller)
+        tabs.append(tab)
 
-        if let window = controller.window {
-            if let parentWindow = parent?.window, parent?.isQuickTerminal != true {
-                parentWindow.addTabbedWindow(window, ordered: .above)
-            }
+        if let parent, let host = parent.host, !parent.isQuickTerminal, !isQuickTerminal {
+            host.add(tab, after: parent)
+            host.window?.makeKeyAndOrderFront(nil)
+            tab.focusActivePane()
+        } else {
+            let host = makeWindowController(frame: frame, isQuickTerminal: isQuickTerminal)
+            host.add(tab)
             if !isQuickTerminal {
-                window.makeKeyAndOrderFront(nil)
-                controller.focusActivePane()
+                host.window?.makeKeyAndOrderFront(nil)
+                tab.focusActivePane()
             }
         }
         scheduleSessionSave()
         refreshTitlesSoon()
-        return controller
+        return tab
+    }
+
+    private func makeWindowController(frame: NSRect?, isQuickTerminal: Bool) -> TerminalWindowController {
+        let host = TerminalWindowController(config: config, frame: frame, isQuickTerminal: isQuickTerminal)
+        host.onClose = { [weak self] closed in
+            self?.windowControllers.removeAll { $0 === closed }
+            self?.scheduleSessionSave()
+        }
+        host.onNewTabRequest = { [weak self] requester in
+            self?.openTerminal(
+                layout: .pane(directory: requester.activePane?.currentDirectory),
+                asTabOf: requester,
+                frame: nil,
+                profileName: requester.profileIsManual ? requester.profileName : nil
+            )
+        }
+        host.onResignKey = { [weak self] resigned in
+            if resigned.isQuickTerminal, let tab = resigned.tabs.first {
+                self?.quickTerminalDidResignKey(tab)
+            }
+        }
+        host.onStateChange = { [weak self] in
+            self?.scheduleSessionSave()
+        }
+        host.onSidebarWidthChange = { [weak self] width in
+            guard let self else { return }
+            self.config.tabSidebarWidth = width
+            self.windowControllers.forEach { $0.setSidebarWidth(width) }
+            self.settingsWindowController?.replaceConfig(self.config)
+            self.scheduleConfigSave()
+        }
+        windowControllers.append(host)
+        return host
     }
 
     private func refreshTitlesSoon() {
         DispatchQueue.main.async { [weak self] in
-            self?.controllers.forEach { $0.updateTitle() }
+            self?.tabs.forEach { $0.updateTitle() }
         }
     }
 
     private func commandFinished(
-        in controller: TerminalWindowController,
+        in controller: TerminalTab,
         pane: Pane,
         command: String,
         exitStatus: Int,
         seconds: Int
     ) {
         guard config.notifyAfterSeconds > 0, seconds >= config.notifyAfterSeconds else { return }
-        let userIsWatching = NSApp.isActive && controller.window?.isKeyWindow == true
-        guard !userIsWatching else { return }
+        guard !controller.isVisibleToUser else { return }
 
         notifier.commandFinished(command: command, exitStatus: exitStatus, seconds: seconds, paneID: pane.paneID)
         if !NSApp.isActive {
@@ -976,28 +1011,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if includingScrollback {
             try? FileManager.default.removeItem(at: Pane.scrollbackDirectory)
         }
-        var savedWindows: [SessionWindow] = []
-        var visited = Set<ObjectIdentifier>()
-
-        for controller in controllers where !controller.isQuickTerminal {
-            guard let window = controller.window, !visited.contains(ObjectIdentifier(window)) else { continue }
-            let group = window.tabGroup?.windows ?? [window]
-            group.forEach { visited.insert(ObjectIdentifier($0)) }
-
-            let tabControllers = group.compactMap { tabWindow in
-                controllers.first { $0.window === tabWindow }
-            }
-            let selected = window.tabGroup?.selectedWindow.flatMap { group.firstIndex(of: $0) } ?? 0
-            savedWindows.append(SessionWindow(
-                frame: NSStringFromRect(window.frame),
-                tabs: tabControllers.map { $0.snapshot(savingScrollback: includingScrollback) },
-                selectedTab: selected,
-                tabNames: tabControllers.map(\.customTitle),
-                tabColors: tabControllers.map(\.tabColorName),
-                tabProfiles: tabControllers.map { $0.profileIsManual ? $0.profileName : nil }
-            ))
-        }
-
+        let savedWindows = windowControllers
+            .filter { !$0.isQuickTerminal && !$0.tabs.isEmpty }
+            .map { $0.sessionWindow(savingScrollback: includingScrollback) }
         Session(windows: savedWindows).save()
     }
 
@@ -1007,8 +1023,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         defer { try? FileManager.default.removeItem(at: Pane.scrollbackDirectory) }
 
         for savedWindow in session.windows where !savedWindow.tabs.isEmpty {
-            var previous: TerminalWindowController?
-            var opened: [TerminalWindowController] = []
+            var previous: TerminalTab?
+            var opened: [TerminalTab] = []
             for (index, layout) in savedWindow.tabs.enumerated() {
                 var profileName: String?
                 if let profiles = savedWindow.tabProfiles, profiles.indices.contains(index) {
@@ -1033,8 +1049,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 opened.append(controller)
             }
             if opened.indices.contains(savedWindow.selectedTab) {
-                opened[savedWindow.selectedTab].window?.makeKeyAndOrderFront(nil)
-                opened[savedWindow.selectedTab].focusActivePane()
+                opened[savedWindow.selectedTab].reveal()
             }
             restoredAny = true
         }

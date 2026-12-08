@@ -15,7 +15,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         var commandIsRunning = false
         var isAtPrompt = false
         var runningCommand = ""
-        var promptStart: (col: Int, row: Int)?
+        var inputStart: (col: Int, row: Int)?
         var clipboardReadIsAllowed = false
         var pendingFullCommand: String?
         var commands: [CommandRecord] = []
@@ -27,7 +27,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         let fullText: String?
     }
 
-    private struct ViewportSnapshot {
+    struct ViewportSnapshot {
         let topRow: Int
         let trimmedLines: Int
         let rows: Int
@@ -69,7 +69,17 @@ final class BrisaTerminalView: LocalProcessTerminalView {
     nonisolated var lastCommand: CommandRecord? { withState { $0.commands.last } }
 
     private var mouseDownLocation: NSPoint?
+    private var mouseDownCell: (col: Int, row: Int)?
     private var wasFocusedOnMouseDown = false
+    private(set) var shellRegionIsActive = false
+    var usesCompletionMenu = true
+    var suppressesCompletionMenu = false
+    private(set) var completionMenu: CompletionMenu?
+    private var completionToken: String?
+
+    private enum ShellEdit: String {
+        case place = "p", range = "r", line = "l", extend = "e"
+    }
 
     nonisolated private func withState<Value>(_ body: (inout ShellState) -> Value) -> Value {
         stateLock.lock()
@@ -89,7 +99,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         return terminal.terminalLock.withLock { body(terminal) }
     }
 
-    private func viewportSnapshot() -> ViewportSnapshot? {
+    func viewportSnapshot() -> ViewportSnapshot? {
         readTerminal { terminal in
             ViewportSnapshot(
                 topRow: terminal.buffer.yDisp,
@@ -118,7 +128,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         guard terminalReference !== source else { return }
         terminalReference = source
         source.registerOscHandler(code: BrisaTerminalView.shellIntegrationCode) { [weak self] payload in
-            self?.handleShellIntegration(String(decoding: payload.prefix(4096), as: UTF8.self))
+            self?.handleShellIntegration(String(decoding: payload.prefix(BrisaTerminalView.shellIntegrationPayloadLimit), as: UTF8.self))
         }
         source.registerOscHandler(code: 52) { [weak self] payload in
             guard payload.count <= BrisaTerminalView.clipboardPayloadLimit else { return }
@@ -127,6 +137,7 @@ final class BrisaTerminalView: LocalProcessTerminalView {
     }
 
     nonisolated private static let clipboardPayloadLimit = 4_000_000
+    nonisolated private static let shellIntegrationPayloadLimit = 512 * 1024
 
     nonisolated private func handleClipboardRequest(_ payload: [UInt8]) {
         guard let separator = payload.firstIndex(of: UInt8(ascii: ";")) else { return }
@@ -172,12 +183,15 @@ final class BrisaTerminalView: LocalProcessTerminalView {
 
         switch kind {
         case "prompt":
-            let location = terminalReference?.getCursorLocation()
+            let inputStart = terminalReference.map { terminal in
+                let cursor = terminal.getCursorLocation()
+                return (cursor.x, terminal.buffer.yDisp + cursor.y + terminal.buffer.totalLinesTrimmed)
+            }
             withState { state in
                 state.isAtPrompt = true
                 state.commandIsRunning = false
-                if let location {
-                    state.promptStart = (location.x, location.y)
+                if let inputStart {
+                    state.inputStart = inputStart
                 }
             }
             Task { @MainActor [weak self] in
@@ -205,10 +219,25 @@ final class BrisaTerminalView: LocalProcessTerminalView {
             }
             let firstWord = command.split(separator: " ").first.map(String.init) ?? ""
             Task { @MainActor [weak self] in
+                self?.shellRegionIsActive = false
                 if BrisaTerminalView.screenClearingCommands.contains(firstWord) {
                     self?.clearFailureMarks()
                 }
                 self?.onCommandStarted?()
+            }
+        case "region":
+            let isActive = parts.count > 1 && parts[1] == "1"
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.shellRegionIsActive = isActive
+                if isActive { self.selectNone() }
+            }
+        case "menu":
+            guard parts.count == 3 else { return }
+            let token = String(parts[1])
+            let candidates = CompletionCandidate.parse(parts[2].split(separator: ";", omittingEmptySubsequences: false))
+            Task { @MainActor [weak self] in
+                self?.presentCompletionMenu(token: token, candidates: candidates)
             }
         case "end":
             guard parts.count == 3, let exitStatus = Int(parts[1]), let seconds = Int(parts[2]) else { return }
@@ -419,28 +448,100 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         return reasons.isEmpty ? nil : reasons.joined(separator: " ")
     }
 
+    func handleCompletionMenuKey(_ event: NSEvent) -> Bool {
+        if let completionMenu, completionMenu.isVisible {
+            return completionMenu.handle(event) == .handled
+        }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard event.keyCode == 48, modifiers.isEmpty, usesCompletionMenu, !suppressesCompletionMenu,
+              supportsShellCursorMoves, isAtPrompt, !fullScreenProgramIsRunning else { return false }
+        let token = String((0..<8).map { _ in "abcdefghijklmnopqrstuvwxyz0123456789".randomElement()! })
+        completionToken = token
+        send(Array("\u{1b}[7774~\(token);".utf8))
+        return true
+    }
+
+    private func presentCompletionMenu(token: String, candidates: [CompletionCandidate]) {
+        guard token == completionToken, completionMenu == nil, !candidates.isEmpty,
+              let window, let caret = caretRectOnScreen() else {
+            if isAtPrompt { sendCompletionAnswer("x") }
+            return
+        }
+        let menu = CompletionMenu(candidates: candidates, font: font) { [weak self] outcome in
+            self?.completionMenuDidFinish(outcome)
+        }
+        completionMenu = menu
+        menu.show(below: caret, in: window)
+    }
+
+    private func completionMenuDidFinish(_ outcome: CompletionMenu.Outcome) {
+        completionMenu = nil
+        switch outcome {
+        case .accept(let index, let drillIntoDirectory):
+            if !drillIntoDirectory { completionToken = nil }
+            sendCompletionAnswer((drillIntoDirectory ? "d" : "") + "\(index)")
+        case .cancel:
+            completionToken = nil
+            sendCompletionAnswer("x")
+        }
+    }
+
+    private func sendCompletionAnswer(_ answer: String) {
+        send(Array("\u{1b}[7775~\(answer);".utf8))
+    }
+
+    private func caretRectOnScreen() -> NSRect? {
+        guard let window, let size = cellSize, let viewport = viewportSnapshot() else { return nil }
+        let top = CGFloat(viewport.cursor.y) * size.height
+        let local = NSRect(
+            x: CGFloat(viewport.cursor.x) * size.width,
+            y: isFlipped ? top : bounds.height - top - size.height,
+            width: size.width,
+            height: size.height
+        )
+        return window.convertToScreen(convert(local, to: nil))
+    }
+
     override func mouseDown(with event: NSEvent) {
+        let hadTerminalSelection = selectionActive
         mouseDownLocation = event.locationInWindow
+        mouseDownCell = bufferCell(at: event.locationInWindow)
         wasFocusedOnMouseDown = window?.firstResponder === self
         super.mouseDown(with: event)
         onFocusRequest?()
 
         let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
-        if event.clickCount == 2, modifiers.isEmpty, let cell = cell(at: event.locationInWindow) {
-            selectToken(at: cell)
+        switch (event.clickCount, modifiers) {
+        case (2, []):
+            if let cell = cell(at: event.locationInWindow) { selectToken(at: cell) }
+        case (3, []):
+            if let target = mouseDownCell { sendShellEdit(.line, from: target, to: target) }
+        case (1, [.shift]) where shellRegionIsActive || !hadTerminalSelection:
+            if let target = mouseDownCell { sendShellEdit(.extend, from: target, to: target) }
+        default:
+            break
         }
     }
 
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
-        defer { mouseDownLocation = nil }
+        defer {
+            mouseDownLocation = nil
+            mouseDownCell = nil
+        }
 
         guard event.clickCount == 1, let pressed = mouseDownLocation else { return }
         let released = event.locationInWindow
-        guard hypot(released.x - pressed.x, released.y - pressed.y) < 3,
-              let cell = cell(at: released) else { return }
-
         let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        guard hypot(released.x - pressed.x, released.y - pressed.y) < 3 else {
+            if modifiers.isEmpty, selectionActive, let anchor = mouseDownCell,
+               let target = bufferCell(at: released, clampedToViewport: true) {
+                sendShellEdit(.range, from: anchor, to: target)
+            }
+            return
+        }
+        guard let cell = cell(at: released) else { return }
+
         if modifiers == [.command] {
             if let token = token(at: cell)?.text, !token.contains("://") {
                 onOpenPathRequest?(token)
@@ -450,14 +551,40 @@ final class BrisaTerminalView: LocalProcessTerminalView {
         }
     }
 
-    private func cell(at locationInWindow: NSPoint) -> (col: Int, row: Int)? {
+    private func cell(at locationInWindow: NSPoint, clampedToViewport: Bool = false) -> (col: Int, row: Int)? {
         guard let size = cellSize, let viewport = viewportSnapshot() else { return nil }
         let point = convert(locationInWindow, from: nil)
         let distanceFromTop = isFlipped ? point.y : bounds.height - point.y
-        let col = Int(point.x / size.width)
-        let row = Int(distanceFromTop / size.height)
+        var col = Int((point.x / size.width).rounded(.down))
+        var row = Int((distanceFromTop / size.height).rounded(.down))
+        if clampedToViewport {
+            if row < 0 { (row, col) = (0, 0) }
+            if row >= viewport.rows { (row, col) = (viewport.rows - 1, viewport.cols) }
+            col = min(max(col, 0), viewport.cols)
+            return (col, row)
+        }
         guard col >= 0, row >= 0, col < viewport.cols, row < viewport.rows else { return nil }
         return (col, row)
+    }
+
+    private func bufferCell(at locationInWindow: NSPoint, clampedToViewport: Bool = false) -> (col: Int, row: Int)? {
+        guard let cell = cell(at: locationInWindow, clampedToViewport: clampedToViewport),
+              let viewport = viewportSnapshot() else { return nil }
+        return (cell.col, viewport.trimmedLines + viewport.topRow + cell.row)
+    }
+
+    private var shellInputIsEditable: Bool {
+        guard supportsShellCursorMoves, isAtPrompt, !canScroll || scrollPosition >= 1,
+              let viewport = viewportSnapshot() else { return false }
+        return !viewport.mouseIsReported
+    }
+
+    private func sendShellEdit(_ edit: ShellEdit, from anchor: (col: Int, row: Int), to target: (col: Int, row: Int)) {
+        guard shellInputIsEditable, let inputStart = withState({ $0.inputStart }) else { return }
+        func rowOffset(_ row: Int) -> Int { min(max(row - inputStart.row, -9999), 9999) }
+        let fields = [edit.rawValue, "\(inputStart.col)", "\(rowOffset(anchor.row))", "\(anchor.col)",
+                      "\(rowOffset(target.row))", "\(target.col)"]
+        send(Array(("\u{1b}[7773~" + fields.map { $0 + ";" }.joined()).utf8))
     }
 
     private func token(at cell: (col: Int, row: Int)) -> (text: String, first: Int, last: Int)? {
@@ -495,23 +622,15 @@ final class BrisaTerminalView: LocalProcessTerminalView {
             start: Position(col: token.first, row: row),
             end: Position(col: token.last + 1, row: row)
         )
+        let bufferRow = viewport.trimmedLines + row
+        sendShellEdit(.range, from: (token.first, bufferRow), to: (token.last + 1, bufferRow))
     }
 
     private func moveShellCursor(to cell: (col: Int, row: Int)) {
-        guard clickMovesCursor, supportsShellCursorMoves, wasFocusedOnMouseDown, isAtPrompt, !selectionActive,
-              !canScroll || scrollPosition >= 1,
-              let start = withState({ $0.promptStart }),
-              let viewport = viewportSnapshot(), !viewport.mouseIsReported else { return }
-
-        let cursor = viewport.cursor
-        let startRow = min(start.row, cursor.y)
-        guard cell.row > startRow || (cell.row == startRow && cell.col >= start.col) else { return }
-
-        let distance = (cell.row - cursor.y) * viewport.cols + (cell.col - cursor.x)
-        guard distance != 0 else { return }
-
-        let sequence = "\u{1b}[\(distance > 0 ? 7772 : 7771)~\(min(abs(distance), 99_999));"
-        send(Array(sequence.utf8))
+        guard clickMovesCursor, wasFocusedOnMouseDown, !selectionActive || shellRegionIsActive,
+              let viewport = viewportSnapshot() else { return }
+        let target = (cell.col, viewport.trimmedLines + viewport.topRow + cell.row)
+        sendShellEdit(.place, from: target, to: target)
     }
 
     private func commandRecord(atViewportRow row: Int) -> CommandRecord? {

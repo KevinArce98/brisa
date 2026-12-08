@@ -15,6 +15,10 @@ struct Config {
     var restoreSession = true
     var notifyAfterSeconds = 10
     var clickMovesCursor = true
+    var completionMenu = true
+    var tabPosition = "top"
+    var alwaysShowTabBar = false
+    var tabSidebarWidth = 200.0
     var cursorShape = "bar"
     var cursorBlinks = true
     var confirmClose = true
@@ -51,6 +55,7 @@ struct Config {
     }
 
     static let cursorShapes = ["bar", "block", "underline"]
+    static let tabPositions = ["top", "side"]
     static let optionAsMetaChoices = ["off", "left", "right", "both"]
     static let bellChoices = ["none", "sound", "visual", "both"]
     static let quickTerminalPositions = ["top", "bottom", "left", "right"]
@@ -245,6 +250,10 @@ struct Config {
             "restore_session": restoreSession,
             "notify_after_seconds": notifyAfterSeconds,
             "click_moves_cursor": clickMovesCursor,
+            "completion_menu": completionMenu,
+            "tab_position": tabPosition,
+            "always_show_tab_bar": alwaysShowTabBar,
+            "tab_sidebar_width": tabSidebarWidth,
             "cursor_shape": cursorShape,
             "cursor_blinks": cursorBlinks,
             "confirm_close": confirmClose,
@@ -492,6 +501,18 @@ struct Config {
         if let restore = root["restore_session"] as? Bool { config.restoreSession = restore }
         if let seconds = root["notify_after_seconds"] as? Int { config.notifyAfterSeconds = seconds }
         if let clickMoves = root["click_moves_cursor"] as? Bool { config.clickMovesCursor = clickMoves }
+        if let completionMenu = root["completion_menu"] as? Bool { config.completionMenu = completionMenu }
+        if let position = root["tab_position"] as? String {
+            if Config.tabPositions.contains(position) {
+                config.tabPosition = position
+            } else {
+                problems.append(localized("tab_position debe ser top o side.", "tab_position must be top or side."))
+            }
+        }
+        if let always = root["always_show_tab_bar"] as? Bool { config.alwaysShowTabBar = always }
+        if let width = root["tab_sidebar_width"] as? Double {
+            config.tabSidebarWidth = min(max(width, Double(TabStripView.sidebarWidthRange.lowerBound)), Double(TabStripView.sidebarWidthRange.upperBound))
+        }
         if let shape = root["cursor_shape"] as? String {
             if cursorShapes.contains(shape) {
                 config.cursorShape = shape
@@ -593,6 +614,9 @@ struct Config {
           "restore_session": true,
           "notify_after_seconds": \(defaults.notifyAfterSeconds),
           "click_moves_cursor": true,
+          "completion_menu": true,
+          "tab_position": "top",
+          "always_show_tab_bar": false,
           "cursor_shape": "\(defaults.cursorShape)",
           "cursor_blinks": true,
           "language": "system",

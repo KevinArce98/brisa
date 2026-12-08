@@ -187,4 +187,15 @@ final class BrisaTests: XCTestCase {
 
         XCTAssertNil(ReleaseInfo.parse(["tag_name": "v1.0; rm -rf"]))
     }
+
+    func testDirectoryReportsFromThisMachine() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        XCTAssertEqual(Pane.filePath(fromDirectoryReport: "file://" + home), home)
+        XCTAssertEqual(Pane.filePath(fromDirectoryReport: "file://localhost" + home), home)
+        for name in Pane.localHostNames() {
+            XCTAssertEqual(Pane.filePath(fromDirectoryReport: "file://\(name)" + home), home, name)
+        }
+        XCTAssertNil(Pane.filePath(fromDirectoryReport: "file://remote-server.example" + home))
+        XCTAssertNil(Pane.filePath(fromDirectoryReport: "file:///no/such/folder"))
+    }
 }

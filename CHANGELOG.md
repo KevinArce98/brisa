@@ -2,6 +2,26 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Select the command line with the mouse. Drag, double-click a word or triple-click a line, then type to replace the selection, press Delete to remove it or Cmd+C/X to copy or cut it. Shift-click extends the selection.
+- Tab shows a menu with the choices zsh offers and their descriptions when there is more than one. Type to filter, Return inserts, and Tab on a folder opens its contents. Turn it off in Settings or with `completion_menu`.
+- Tabs can sit in a resizable sidebar on the left (`tab_position`), and the tab bar can stay visible with a single tab (`always_show_tab_bar`). Holding the tab shortcut modifiers for a second shows each tab's shortcut.
+- zsh messages, the `brisa` command help and the detached HEAD label follow the interface language.
+
+### Changed
+
+- Tabs use Brisa's own tab bar instead of macOS window tabs. Drag tabs to reorder them, middle-click to close them, and right-click to rename, color or close them.
+
+### Fixed
+
+- Typing over a command line selection could insert the text instead of replacing it after the Git status refreshed the prompt.
+- A click on the command line placed the cursor on the wrong character after wide characters or tabs, or on an earlier line of multiline input.
+- Tab titles stopped following the folder after the network renamed the Mac.
+- Universal builds recorded macOS 13 as their SDK, so AppKit drew the older window style.
+
 ## [0.5.2] - 2026-12-05
 
 ### Added

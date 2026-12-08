@@ -77,7 +77,10 @@ final class Pane: NSView, LocalProcessTerminalViewDelegate {
         }
     }
     var isBroadcasting = false {
-        didSet { updateBroadcastBorder() }
+        didSet {
+            updateBroadcastBorder()
+            terminal.suppressesCompletionMenu = isBroadcasting
+        }
     }
     var hasShellIntegration: Bool { shellKind != .other }
 
@@ -296,6 +299,7 @@ final class Pane: NSView, LocalProcessTerminalViewDelegate {
         terminal.selectedTextBackgroundColor = config.selection
         terminal.changeScrollback(config.scrollback)
         terminal.clickMovesCursor = config.clickMovesCursor
+        terminal.usesCompletionMenu = config.completionMenu
         terminal.confirmsRiskyPaste = config.confirmRiskyPaste
         failureGutter.frame = NSRect(x: max(config.padding - 5, 1), y: 0, width: 2, height: bounds.height)
         failureGutter.topInset = config.padding
@@ -311,6 +315,7 @@ final class Pane: NSView, LocalProcessTerminalViewDelegate {
         let hostEnvironment = ProcessInfo.processInfo.environment
         var environment = Terminal.getEnvironmentVariables(termName: "xterm-256color")
         environment.append("TERM_PROGRAM=Brisa")
+        environment.append("BRISA_LANGUAGE=\(config.language.resolved.rawValue)")
         for passthrough in ["SSH_AUTH_SOCK", "TMPDIR", "__CF_USER_TEXT_ENCODING"] {
             if let value = hostEnvironment[passthrough] {
                 environment.append("\(passthrough)=\(value)")
@@ -564,15 +569,25 @@ final class Pane: NSView, LocalProcessTerminalViewDelegate {
         return !FileManager.default.isExecutableFile(atPath: url.path)
     }
 
-    private static func filePath(fromDirectoryReport report: String) -> String? {
+    static func localHostNames() -> Set<String> {
+        var buffer = [CChar](repeating: 0, count: 256)
+        let kernelName = gethostname(&buffer, buffer.count) == 0 ? String(cString: buffer) : ""
+        var names: Set<String> = ["localhost"]
+        for name in [kernelName, ProcessInfo.processInfo.hostName] where !name.isEmpty {
+            let lowercased = name.lowercased()
+            names.insert(lowercased)
+            names.insert(String(lowercased.prefix { $0 != "." }))
+        }
+        return names
+    }
+
+    static func filePath(fromDirectoryReport report: String) -> String? {
         guard report.hasPrefix("file://") else { return nil }
         let withoutScheme = report.dropFirst("file://".count)
         guard let pathStart = withoutScheme.firstIndex(of: "/") else { return nil }
 
         let host = withoutScheme[..<pathStart].lowercased()
-        let localHost = ProcessInfo.processInfo.hostName.lowercased()
-        let localShortName = localHost.split(separator: ".").first.map(String.init) ?? localHost
-        guard host.isEmpty || host == "localhost" || host == localHost || host == localShortName else { return nil }
+        guard host.isEmpty || localHostNames().contains(host) else { return nil }
 
         let path = String(withoutScheme[pathStart...])
         let decoded = path.removingPercentEncoding ?? path

@@ -5,6 +5,8 @@ project_root=${0:A:h:h}
 app=$project_root/dist/Brisa.app
 version=0.5.2
 build_number=${BRISA_BUILD_NUMBER:-$(date +%Y%m%d%H%M)}
+minimum_macos=13.0
+sdk_version=$(xcrun --sdk macosx --show-sdk-version)
 
 cd $project_root
 if [[ ${BRISA_UNIVERSAL:-1} == 1 ]]; then
@@ -12,8 +14,14 @@ if [[ ${BRISA_UNIVERSAL:-1} == 1 ]]; then
 else
   architectures=()
 fi
-swift build -c release $architectures
-products=$(swift build -c release $architectures --show-bin-path)
+linker_platform=(-Xlinker -platform_version -Xlinker macos -Xlinker $minimum_macos -Xlinker $sdk_version)
+swift build -c release $architectures $linker_platform
+products=$(swift build -c release $architectures $linker_platform --show-bin-path)
+recorded_sdk=$(vtool -show-build $products/Brisa | awk '$1 == "sdk" { print $2; exit }')
+if [[ $recorded_sdk != $sdk_version ]]; then
+  print -u2 "el binario registra el SDK $recorded_sdk en vez de $sdk_version"
+  exit 1
+fi
 
 rm -rf $app
 mkdir -p $app/Contents/MacOS $app/Contents/Resources
@@ -42,7 +50,7 @@ cat > $app/Contents/Info.plist <<PLIST
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>${build_number}</string>
   <key>NSHumanReadableCopyright</key><string>© 2026 Kevin Arias</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>$minimum_macos</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>

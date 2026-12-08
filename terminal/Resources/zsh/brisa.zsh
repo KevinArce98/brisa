@@ -1,7 +1,10 @@
+builtin source $BRISA_ZSH/messages.zsh
+
 (( $+functions[_zsh_autosuggest_start] )) || builtin source $BRISA_ZSH/vendor/zsh-autosuggestions/zsh-autosuggestions.zsh
 ZSH_AUTOSUGGEST_IGNORE_WIDGETS+=('_warp_original_*')
 
 (( $+widgets[warp-copy] )) || builtin source $BRISA_ZSH/selection.zsh
+(( $+widgets[brisa-mouse-edit] )) || builtin source $BRISA_ZSH/mouse-editing.zsh
 
 bindkey '^[Z' redo
 
@@ -18,7 +21,7 @@ _brisa_report_directory() {
   local encoded=${PWD//\%/%25}
   encoded=${encoded// /%20}
   encoded=${encoded//$'\n'/%0A}
-  builtin printf '\e]7;file://%s%s\a' "$HOST" "${encoded//[[:cntrl:]]/}"
+  builtin printf '\e]7;file://%s\a' "${encoded//[[:cntrl:]]/}"
 }
 chpwd_functions+=(_brisa_report_directory)
 _brisa_report_directory
@@ -31,6 +34,7 @@ _brisa_report_directory
 builtin source $BRISA_ZSH/markers.zsh
 builtin source $BRISA_ZSH/directories.zsh
 builtin source $BRISA_ZSH/completion.zsh
+builtin source $BRISA_ZSH/completion-menu.zsh
 builtin source $BRISA_ZSH/images.zsh
 
 (( $+functions[_zsh_autosuggest_start] )) && _zsh_autosuggest_start

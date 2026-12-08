@@ -71,7 +71,7 @@ _brisa_jump() {
   if [[ -n $best ]]; then
     builtin cd -- $best
   else
-    print -u2 "z: sin coincidencias para: $*"
+    print -u2 -r -- "$_brisa_messages[z_no_matches] $*"
     return 1
   fi
 }

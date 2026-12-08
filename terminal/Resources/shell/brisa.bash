@@ -47,7 +47,7 @@ _brisa_precmd() {
   fi
   local encoded=${PWD//%/%25}
   encoded=${encoded// /%20}
-  builtin printf '\e]7;file://%s%s\a' "$HOSTNAME" "${encoded//[[:cntrl:]]/}"
+  builtin printf '\e]7;file://%s\a' "${encoded//[[:cntrl:]]/}"
   case "$PS1" in
     *'133;A'*) ;;
     *) PS1='\[\e]133;A\a\]'"$PS1"'\[\e]133;B\a\e]7770;prompt\a\]' ;;

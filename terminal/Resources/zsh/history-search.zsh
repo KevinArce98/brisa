@@ -31,9 +31,9 @@ _brisa_history_render() {
       listing+="  $line"
     fi
   done
-  (( $#reply == 0 )) && listing=$'\n'"  sin coincidencias"
+  (( $#reply == 0 )) && listing=$'\n'"  $_brisa_messages[no_matches]"
 
-  PREDISPLAY="historial ($#reply) › "
+  PREDISPLAY="$_brisa_messages[history] ($#reply) › "
   BUFFER=$query
   CURSOR=$#BUFFER
   POSTDISPLAY=$listing

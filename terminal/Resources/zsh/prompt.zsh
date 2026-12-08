@@ -22,7 +22,7 @@ _brisa_git_parse() {
   local branch=${header#No commits yet on }
   branch=${branch%%...*}
   branch=${branch%% \[*}
-  [[ $branch == 'HEAD (no branch)' ]] && branch='HEAD suelto'
+  [[ $branch == 'HEAD (no branch)' ]] && branch=$_brisa_messages[detached_head]
   _brisa_git_branch=$branch
 
   local staged= modified= untracked= entry
