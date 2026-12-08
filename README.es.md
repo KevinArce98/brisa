@@ -44,6 +44,8 @@ Desde la 0.5.2, Brisa se actualiza sola. Brisa > Buscar actualizaciones ofrece *
 ### Línea de comando (zsh)
 
 - Atajos de edición del Mac: Cmd/Opción + flechas, selección con Shift, Cmd+C/X/Z, clic para mover el cursor.
+- Selecciona la línea de comando con el mouse: arrastra, doble clic en una palabra o triple clic en una línea, y escribe para reemplazar la selección, Borrar para quitarla o Cmd+C/X para copiarla o cortarla. Shift+clic la extiende.
+- Tab abre un menú con las opciones que ofrece zsh y sus descripciones. Escribe para filtrar, Retorno para insertar y Tab sobre una carpeta para abrirla. Se desactiva con `completion_menu`.
 - Sugerencias del historial (→ para aceptar), resaltado de sintaxis y búsqueda de historial con Ctrl+R.
 - Prompt de dos líneas con carpeta, rama y estado de git (calculado en segundo plano) y duración de comandos.
 - Salto a carpetas frecuentes con `z`.
@@ -61,6 +63,7 @@ Desde la 0.5.2, Brisa se actualiza sola. Brisa > Buscar actualizaciones ofrece *
 - Pestañas, ventanas y paneles divididos (Cmd+D, Cmd+Shift+D). Salta entre paneles con Opción+Cmd+flechas y maximiza uno con Cmd+Shift+Retorno.
 - Escribe en todos los paneles de una pestaña a la vez con Opción+Cmd+I.
 - El título de la pestaña sigue al que pone el programa, como `ssh`, `vim` o `htop`. Una campana en una pestaña de fondo la marca.
+- La barra de pestañas va bajo la barra de título, o en una barra lateral redimensionable con `"tab_position": "side"`. Arrastra las pestañas para reordenarlas, ciérralas con clic central, renómbralas o dales color con clic derecho, y mantén ⌘ un segundo para ver sus atajos.
 - Al reabrir, Brisa restaura ventanas, pestañas, divisiones y sus tamaños, carpetas, tamaño de texto y el texto que había en pantalla.
 - Terminal rápida sobre cualquier app (Ctrl+Opción+Espacio), arriba, abajo o a los lados de la pantalla, y opcionalmente oculta al perder el foco.
 
@@ -75,7 +78,7 @@ Desde la 0.5.2, Brisa se actualiza sola. Brisa > Buscar actualizaciones ofrece *
 
 - Cuatro temas incluidos (Bruma, Tinta, Grafito, Papel). Sigue el modo claro u oscuro del sistema con un tema para cada uno.
 - Importa temas de iTerm2 (`.itermcolors`), Ghostty y base16; se guardan en `~/.config/brisa/themes/`.
-- Ajustes (Cmd+,) para tema, los 16 colores ANSI, fuente, cursor, opacidad, atajos, snippets e idioma de la interfaz (español o inglés). Todo se guarda en `~/.config/brisa/config.json`, que se recarga solo al editarlo.
+- Ajustes (Cmd+,) para tema, los 16 colores ANSI, fuente, cursor, opacidad, atajos, snippets e idioma de la interfaz (español o inglés), que también siguen los mensajes de la shell. Todo se guarda en `~/.config/brisa/config.json`, que se recarga solo al editarlo.
 - Los perfiles dan a una pestaña su propio tema, fuente, comando inicial y carpeta, elegidos a mano o al entrar en una carpeta.
 - Los snippets son comandos guardados que lanzas desde la paleta o con un atajo.
 - Opción como Meta, copiar al seleccionar, estilo de campana y renderizado por GPU con Metal (experimental).
@@ -111,6 +114,7 @@ Ajustes cubre las opciones habituales. El resto vive en `~/.config/brisa/config.
   "shell": "/opt/homebrew/bin/fish",
   "editor": "code",
   "option_as_meta": "left",
+  "tab_position": "side",
   "follow_system_appearance": true,
   "light_theme": "Papel",
   "dark_theme": "Bruma",

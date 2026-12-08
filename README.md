@@ -46,6 +46,8 @@ From 0.5.2 on, Brisa updates itself. Brisa > Check for Updates offers **Download
 ### Command line (zsh)
 
 - Mac editing shortcuts: Cmd/Option + arrows, Shift selection, Cmd+C/X/Z, click to move the cursor.
+- Select the command line with the mouse: drag, double-click a word or triple-click a line, then type to replace the selection, Delete to remove it or Cmd+C/X to copy or cut it. Shift-click extends it.
+- Tab opens a menu with the choices zsh offers and their descriptions. Type to filter, Return to insert, Tab on a folder to open it. Turn it off with `completion_menu`.
 - History suggestions (→ to accept), syntax highlighting and history search with Ctrl+R.
 - Two-line prompt with folder, git branch and status (computed in the background) and command duration.
 - Jump to frequent folders with `z`.
@@ -63,6 +65,7 @@ From 0.5.2 on, Brisa updates itself. Brisa > Check for Updates offers **Download
 - Tabs, windows and split panes (Cmd+D, Cmd+Shift+D). Move between panes with Option+Cmd+arrows and zoom one with Cmd+Shift+Return.
 - Type in every pane of a tab at once with Option+Cmd+I.
 - Tab titles follow the title a program sets, such as `ssh`, `vim` or `htop`. A bell in a background tab marks it.
+- The tab bar sits under the title bar, or in a resizable sidebar with `"tab_position": "side"`. Drag tabs to reorder them, middle-click to close, right-click to rename or color them, and hold ⌘ for a second to see their shortcuts.
 - On relaunch Brisa restores windows, tabs, splits and their sizes, folders, text size and the text that was on screen.
 - Quick terminal over any app (Ctrl+Option+Space), at the top, bottom or sides of the screen, optionally hidden when it loses focus.
 
@@ -77,7 +80,7 @@ From 0.5.2 on, Brisa updates itself. Brisa > Check for Updates offers **Download
 
 - Four built-in themes (Bruma, Tinta, Grafito, Papel). Follow the system light/dark mode with one theme for each.
 - Import themes from iTerm2 (`.itermcolors`), Ghostty and base16; they are kept in `~/.config/brisa/themes/`.
-- Settings (Cmd+,) for theme, the 16 ANSI colors, font, cursor, opacity, shortcuts, snippets and interface language (Spanish or English). Everything is saved to `~/.config/brisa/config.json`, which reloads by itself when you edit it.
+- Settings (Cmd+,) for theme, the 16 ANSI colors, font, cursor, opacity, shortcuts, snippets and interface language (Spanish or English), which shell messages also follow. Everything is saved to `~/.config/brisa/config.json`, which reloads by itself when you edit it.
 - Profiles give a tab its own theme, font, start command and folder, chosen by hand or applied when you enter a folder.
 - Snippets are saved commands you run from the palette or bind to a shortcut.
 - Option as Meta, copy on select, bell style and optional GPU rendering with Metal (experimental).
@@ -113,6 +116,7 @@ Settings covers the common options. Everything else lives in `~/.config/brisa/co
   "shell": "/opt/homebrew/bin/fish",
   "editor": "code",
   "option_as_meta": "left",
+  "tab_position": "side",
   "follow_system_appearance": true,
   "light_theme": "Papel",
   "dark_theme": "Bruma",
