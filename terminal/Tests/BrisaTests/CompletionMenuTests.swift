@@ -162,4 +162,18 @@ final class CompletionMenuTests: XCTestCase {
         enter()
         XCTAssertTrue(buffer("git status "))
     }
+
+    func testTheHistorySuggestionFollowsTheInsertedChoice() {
+        shell.type(" print -s 'git status -sb'\r")
+        XCTAssertNotNil(shell.waitForState { $0.buffer.isEmpty })
+        shell.type("git sta")
+        shell.settle(0.3)
+        XCTAssertNotNil(shell.waitForState { $0.buffer == "git sta" && $0.suggestion == "tus -sb" })
+        tab()
+        XCTAssertNotNil(menuItems())
+        for character in "tus" { XCTAssertTrue(key(0, String(character))) }
+        enter()
+        shell.settle(0.3)
+        XCTAssertNotNil(shell.waitForState { $0.buffer == "git status " && $0.suggestion == "-sb" })
+    }
 }
