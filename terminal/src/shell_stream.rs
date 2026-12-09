@@ -15,6 +15,8 @@ const SMALL_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 64 * 1024 * 1024;
 const INTERRUPTED: [i32; 4] = [130, 146, 147, 148];
 const RESET_KEYBOARD_MODES: &[u8] = b"\x1b[<99u";
+const KEYBOARD_STACK_LIMIT: usize = 64;
+const CSI_LIMIT: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -153,8 +155,47 @@ fn base64_text(text: &str) -> Option<String> {
 enum State {
     Ground,
     Escape,
+    CsiStart,
+    Csi,
     Osc,
     OscEscape,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct KeyboardDepth {
+    active: usize,
+    inactive: usize,
+    alternate: bool,
+}
+
+impl KeyboardDepth {
+    fn push(&mut self) -> bool {
+        if self.active >= KEYBOARD_STACK_LIMIT {
+            return false;
+        }
+        self.active += 1;
+        true
+    }
+
+    fn pop(&mut self, count: usize) {
+        self.active = self.active.saturating_sub(count);
+    }
+
+    fn use_screen(&mut self, alternate: bool) {
+        if alternate != self.alternate {
+            std::mem::swap(&mut self.active, &mut self.inactive);
+            self.alternate = alternate;
+        }
+    }
+}
+
+fn pop_count(params: &[u8]) -> usize {
+    let first = params.split(|&byte| byte == b';' || byte == b':').next().unwrap_or_default();
+    let count = first.iter().try_fold(0usize, |total, byte| byte.is_ascii_digit().then(|| total.saturating_mul(10).saturating_add((byte - b'0') as usize)));
+    match count {
+        Some(0) | None => 1,
+        Some(count) => count,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,6 +209,8 @@ pub struct ShellFilter {
     state: State,
     decision: Decision,
     body: Vec<u8>,
+    csi: Vec<u8>,
+    keyboard: KeyboardDepth,
     overflow: bool,
     block: u64,
     token: String,
@@ -182,6 +225,8 @@ impl ShellFilter {
             state: State::Ground,
             decision: Decision::Pending,
             body: Vec::new(),
+            csi: Vec::new(),
+            keyboard: KeyboardDepth::default(),
             overflow: false,
             block: 0,
             token,
@@ -218,9 +263,43 @@ impl ShellFilter {
                     index += 1;
                     match byte {
                         b']' => self.begin_osc(),
+                        b'[' => self.state = State::CsiStart,
                         0x1b => output.push(0x1b),
                         _ => {
+                            if byte == b'c' {
+                                self.keyboard = KeyboardDepth::default();
+                            }
                             output.extend_from_slice(&[0x1b, byte]);
+                            self.state = State::Ground;
+                        }
+                    }
+                }
+                State::CsiStart => {
+                    let byte = input[index];
+                    if matches!(byte, b'>' | b'<' | b'?') {
+                        index += 1;
+                        self.csi.clear();
+                        self.csi.push(byte);
+                        self.state = State::Csi;
+                    } else {
+                        output.extend_from_slice(b"\x1b[");
+                        self.state = State::Ground;
+                    }
+                }
+                State::Csi => {
+                    let byte = input[index];
+                    match byte {
+                        0x30..=0x3f if self.csi.len() < CSI_LIMIT => {
+                            index += 1;
+                            self.csi.push(byte);
+                        }
+                        0x40..=0x7e => {
+                            index += 1;
+                            self.finish_csi(byte, output);
+                        }
+                        _ => {
+                            output.extend_from_slice(b"\x1b[");
+                            output.append(&mut self.csi);
                             self.state = State::Ground;
                         }
                     }
@@ -245,6 +324,32 @@ impl ShellFilter {
                     }
                 }
             }
+        }
+    }
+
+    fn finish_csi(&mut self, final_byte: u8, output: &mut Vec<u8>) {
+        self.state = State::Ground;
+        let (marker, params) = (self.csi[0], &self.csi[1..]);
+        let forward = match (marker, final_byte) {
+            (b'>', b'u') => self.keyboard.push(),
+            (b'<', b'u') => {
+                self.keyboard.pop(pop_count(params));
+                true
+            }
+            (b'?', b'h' | b'l') => {
+                if params.split(|&byte| byte == b';').any(|mode| mode == b"1049") {
+                    self.keyboard.use_screen(final_byte == b'h');
+                }
+                true
+            }
+            _ => true,
+        };
+        if forward {
+            output.extend_from_slice(b"\x1b[");
+            output.append(&mut self.csi);
+            output.push(final_byte);
+        } else {
+            self.csi.clear();
         }
     }
 
@@ -356,7 +461,6 @@ impl ShellFilter {
             Some("A") => {
                 self.block += 1;
                 let block = self.block;
-                output.extend_from_slice(RESET_KEYBOARD_MODES);
                 output.extend_from_slice(format!("\x1b]8;id=brisa-block-{block};{BLOCK_URI}{block}\x07").as_bytes());
             }
             Some("B") => output.extend_from_slice(b"\x1b]8;;\x07"),
@@ -366,6 +470,8 @@ impl ShellFilter {
             }
             Some("D") => {
                 output.extend_from_slice(b"\x1b]8;;\x07");
+                output.extend_from_slice(RESET_KEYBOARD_MODES);
+                self.keyboard.pop(usize::MAX);
                 if let Some(status) = fields.next().and_then(|status| status.parse().ok()) {
                     self.events.push(ShellEvent::CommandFinished { block: self.block, status, seconds: None });
                 }
@@ -548,10 +654,58 @@ mod tests {
     }
 
     #[test]
+    fn the_keyboard_protocol_is_reset_when_a_command_ends() {
+        let mut filter = filter("t");
+        let output = run(&mut filter, &[b"\x1b[>5uout\x1b]133;D;0\x07"]);
+        assert_eq!(output, b"\x1b[>5uout\x1b]8;;\x07\x1b[<99u");
+        let output = run(&mut filter, &[&b"\x1b[>1u".repeat(KEYBOARD_STACK_LIMIT)]);
+        assert_eq!(output, b"\x1b[>1u".repeat(KEYBOARD_STACK_LIMIT));
+    }
+
+    #[test]
+    fn keyboard_protocol_pushes_stop_at_the_limit_until_something_pops() {
+        let mut filter = filter("t");
+        let output = run(&mut filter, &[&b"\x1b[>1u".repeat(KEYBOARD_STACK_LIMIT + 10)]);
+        assert_eq!(output, b"\x1b[>1u".repeat(KEYBOARD_STACK_LIMIT));
+        let output = run(&mut filter, &[b"\x1b[<3u", &b"\x1b[>1u".repeat(4)]);
+        assert_eq!(output, [b"\x1b[<3u".to_vec(), b"\x1b[>1u".repeat(3)].concat());
+        let output = run(&mut filter, &[b"\x1b[<u\x1b[<0u\x1b[>1u\x1b[>1u\x1b[>1u"]);
+        assert_eq!(output, b"\x1b[<u\x1b[<0u\x1b[>1u\x1b[>1u");
+    }
+
+    #[test]
+    fn each_screen_keeps_its_own_keyboard_limit() {
+        let mut filter = filter("t");
+        run(&mut filter, &[&b"\x1b[>1u".repeat(KEYBOARD_STACK_LIMIT)]);
+        let output = run(&mut filter, &[b"\x1b[?1049h\x1b[>1u\x1b[<99u\x1b[?1049l\x1b[>1u"]);
+        assert_eq!(output, b"\x1b[?1049h\x1b[>1u\x1b[<99u\x1b[?1049l");
+        let output = run(&mut filter, &[b"\x1b[?25;1049h\x1b[>1u"]);
+        assert_eq!(output, b"\x1b[?25;1049h\x1b[>1u");
+    }
+
+    #[test]
+    fn a_full_reset_clears_the_keyboard_limit() {
+        let mut filter = filter("t");
+        run(&mut filter, &[&b"\x1b[>1u".repeat(KEYBOARD_STACK_LIMIT)]);
+        let output = run(&mut filter, &[b"\x1bc\x1b[>1u"]);
+        assert_eq!(output, b"\x1bc\x1b[>1u");
+    }
+
+    #[test]
+    fn other_csi_sequences_pass_through_even_when_split() {
+        let mut filter = filter("t");
+        let input: &[&[u8]] = &[b"a\x1b", b"[", b"?2", b"5l\x1b[>0q\x1b[1;31mx\x1b[?u\x1b[=5;1u\x1b[> c\x1b[", b"Ab"];
+        let output = run(&mut filter, input);
+        assert_eq!(output, b"a\x1b[?25l\x1b[>0q\x1b[1;31mx\x1b[?u\x1b[=5;1u\x1b[> c\x1b[Ab");
+        let long = [b"\x1b[?".to_vec(), b"1;".repeat(40), b"h".to_vec()].concat();
+        assert_eq!(run(&mut filter, &[&long]), long);
+    }
+
+    #[test]
     fn prompt_markers_become_block_links() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"\x1b]133;A\x07$ \x1b]133;B\x07ls"]);
-        assert_eq!(output, b"\x1b[<99u\x1b]8;id=brisa-block-1;brisa:block/1\x07$ \x1b]8;;\x07ls");
+        assert_eq!(output, b"\x1b]8;id=brisa-block-1;brisa:block/1\x07$ \x1b]8;;\x07ls");
         assert_eq!(parse_block_uri("brisa:block/1"), Some(1));
     }
 
@@ -559,14 +713,14 @@ mod tests {
     fn prompts_without_an_end_marker_close_at_command_start() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"\x1b]133;A\x07> ls\r\n\x1b]133;C\x07out"]);
-        assert_eq!(output, b"\x1b[<99u\x1b]8;id=brisa-block-1;brisa:block/1\x07> ls\r\n\x1b]8;;\x07out");
+        assert_eq!(output, b"\x1b]8;id=brisa-block-1;brisa:block/1\x07> ls\r\n\x1b]8;;\x07out");
     }
 
     #[test]
     fn sequences_split_across_reads_are_reassembled() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"a\x1b", b"]1", b"33;A", b"\x1b", b"\\b\x1b]", b"0;x\x07"]);
-        assert_eq!(output, b"a\x1b[<99u\x1b]8;id=brisa-block-1;brisa:block/1\x07b\x1b]0;x\x07");
+        assert_eq!(output, b"a\x1b]8;id=brisa-block-1;brisa:block/1\x07b\x1b]0;x\x07");
     }
 
     #[test]
