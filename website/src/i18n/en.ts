@@ -7,11 +7,11 @@ export const en: Dictionary = {
   otherLabel: 'ES',
   otherName: 'Español',
   meta: {
-    title: 'Brisa · Free, open-source terminal for macOS',
+    title: 'Brisa · Free, open-source terminal for macOS, Windows and Linux',
     description:
-      'Brisa is a lightweight terminal for macOS with suggestions, syntax highlighting, a git prompt and Mac shortcuts built in. It installs nothing and never touches your .zshrc.',
+      'Brisa is a lightweight terminal for macOS, Windows and Linux with suggestions, syntax highlighting, a git prompt and familiar shortcuts built in. It installs nothing and never touches your .zshrc.',
     image: '/og-en.png',
-    imageAlt: 'Brisa, the macOS terminal, with two panes: git history on the left and a prompt with suggestions on the right.',
+    imageAlt: 'Brisa, the terminal for macOS, Windows and Linux, with two panes: git history on the left and a prompt with suggestions on the right.',
   },
   skip: 'Skip to content',
   nav: {
@@ -27,8 +27,8 @@ export const en: Dictionary = {
     github: 'Brisa source code on GitHub',
   },
   opening: {
-    title: 'The macOS terminal that arrives ready.',
-    lede: 'Suggestions, highlighting, a git prompt and the Mac shortcuts you know, built in from the first launch. It installs nothing on your system and never touches your .zshrc.',
+    title: 'The terminal that arrives ready.',
+    lede: 'Suggestions, highlighting, a git prompt and the shortcuts you know, built in from the first launch, on macOS, Windows and Linux. It installs nothing on your system and never touches your .zshrc.',
     chord: 'Press all three keys. Brisa’s command palette works on this page too.',
     chordTouch: 'Tap the keys. Brisa’s command palette works on this page too.',
     legends: { cmd: 'command', shift: 'shift', p: 'palette' },
@@ -197,6 +197,8 @@ export const en: Dictionary = {
     cta: 'Download Brisa',
     version: 'Version {v}',
     requirements: ['macOS 13 or later', 'Apple Silicon or Intel', 'zsh; bash and fish with fewer extras'],
+    beta: 'On Windows or Linux? Try the {v} beta.',
+    betaCta: 'Download the beta',
     updatesTitle: 'Then it updates itself.',
     updates: 'From 0.5.2 on, Check for Updates downloads and installs the new version for you. It checks the checksum and Apple’s signature first; if anything is off, your version stays as it is. Your tabs and folders come back after the restart.',
     source: 'A terminal sees everything you type. That is why Brisa’s code is public: read it, build it and measure it yourself.',
@@ -205,7 +207,7 @@ export const en: Dictionary = {
     iconAlt: 'Brisa icon: two wind streaks above a prompt with a mint green cursor',
   },
   footer: {
-    tagline: 'The macOS terminal that arrives ready.',
+    tagline: 'The terminal that arrives ready.',
     project: 'Project',
     source: 'Source code',
     releases: 'Releases',

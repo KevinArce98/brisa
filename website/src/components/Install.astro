@@ -40,6 +40,10 @@ const s = t.install;
       <ul class="install__needs mono">
         {s.requirements.map((item) => <li>{item}</li>)}
       </ul>
+      <p class="install__beta">
+        {s.beta.replace('{v}', app.betaVersion)}{' '}
+        <a href={app.betaUrl} target="_blank" rel="noopener noreferrer">{s.betaCta}<span class="visually-hidden">{t.footer.newTab}</span></a>
+      </p>
     </div>
   </div>
   <div class="install__updates">
@@ -137,6 +141,16 @@ const s = t.install;
 
   .install__row :global(.glyph) {
     font-size: clamp(2.5rem, 5vw, 4.5rem);
+  }
+
+  .install__beta {
+    margin-top: 1rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  .install__beta a {
+    color: var(--accent);
   }
 
   .install__needs {

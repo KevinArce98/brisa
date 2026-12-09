@@ -5,11 +5,11 @@ export const es = {
   otherLabel: 'EN',
   otherName: 'English',
   meta: {
-    title: 'Brisa · Terminal gratis y de código abierto para macOS',
+    title: 'Brisa · Terminal gratis y de código abierto para macOS, Windows y Linux',
     description:
-      'Brisa es una terminal ligera para macOS con sugerencias, resaltado de sintaxis, prompt con git y los atajos del Mac ya integrados. No instala nada ni toca tu .zshrc.',
+      'Brisa es una terminal ligera para macOS, Windows y Linux con sugerencias, resaltado de sintaxis, prompt con git y los atajos de siempre ya integrados. No instala nada ni toca tu .zshrc.',
     image: '/og-es.png',
-    imageAlt: 'Brisa, la terminal para macOS, con dos paneles: historial de git a la izquierda y un prompt con sugerencias a la derecha.',
+    imageAlt: 'Brisa, la terminal para macOS, Windows y Linux, con dos paneles: historial de git a la izquierda y un prompt con sugerencias a la derecha.',
   },
   skip: 'Saltar al contenido',
   nav: {
@@ -25,8 +25,8 @@ export const es = {
     github: 'Código de Brisa en GitHub',
   },
   opening: {
-    title: 'La terminal para macOS que ya viene lista.',
-    lede: 'Sugerencias, resaltado, prompt con git y los atajos del Mac, integrados desde el primer arranque. No instala nada en tu sistema ni toca tu .zshrc.',
+    title: 'La terminal que ya viene lista.',
+    lede: 'Sugerencias, resaltado, prompt con git y los atajos de siempre, integrados desde el primer arranque, en macOS, Windows y Linux. No instala nada en tu sistema ni toca tu .zshrc.',
     chord: 'Pulsa las tres teclas. La paleta de comandos de Brisa también funciona en esta página.',
     chordTouch: 'Toca las teclas. La paleta de comandos de Brisa también funciona en esta página.',
     legends: { cmd: 'comando', shift: 'mayús', p: 'paleta' },
@@ -195,6 +195,8 @@ export const es = {
     cta: 'Descargar Brisa',
     version: 'Versión {v}',
     requirements: ['macOS 13 o superior', 'Apple Silicon o Intel', 'zsh; bash y fish con menos extras'],
+    beta: '¿Usas Windows o Linux? Prueba la beta {v}.',
+    betaCta: 'Descargar la beta',
     updatesTitle: 'Y después se actualiza sola.',
     updates: 'Desde la 0.5.2, Buscar actualizaciones descarga e instala la versión nueva por ti. Antes comprueba el checksum y la firma de Apple; si algo no cuadra, tu versión se queda como está. Tus pestañas y carpetas vuelven al reiniciar.',
     source: 'Una terminal ve todo lo que escribes. Por eso el código de Brisa es público: léelo, compílalo y mídelo tú mismo.',
@@ -203,7 +205,7 @@ export const es = {
     iconAlt: 'Icono de Brisa: dos ráfagas de viento sobre un prompt con cursor verde menta',
   },
   footer: {
-    tagline: 'La terminal para macOS que ya viene lista.',
+    tagline: 'La terminal que ya viene lista.',
     project: 'Proyecto',
     source: 'Código fuente',
     releases: 'Versiones',

@@ -5,7 +5,7 @@
 <h1 align="center">Brisa</h1>
 
 <p align="center">
-  The macOS terminal that arrives ready.<br>
+  The terminal that arrives ready, for macOS, Windows and Linux.<br>
   <a href="https://github.com/KevinArce98/brisa/releases/latest">Download</a> ·
   <a href="https://brisa.kevinarias.dev/en/">Website</a> ·
   <a href="README.es.md">Español</a>
@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/KevinArce98/brisa/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/KevinArce98/brisa"></a>
-  <img alt="macOS 13 or later" src="https://img.shields.io/badge/macOS-13%2B-blue">
+  <img alt="macOS 13 or later, Windows and Linux" src="https://img.shields.io/badge/platforms-macOS%2013%2B%20%7C%20Windows%20%7C%20Linux-blue">
   <a href="LICENSE"><img alt="GPL-3.0 license" src="https://img.shields.io/github/license/KevinArce98/brisa"></a>
 </p>
 
