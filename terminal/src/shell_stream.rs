@@ -14,6 +14,7 @@ const PREFIXES: [&[u8]; 6] = [b"133;", b"7770;", b"1337;", b"7;", b"9;", b"777;"
 const SMALL_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 64 * 1024 * 1024;
 const INTERRUPTED: [i32; 4] = [130, 146, 147, 148];
+const RESET_KEYBOARD_MODES: &[u8] = b"\x1b[<99u";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -355,6 +356,7 @@ impl ShellFilter {
             Some("A") => {
                 self.block += 1;
                 let block = self.block;
+                output.extend_from_slice(RESET_KEYBOARD_MODES);
                 output.extend_from_slice(format!("\x1b]8;id=brisa-block-{block};{BLOCK_URI}{block}\x07").as_bytes());
             }
             Some("B") => output.extend_from_slice(b"\x1b]8;;\x07"),
@@ -549,7 +551,7 @@ mod tests {
     fn prompt_markers_become_block_links() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"\x1b]133;A\x07$ \x1b]133;B\x07ls"]);
-        assert_eq!(output, b"\x1b]8;id=brisa-block-1;brisa:block/1\x07$ \x1b]8;;\x07ls");
+        assert_eq!(output, b"\x1b[<99u\x1b]8;id=brisa-block-1;brisa:block/1\x07$ \x1b]8;;\x07ls");
         assert_eq!(parse_block_uri("brisa:block/1"), Some(1));
     }
 
@@ -557,14 +559,14 @@ mod tests {
     fn prompts_without_an_end_marker_close_at_command_start() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"\x1b]133;A\x07> ls\r\n\x1b]133;C\x07out"]);
-        assert_eq!(output, b"\x1b]8;id=brisa-block-1;brisa:block/1\x07> ls\r\n\x1b]8;;\x07out");
+        assert_eq!(output, b"\x1b[<99u\x1b]8;id=brisa-block-1;brisa:block/1\x07> ls\r\n\x1b]8;;\x07out");
     }
 
     #[test]
     fn sequences_split_across_reads_are_reassembled() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"a\x1b", b"]1", b"33;A", b"\x1b", b"\\b\x1b]", b"0;x\x07"]);
-        assert_eq!(output, b"a\x1b]8;id=brisa-block-1;brisa:block/1\x07b\x1b]0;x\x07");
+        assert_eq!(output, b"a\x1b[<99u\x1b]8;id=brisa-block-1;brisa:block/1\x07b\x1b]0;x\x07");
     }
 
     #[test]

@@ -102,6 +102,7 @@ pub fn term_config(config: &Config) -> term::Config {
         scrolling_history: config.scrollback,
         default_cursor_style: CursorStyle { shape, blinking: config.cursor_blinks },
         osc52: if config.clipboard_read { Osc52::CopyPaste } else { Osc52::OnlyCopy },
+        kitty_keyboard: true,
         ..term::Config::default()
     }
 }
@@ -189,5 +190,49 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Size;
+
+    impl Dimensions for Size {
+        fn total_lines(&self) -> usize {
+            10
+        }
+        fn screen_lines(&self) -> usize {
+            10
+        }
+        fn columns(&self) -> usize {
+            40
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct Replies(Arc<Mutex<Vec<String>>>);
+
+    impl EventListener for Replies {
+        fn send_event(&self, event: Event) {
+            if let Event::PtyWrite(text) = event {
+                self.0.lock().unwrap().push(text);
+            }
+        }
+    }
+
+    #[test]
+    fn programs_can_turn_on_the_kitty_keyboard_protocol_and_the_prompt_turns_it_off() {
+        let replies = Replies::default();
+        let mut term = Term::new(term_config(&Config::default()), &Size, replies.clone());
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, b"\x1b[?u");
+        assert_eq!(replies.0.lock().unwrap().as_slice(), ["\x1b[?0u"]);
+        parser.advance(&mut term, b"\x1b[>5u");
+        assert!(term.mode().contains(term::TermMode::DISAMBIGUATE_ESC_CODES));
+        assert!(term.mode().contains(term::TermMode::REPORT_ALTERNATE_KEYS));
+        parser.advance(&mut term, b"\x1b[>1u\x1b[<99u");
+        assert!(!term.mode().intersects(term::TermMode::KITTY_KEYBOARD_PROTOCOL));
     }
 }

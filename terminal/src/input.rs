@@ -228,6 +228,31 @@ pub fn control_code(character: char) -> Option<u8> {
     }
 }
 
+fn csi_u(code: u32, parameter: u8) -> Vec<u8> {
+    if parameter > 1 {
+        format!("\x1b[{code};{parameter}u").into_bytes()
+    } else {
+        format!("\x1b[{code}u").into_bytes()
+    }
+}
+
+fn kitty_named_key(named: &NamedKey, parameter: u8, ctrl_or_meta: bool) -> Option<Vec<u8>> {
+    match named {
+        NamedKey::Enter if parameter > 1 => Some(csi_u(13, parameter)),
+        NamedKey::Tab if parameter > 1 => Some(csi_u(9, parameter)),
+        NamedKey::Backspace if parameter > 1 => Some(csi_u(127, parameter)),
+        NamedKey::Escape => Some(csi_u(27, parameter)),
+        NamedKey::Space if ctrl_or_meta => Some(csi_u(32, parameter)),
+        _ => None,
+    }
+}
+
+fn kitty_character_key(base: &str, parameter: u8) -> Option<Vec<u8>> {
+    let character = base.chars().next()?;
+    let unshifted = character.to_lowercase().next().unwrap_or(character);
+    Some(csi_u(unshifted as u32, parameter))
+}
+
 fn with_meta(meta: bool, mut bytes: Vec<u8>) -> Vec<u8> {
     if meta {
         bytes.insert(0, 0x1b);
@@ -243,7 +268,14 @@ pub fn encode_key(event: &KeyEvent, chord: Chord, meta: bool, mode: TermMode) ->
         return None;
     }
     let parameter = modifier_parameter(chord, meta);
+    let kitty = mode.intersects(TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC);
+    let alt_gr = cfg!(windows) && chord.ctrl && chord.alt;
     if let Key::Named(named) = &event.logical_key {
+        if kitty {
+            if let Some(bytes) = kitty_named_key(named, parameter, chord.ctrl || meta) {
+                return Some(bytes);
+            }
+        }
         let bytes = match named {
             NamedKey::Enter => Some(with_meta(meta, b"\r".to_vec())),
             NamedKey::Tab if chord.shift => Some(b"\x1b[Z".to_vec()),
@@ -282,7 +314,12 @@ pub fn encode_key(event: &KeyEvent, chord: Chord, meta: bool, mode: TermMode) ->
         }
     }
 
-    let alt_gr = cfg!(windows) && chord.ctrl && chord.alt;
+    if kitty && (chord.ctrl || meta) && !alt_gr {
+        if let Key::Character(base) = event.key_without_modifiers() {
+            return kitty_character_key(&base, parameter);
+        }
+    }
+
     if chord.ctrl && !alt_gr {
         if let Key::Character(base) = event.key_without_modifiers() {
             let character = base.chars().next()?.to_ascii_lowercase();
@@ -405,6 +442,40 @@ mod tests {
     fn legacy_mouse_release_uses_button_three() {
         let release = mouse_report(MouseButton::Right, false, false, 0, 0, Chord::default(), TermMode::empty());
         assert_eq!(release.unwrap(), vec![0x1b, b'[', b'M', 35, 33, 33]);
+    }
+
+    #[test]
+    fn kitty_mode_reports_modified_enter_tab_and_backspace() {
+        let shift = modifier_parameter(Chord { shift: true, ..Chord::default() }, false);
+        let ctrl = modifier_parameter(Chord { ctrl: true, ..Chord::default() }, false);
+        let alt = modifier_parameter(Chord::default(), true);
+        assert_eq!(kitty_named_key(&NamedKey::Enter, shift, false).unwrap(), b"\x1b[13;2u");
+        assert_eq!(kitty_named_key(&NamedKey::Enter, ctrl, true).unwrap(), b"\x1b[13;5u");
+        assert_eq!(kitty_named_key(&NamedKey::Enter, alt, true).unwrap(), b"\x1b[13;3u");
+        assert_eq!(kitty_named_key(&NamedKey::Tab, shift, false).unwrap(), b"\x1b[9;2u");
+        assert_eq!(kitty_named_key(&NamedKey::Backspace, ctrl, true).unwrap(), b"\x1b[127;5u");
+        assert_eq!(kitty_named_key(&NamedKey::Escape, 1, false).unwrap(), b"\x1b[27u");
+        assert_eq!(kitty_named_key(&NamedKey::Space, ctrl, true).unwrap(), b"\x1b[32;5u");
+    }
+
+    #[test]
+    fn kitty_mode_keeps_plain_keys_in_their_legacy_form() {
+        for key in [NamedKey::Enter, NamedKey::Tab, NamedKey::Backspace, NamedKey::Space, NamedKey::ArrowUp] {
+            assert_eq!(kitty_named_key(&key, 1, false), None);
+        }
+        let shift = modifier_parameter(Chord { shift: true, ..Chord::default() }, false);
+        assert_eq!(kitty_named_key(&NamedKey::Space, shift, false), None);
+    }
+
+    #[test]
+    fn kitty_mode_reports_ctrl_and_alt_letters_by_their_unshifted_key() {
+        let ctrl = modifier_parameter(Chord { ctrl: true, ..Chord::default() }, false);
+        let ctrl_shift = modifier_parameter(Chord { ctrl: true, shift: true, ..Chord::default() }, false);
+        let alt = modifier_parameter(Chord::default(), true);
+        assert_eq!(kitty_character_key("c", ctrl).unwrap(), b"\x1b[99;5u");
+        assert_eq!(kitty_character_key("A", ctrl_shift).unwrap(), b"\x1b[97;6u");
+        assert_eq!(kitty_character_key("x", alt).unwrap(), b"\x1b[120;3u");
+        assert_eq!(kitty_character_key("", ctrl), None);
     }
 
     #[test]
