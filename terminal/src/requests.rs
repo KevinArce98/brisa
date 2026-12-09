@@ -251,7 +251,8 @@ mod tests {
         let tab = open(from_path(&file));
         assert_eq!(tab.directory.as_deref(), Some(temp.as_path()));
         assert!(tab.trusted);
-        let url = format!("file://{}", temp.display());
+        let text = temp.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
+        let url = if text.starts_with('/') { format!("file://{text}") } else { format!("file:///{text}") };
         assert_eq!(open(from_url(&url, &temp)).directory.as_deref(), Some(temp.as_path()));
         assert_eq!(from_path(Path::new("relative/dir")), Outcome::Ignored);
         let _ = std::fs::remove_file(file);

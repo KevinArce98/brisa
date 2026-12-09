@@ -194,7 +194,7 @@ mod tests {
         assert_eq!(items(&[], current), vec![NEW_WINDOW.to_string()]);
         assert_eq!(
             items(&["code".to_string(), "/tmp".to_string(), "brisa://run?cmd=ls".to_string()], current),
-            vec!["/home/me/code".to_string(), "/tmp".to_string(), "brisa://run?cmd=ls".to_string()]
+            vec![current.join("code").to_string_lossy().into_owned(), "/tmp".to_string(), "brisa://run?cmd=ls".to_string()]
         );
     }
 

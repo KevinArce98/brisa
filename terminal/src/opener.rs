@@ -38,7 +38,10 @@ pub fn file_url_path(url: &str) -> Option<PathBuf> {
         bytes.push(raw[index]);
         index += 1;
     }
-    String::from_utf8(bytes).ok().map(PathBuf::from)
+    let path = String::from_utf8(bytes).ok()?;
+    let drive = path.as_bytes();
+    let starts_with_drive = drive.len() >= 3 && drive[0] == b'/' && drive[1].is_ascii_alphabetic() && drive[2] == b':';
+    Some(PathBuf::from(if cfg!(windows) && starts_with_drive { &path[1..] } else { &path[..] }))
 }
 
 pub fn is_risky(path: &Path) -> bool {
@@ -201,6 +204,9 @@ mod tests {
         assert_eq!(file_url_path("file:///Users/me/my%20file.txt"), Some(PathBuf::from("/Users/me/my file.txt")));
         assert_eq!(file_url_path("file://host/tmp/a"), Some(PathBuf::from("/tmp/a")));
         assert_eq!(file_url_path("https://x"), None);
+        if cfg!(windows) {
+            assert_eq!(file_url_path("file:///C:/Users/me/my%20file.txt"), Some(PathBuf::from("C:/Users/me/my file.txt")));
+        }
     }
 
     #[test]
