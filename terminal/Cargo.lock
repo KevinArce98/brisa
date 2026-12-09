@@ -558,6 +558,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sys-locale",
+ "ttf-parser",
  "wgpu",
  "windows",
  "winit",
