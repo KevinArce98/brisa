@@ -88,6 +88,7 @@ pub struct BrisaWindow {
     pub theme: Theme,
     pub focused: bool,
     pub blink_visible: bool,
+    pub blink_since: std::time::Instant,
     pub ime_composing: bool,
     pub cursor: PhysicalPosition<f64>,
     pub dragging: Option<Divider>,
@@ -320,6 +321,11 @@ impl BrisaWindow {
             let rect = divider.rect;
             Rect::new(rect.x - reach, rect.y - reach, rect.width + reach * 2.0, rect.height + reach * 2.0).contains(x, y)
         })
+    }
+
+    pub fn wake_cursor(&mut self) {
+        self.blink_visible = true;
+        self.blink_since = std::time::Instant::now();
     }
 
     pub fn update_title(&self) {

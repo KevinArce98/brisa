@@ -44,6 +44,7 @@ use crate::quick;
 use crate::window::{self, Banner, BannerButton, BrisaWindow, Closing, Dialog, DialogPurpose, LinkHover, PopupCommand, Tab};
 
 const BLINK_INTERVAL: Duration = Duration::from_millis(530);
+const BLINK_TIMEOUT: Duration = Duration::from_secs(15);
 const MULTI_CLICK: Duration = Duration::from_millis(400);
 const PROMPT_WAIT: Duration = Duration::from_secs(3);
 const RESIZE_STEP: f32 = 0.05;
@@ -299,6 +300,7 @@ impl App {
                 theme: self.config.theme_for_appearance(dark),
                 focused: true,
                 blink_visible: true,
+                blink_since: Instant::now(),
                 ime_composing: false,
                 cursor: PhysicalPosition::new(0.0, 0.0),
                 dragging: None,
@@ -939,7 +941,7 @@ impl App {
         if let Some(pane) = window.panes.get_mut(&pane_id) {
             pane.bell = false;
         }
-        window.blink_visible = true;
+        window.wake_cursor();
         window.update_title();
         window.window.request_redraw();
     }
@@ -1381,7 +1383,7 @@ impl App {
             .and_then(|key| keymap::chord_of(&key, chord))
             .and_then(|name| self.keymap.lookup(&name).cloned());
         let Some(window) = self.windows.get_mut(&id) else { return };
-        window.blink_visible = true;
+        window.wake_cursor();
         let redraw = window.window.clone();
 
         if let Some((dialog, _)) = window.dialog.as_ref() {
@@ -4329,7 +4331,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 let Some(window) = self.windows.get_mut(&id) else { return };
                 window.focused = focused;
-                window.blink_visible = true;
+                window.wake_cursor();
                 let handle = window.window.clone();
                 if focused {
                     let active = window.active_tab().map(|tab| tab.root.panes()).unwrap_or_default();
@@ -4378,6 +4380,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::Ime(ime) => {
                 let text = {
                     let Some(window) = self.windows.get_mut(&id) else { return };
+                    window.wake_cursor();
                     match ime {
                         Ime::Preedit(text, _) => {
                             window.ime_composing = !text.is_empty();
@@ -4398,7 +4401,14 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => self.mouse_moved(id, position),
-            WindowEvent::MouseInput { state, button, .. } => self.mouse_button(event_loop, id, state, button),
+            WindowEvent::MouseInput { state, button, .. } => {
+                if state == ElementState::Pressed
+                    && let Some(window) = self.windows.get_mut(&id)
+                {
+                    window.wake_cursor();
+                }
+                self.mouse_button(event_loop, id, state, button);
+            }
             WindowEvent::MouseWheel { delta, .. } => self.mouse_wheel(id, delta),
             WindowEvent::DroppedFile(path) => {
                 let target = self.windows.get(&id).and_then(|window| window.pane_at(window.cursor.x as f32, window.cursor.y as f32));
@@ -4483,7 +4493,8 @@ impl ApplicationHandler<UserEvent> for App {
             wake = Some(wake.map_or(self.access_due, |soonest| soonest.min(self.access_due)));
         }
         let mut blinking = false;
-        let blink_due = now >= self.next_blink;
+        let stale = now.saturating_duration_since(self.next_blink) > BLINK_INTERVAL;
+        let blink_due = now >= self.next_blink && !stale;
         for window in self.windows.values_mut() {
             for pane in window.panes.values_mut() {
                 match pane.pending_command.as_ref().map(|(_, deadline)| *deadline) {
@@ -4493,15 +4504,20 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             if window.focused && window.focused_pane().is_some_and(|pane| pane.cursor_blinks) {
-                blinking = true;
-                if blink_due {
-                    window.blink_visible = !window.blink_visible;
+                if now.saturating_duration_since(window.blink_since) < BLINK_TIMEOUT {
+                    blinking = true;
+                    if blink_due {
+                        window.blink_visible = !window.blink_visible;
+                        window.window.request_redraw();
+                    }
+                } else if !window.blink_visible {
+                    window.blink_visible = true;
                     window.window.request_redraw();
                 }
             }
         }
         if blinking {
-            if blink_due {
+            if blink_due || stale {
                 self.next_blink = now + BLINK_INTERVAL;
             }
             wake = Some(wake.map_or(self.next_blink, |soonest| soonest.min(self.next_blink)));
