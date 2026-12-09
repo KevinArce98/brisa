@@ -1,0 +1,953 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use bytemuck::{Pod, Zeroable};
+use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit};
+use glyphon::{
+    Attrs, Buffer, Cache, Color as TextColor, ColorMode, Family, FontSystem, Metrics, Resolution, Shaping, Style,
+    SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport, Weight, Wrap,
+};
+use wgpu::util::DeviceExt;
+use winit::window::Window;
+
+use crate::config::Rgb;
+use crate::frame::{CellMetrics, Frame, Rect, Row};
+use crate::images::{ImageStore, StoredImage};
+use crate::layout::{self, PaneId};
+
+const EMBEDDED_FONTS: [&[u8]; 4] = [
+    include_bytes!("../resources/fonts/DMMono-Regular.ttf"),
+    include_bytes!("../resources/fonts/DMMono-Italic.ttf"),
+    include_bytes!("../resources/fonts/DMMono-Bold.ttf"),
+    include_bytes!("../resources/fonts/DMMono-BoldItalic.ttf"),
+];
+
+const FALLBACK_FAMILY: &str = "DM Mono";
+const LINE_HEIGHT: f32 = 1.3;
+
+pub struct Fonts {
+    pub system: FontSystem,
+    pub swash: SwashCache,
+    pub family: String,
+    measured: HashMap<(String, u32), CellMetrics>,
+}
+
+impl Fonts {
+    pub fn new(requested: &str) -> Self {
+        let mut system = FontSystem::new();
+        for data in EMBEDDED_FONTS {
+            system.db_mut().load_font_data(data.to_vec());
+        }
+        let family = Self::resolve(&system, requested);
+        Self { system, swash: SwashCache::new(), family, measured: HashMap::new() }
+    }
+
+    fn resolve(system: &FontSystem, requested: &str) -> String {
+        let available = |wanted: &str| system.db().faces().any(|face| face.monospaced && face.families.iter().any(|(name, _)| name == wanted));
+        if requested.is_empty() {
+            let candidates: &[&str] = if cfg!(target_os = "macos") {
+                &[".SF NS Mono", "SF Mono", "Menlo"]
+            } else if cfg!(windows) {
+                &["Cascadia Mono", "Consolas"]
+            } else {
+                &["DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "Ubuntu Mono"]
+            };
+            return candidates.iter().find(|name| available(name)).map_or(FALLBACK_FAMILY.to_string(), |name| name.to_string());
+        }
+        if available(requested) { requested.to_string() } else { FALLBACK_FAMILY.to_string() }
+    }
+
+    pub fn families(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .system
+            .db()
+            .faces()
+            .filter(|face| face.monospaced)
+            .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+        names.sort_by_key(|name| name.to_lowercase());
+        names.dedup();
+        names
+    }
+
+    pub fn resolved(&self, requested: &str) -> String {
+        Self::resolve(&self.system, requested)
+    }
+
+    pub fn attrs(&self) -> Attrs<'_> {
+        Attrs::new().family(Family::Name(&self.family))
+    }
+
+    pub fn measure(&mut self, font_size: f32) -> CellMetrics {
+        let key = (self.family.clone(), (font_size * 100.0).round() as u32);
+        if let Some(cell) = self.measured.get(&key) {
+            return *cell;
+        }
+        let cell = self.measure_now(font_size);
+        self.measured.insert(key, cell);
+        cell
+    }
+
+    fn measure_now(&mut self, font_size: f32) -> CellMetrics {
+        let line_height = (font_size * LINE_HEIGHT).round();
+        let mut buffer = Buffer::new(&mut self.system, Metrics::new(font_size, line_height));
+        let sample = "0123456789";
+        let attrs = Attrs::new().family(Family::Name(&self.family));
+        buffer.set_text(sample, &attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.system, false);
+        let width = buffer
+            .layout_runs()
+            .next()
+            .map(|run| run.line_w / sample.len() as f32)
+            .filter(|width| *width > 0.0)
+            .unwrap_or(font_size * 0.6);
+        CellMetrics { width, height: line_height, font_size }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct RectInstance {
+    position: [f32; 2],
+    size: [f32; 2],
+    color: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct ImageInstance {
+    position: [f32; 2],
+    size: [f32; 2],
+    uv_origin: [f32; 2],
+    uv_size: [f32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Uniforms {
+    screen: [f32; 2],
+    padding: [f32; 2],
+}
+
+const RECT_SHADER: &str = r#"
+struct Uniforms {
+    screen: vec2<f32>,
+    padding: vec2<f32>,
+};
+
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+
+struct Instance {
+    @builtin(vertex_index) corner: u32,
+    @location(0) position: vec2<f32>,
+    @location(1) size: vec2<f32>,
+    @location(2) color: vec4<f32>,
+};
+
+struct Varyings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) color: vec4<f32>,
+};
+
+@vertex
+fn vs_main(instance: Instance) -> Varyings {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
+        vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+    );
+    let pixel = instance.position + corners[instance.corner] * instance.size;
+    let clip = vec2<f32>(pixel.x / uniforms.screen.x * 2.0 - 1.0, 1.0 - pixel.y / uniforms.screen.y * 2.0);
+    var out: Varyings;
+    out.position = vec4<f32>(clip, 0.0, 1.0);
+    out.color = instance.color;
+    return out;
+}
+
+@fragment
+fn fs_main(input: Varyings) -> @location(0) vec4<f32> {
+    return input.color;
+}
+"#;
+
+const IMAGE_SHADER: &str = r#"
+struct Uniforms {
+    screen: vec2<f32>,
+    padding: vec2<f32>,
+};
+
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(1) @binding(0) var image_texture: texture_2d<f32>;
+@group(1) @binding(1) var image_sampler: sampler;
+
+struct Instance {
+    @builtin(vertex_index) corner: u32,
+    @location(0) position: vec2<f32>,
+    @location(1) size: vec2<f32>,
+    @location(2) uv_origin: vec2<f32>,
+    @location(3) uv_size: vec2<f32>,
+};
+
+struct Varyings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(instance: Instance) -> Varyings {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
+        vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+    );
+    let corner = corners[instance.corner];
+    let pixel = instance.position + corner * instance.size;
+    let clip = vec2<f32>(pixel.x / uniforms.screen.x * 2.0 - 1.0, 1.0 - pixel.y / uniforms.screen.y * 2.0);
+    var out: Varyings;
+    out.position = vec4<f32>(clip, 0.0, 1.0);
+    out.uv = instance.uv_origin + corner * instance.uv_size;
+    return out;
+}
+
+@fragment
+fn fs_main(input: Varyings) -> @location(0) vec4<f32> {
+    let color = textureSample(image_texture, image_sampler, input.uv);
+    return vec4<f32>(color.rgb * color.a, color.a);
+}
+"#;
+
+pub struct Gpu {
+    pub instance: wgpu::Instance,
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub text_cache: Cache,
+    pub format: wgpu::TextureFormat,
+    rect_pipeline: wgpu::RenderPipeline,
+    uniform_layout: wgpu::BindGroupLayout,
+    image_pipeline: wgpu::RenderPipeline,
+    image_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+}
+
+impl Gpu {
+    pub async fn new(instance: wgpu::Instance, surface: &wgpu::Surface<'static>) -> Result<Self, String> {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::LowPower,
+                force_fallback_adapter: false,
+                compatible_surface: Some(surface),
+                ..wgpu::RequestAdapterOptions::default()
+            })
+            .await
+            .map_err(|error| format!("no graphics adapter: {error}"))?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .map_err(|error| format!("no graphics device: {error}"))?;
+        let capabilities = surface.get_capabilities(&adapter);
+        let format = capabilities
+            .formats
+            .iter()
+            .copied()
+            .find(|format| !format.is_srgb())
+            .or_else(|| capabilities.formats.first().copied())
+            .ok_or("the window surface has no formats")?;
+
+        let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("brisa rect uniforms"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("brisa rect layout"),
+            bind_group_layouts: &[Some(&uniform_layout)],
+            ..Default::default()
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("brisa rect shader"),
+            source: wgpu::ShaderSource::Wgsl(RECT_SHADER.into()),
+        });
+        let rect_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("brisa rect pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<RectInstance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4],
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            cache: None,
+            multiview_mask: None,
+        });
+        let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("brisa image texture"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let image_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("brisa image layout"),
+            bind_group_layouts: &[Some(&uniform_layout), Some(&image_layout)],
+            ..Default::default()
+        });
+        let image_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("brisa image shader"),
+            source: wgpu::ShaderSource::Wgsl(IMAGE_SHADER.into()),
+        });
+        let image_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("brisa image pipeline"),
+            layout: Some(&image_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &image_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<ImageInstance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2],
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &image_shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            cache: None,
+            multiview_mask: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("brisa image sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let text_cache = Cache::new(&device);
+        Ok(Self {
+            instance,
+            adapter,
+            device,
+            queue,
+            text_cache,
+            format,
+            rect_pipeline,
+            uniform_layout,
+            image_pipeline,
+            image_layout,
+            sampler,
+        })
+    }
+}
+
+struct RowCache {
+    row: Row,
+    buffers: Vec<Buffer>,
+}
+
+struct PaneCache {
+    metrics: CellMetrics,
+    family: String,
+    rows: Vec<RowCache>,
+}
+
+pub struct PaneDraw<'a> {
+    pub id: PaneId,
+    pub cell: CellMetrics,
+    pub frame: &'a Frame,
+    pub clip: layout::Rect,
+    pub images: &'a Mutex<ImageStore>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Label {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub text: String,
+    pub color: Rgb,
+    pub bold: bool,
+}
+
+#[derive(Default)]
+pub struct Layer {
+    pub rects: Vec<Rect>,
+    pub labels: Vec<Label>,
+}
+
+pub struct Scene<'a> {
+    pub background: Rgb,
+    pub panes: Vec<PaneDraw<'a>>,
+    pub chrome: Layer,
+    pub overlay: Layer,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct LabelKey {
+    text: String,
+    color: Rgb,
+    bold: bool,
+    width: u32,
+    size: u32,
+    family: String,
+}
+
+impl LabelKey {
+    fn of(label: &Label, cell: CellMetrics, family: &str) -> Self {
+        Self {
+            text: label.text.clone(),
+            color: label.color,
+            bold: label.bold,
+            width: label.width.max(0.0).round() as u32,
+            size: (cell.font_size * 100.0).round() as u32,
+            family: family.to_string(),
+        }
+    }
+}
+
+pub struct WindowRenderer {
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    premultiplied: bool,
+    opacity: f32,
+    viewport: Viewport,
+    atlas: TextAtlas,
+    text: TextRenderer,
+    overlay_text: TextRenderer,
+    uniforms: wgpu::Buffer,
+    uniform_group: wgpu::BindGroup,
+    rects: wgpu::Buffer,
+    rect_capacity: usize,
+    panes: HashMap<PaneId, PaneCache>,
+    labels: HashMap<LabelKey, Buffer>,
+    textures: HashMap<(PaneId, u64), wgpu::BindGroup>,
+    image_instances: wgpu::Buffer,
+    image_capacity: usize,
+    window: Arc<Window>,
+}
+
+fn linear(channel: u8) -> f32 {
+    let value = channel as f32 / 255.0;
+    if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+}
+
+fn bounds(rect: layout::Rect) -> TextBounds {
+    TextBounds {
+        left: rect.x.floor() as i32,
+        top: rect.y.floor() as i32,
+        right: rect.right().ceil() as i32,
+        bottom: rect.bottom().ceil() as i32,
+    }
+}
+
+fn shape_row(fonts: &mut Fonts, row: &Row, cell: CellMetrics) -> Vec<Buffer> {
+    let metrics = Metrics::new(cell.font_size, cell.height);
+    row.segments
+        .iter()
+        .map(|segment| {
+            let mut buffer = Buffer::new(&mut fonts.system, metrics);
+            buffer.set_size(None, Some(cell.height));
+            let base = fonts.attrs();
+            let spans = segment.spans.iter().map(|span| {
+                let attrs = base
+                    .clone()
+                    .color(TextColor::rgb(span.color.r, span.color.g, span.color.b))
+                    .weight(if span.bold { Weight::BOLD } else { Weight::NORMAL })
+                    .style(if span.italic { Style::Italic } else { Style::Normal });
+                (span.text.as_str(), attrs)
+            });
+            buffer.set_rich_text(spans, &base, Shaping::Advanced, None);
+            buffer.shape_until_scroll(&mut fonts.system, false);
+            buffer
+        })
+        .collect()
+}
+
+fn shape_label(fonts: &mut Fonts, label: &Label, cell: CellMetrics) -> Buffer {
+    let mut buffer = Buffer::new(&mut fonts.system, Metrics::new(cell.font_size, cell.height));
+    buffer.set_wrap(Wrap::None);
+    buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
+    buffer.set_size(Some(label.width.max(1.0)), Some(cell.height));
+    let attrs = fonts
+        .attrs()
+        .color(TextColor::rgb(label.color.r, label.color.g, label.color.b))
+        .weight(if label.bold { Weight::BOLD } else { Weight::NORMAL });
+    buffer.set_text(&label.text, &attrs, Shaping::Advanced, None);
+    buffer.shape_until_scroll(&mut fonts.system, false);
+    buffer
+}
+
+impl WindowRenderer {
+    pub fn new(gpu: &Gpu, window: Arc<Window>, surface: wgpu::Surface<'static>, opacity: f32) -> Self {
+        let size = window.inner_size();
+        let capabilities = surface.get_capabilities(&gpu.adapter);
+        let wants_transparency = opacity < 1.0;
+        let alpha_mode = [wgpu::CompositeAlphaMode::PreMultiplied, wgpu::CompositeAlphaMode::PostMultiplied]
+            .into_iter()
+            .find(|mode| wants_transparency && capabilities.alpha_modes.contains(mode))
+            .unwrap_or(capabilities.alpha_modes[0]);
+        let premultiplied = alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied;
+        let opacity = if alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied
+            || alpha_mode == wgpu::CompositeAlphaMode::PostMultiplied
+        {
+            opacity
+        } else {
+            1.0
+        };
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: gpu.format,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode: wgpu::PresentMode::Fifo,
+            alpha_mode,
+            view_formats: vec![],
+            desired_maximum_frame_latency: 2,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+        };
+        surface.configure(&gpu.device, &config);
+
+        let viewport = Viewport::new(&gpu.device, &gpu.text_cache);
+        let color_mode = if gpu.format.is_srgb() { ColorMode::Accurate } else { ColorMode::Web };
+        let mut atlas = TextAtlas::with_color_mode(&gpu.device, &gpu.queue, &gpu.text_cache, gpu.format, color_mode);
+        let text = TextRenderer::new(&mut atlas, &gpu.device, wgpu::MultisampleState::default(), None);
+        let overlay_text = TextRenderer::new(&mut atlas, &gpu.device, wgpu::MultisampleState::default(), None);
+        let uniforms = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("brisa rect uniforms"),
+            contents: bytemuck::bytes_of(&Uniforms { screen: [1.0, 1.0], padding: [0.0, 0.0] }),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let uniform_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("brisa rect uniforms"),
+            layout: &gpu.uniform_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() }],
+        });
+        let rect_capacity = 1024;
+        let rects = Self::rect_buffer(gpu, rect_capacity);
+        let image_capacity = 64;
+        let image_instances = Self::image_buffer(gpu, image_capacity);
+        Self {
+            surface,
+            config,
+            premultiplied,
+            opacity,
+            viewport,
+            atlas,
+            text,
+            overlay_text,
+            uniforms,
+            uniform_group,
+            rects,
+            rect_capacity,
+            panes: HashMap::new(),
+            labels: HashMap::new(),
+            textures: HashMap::new(),
+            image_instances,
+            image_capacity,
+            window,
+        }
+    }
+
+    fn rect_buffer(gpu: &Gpu, capacity: usize) -> wgpu::Buffer {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("brisa rects"),
+            size: (capacity * std::mem::size_of::<RectInstance>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    fn image_buffer(gpu: &Gpu, capacity: usize) -> wgpu::Buffer {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("brisa image instances"),
+            size: (capacity * std::mem::size_of::<ImageInstance>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    fn upload_image(gpu: &Gpu, image: &StoredImage) -> wgpu::BindGroup {
+        let size = wgpu::Extent3d { width: image.width, height: image.height, depth_or_array_layers: 1 };
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("brisa image"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: if gpu.format.is_srgb() {
+                wgpu::TextureFormat::Rgba8UnormSrgb
+            } else {
+                wgpu::TextureFormat::Rgba8Unorm
+            },
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &image.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * image.width),
+                rows_per_image: Some(image.height),
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("brisa image"),
+            layout: &gpu.image_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&gpu.sampler) },
+            ],
+        })
+    }
+
+    pub fn clear_text(&mut self) {
+        self.panes.clear();
+        self.labels.clear();
+    }
+
+    pub fn set_opacity(&mut self, opacity: f32) {
+        if self.config.alpha_mode != wgpu::CompositeAlphaMode::Opaque && self.config.alpha_mode != wgpu::CompositeAlphaMode::Auto {
+            self.opacity = opacity.clamp(0.2, 1.0);
+        }
+        self.window.request_redraw();
+    }
+
+    pub fn resize(&mut self, gpu: &Gpu, width: u32, height: u32) {
+        self.config.width = width.max(1);
+        self.config.height = height.max(1);
+        self.surface.configure(&gpu.device, &self.config);
+    }
+
+    fn color(&self, rgb: Rgb, alpha: f32) -> [f32; 4] {
+        let channels = if self.config.format.is_srgb() {
+            [linear(rgb.r), linear(rgb.g), linear(rgb.b)]
+        } else {
+            [rgb.r as f32 / 255.0, rgb.g as f32 / 255.0, rgb.b as f32 / 255.0]
+        };
+        [channels[0] * alpha, channels[1] * alpha, channels[2] * alpha, alpha]
+    }
+
+    fn update_panes(&mut self, fonts: &mut Fonts, scene: &Scene) {
+        self.panes.retain(|id, _| scene.panes.iter().any(|pane| pane.id == *id));
+        for pane in &scene.panes {
+            let cell = pane.cell;
+            let cache = self.panes.entry(pane.id).or_insert_with(|| PaneCache { metrics: cell, family: fonts.family.clone(), rows: Vec::new() });
+            if cache.metrics != cell || cache.family != fonts.family {
+                cache.metrics = cell;
+                cache.family = fonts.family.clone();
+                cache.rows.clear();
+            }
+            cache.rows.truncate(pane.frame.rows.len());
+            for (index, row) in pane.frame.rows.iter().enumerate() {
+                if cache.rows.get(index).is_some_and(|cached| &cached.row == row) {
+                    continue;
+                }
+                let entry = RowCache { row: row.clone(), buffers: shape_row(fonts, row, cell) };
+                if index < cache.rows.len() {
+                    cache.rows[index] = entry;
+                } else {
+                    cache.rows.push(entry);
+                }
+            }
+        }
+    }
+
+    fn update_labels(&mut self, fonts: &mut Fonts, scene: &Scene, cell: CellMetrics) {
+        let wanted: Vec<LabelKey> = scene
+            .chrome
+            .labels
+            .iter()
+            .chain(&scene.overlay.labels)
+            .map(|label| LabelKey::of(label, cell, &fonts.family))
+            .collect();
+        self.labels.retain(|key, _| wanted.contains(key));
+        for label in scene.chrome.labels.iter().chain(&scene.overlay.labels) {
+            let key = LabelKey::of(label, cell, &fonts.family);
+            if !self.labels.contains_key(&key) {
+                let buffer = shape_label(fonts, label, cell);
+                self.labels.insert(key, buffer);
+            }
+        }
+    }
+
+    fn image_draws(&mut self, gpu: &Gpu, scene: &Scene) -> Vec<((PaneId, u64), ImageInstance)> {
+        let mut draws = Vec::new();
+        let mut alive = Vec::new();
+        for pane in &scene.panes {
+            let cell = pane.cell;
+            let Ok(store) = pane.images.lock() else { continue };
+            for tile in &pane.frame.images {
+                let Some(image) = store.get(tile.id) else { continue };
+                let total_width = image.columns * cell.width;
+                let total_height = image.rows * cell.height;
+                let top = tile.row as f32 * cell.height;
+                if top >= total_height || total_width <= 0.0 {
+                    continue;
+                }
+                let height = (total_height - top).min(cell.height);
+                let key = (pane.id, tile.id);
+                self.textures.entry(key).or_insert_with(|| Self::upload_image(gpu, &image));
+                alive.push(key);
+                draws.push((
+                    key,
+                    ImageInstance {
+                        position: [tile.x, tile.y],
+                        size: [total_width.min(pane.clip.right() - tile.x).max(0.0), height],
+                        uv_origin: [0.0, top / total_height],
+                        uv_size: [
+                            (pane.clip.right() - tile.x).clamp(0.0, total_width) / total_width,
+                            height / total_height,
+                        ],
+                    },
+                ));
+            }
+            alive.extend(self.textures.keys().filter(|(owner, id)| *owner == pane.id && store.contains(*id)).copied().collect::<Vec<_>>());
+        }
+        self.textures.retain(|key, _| alive.contains(key));
+        draws
+    }
+
+    pub fn render(&mut self, gpu: &Gpu, fonts: &mut Fonts, scene: &Scene, cell: CellMetrics) {
+        self.update_panes(fonts, scene);
+        self.update_labels(fonts, scene, cell);
+        let width = self.config.width;
+        let height = self.config.height;
+
+        gpu.queue.write_buffer(
+            &self.uniforms,
+            0,
+            bytemuck::bytes_of(&Uniforms { screen: [width as f32, height as f32], padding: [0.0, 0.0] }),
+        );
+        let instance = |rect: &Rect| RectInstance {
+            position: [rect.x, rect.y],
+            size: [rect.width, rect.height],
+            color: self.color(rect.color, rect.alpha),
+        };
+        let mut instances: Vec<RectInstance> = scene
+            .panes
+            .iter()
+            .flat_map(|pane| pane.frame.rects.iter())
+            .chain(&scene.chrome.rects)
+            .map(instance)
+            .collect();
+        let base_count = instances.len() as u32;
+        instances.extend(scene.overlay.rects.iter().map(instance));
+        let total_count = instances.len() as u32;
+        if instances.len() > self.rect_capacity {
+            self.rect_capacity = instances.len().next_power_of_two();
+            self.rects = Self::rect_buffer(gpu, self.rect_capacity);
+        }
+        if !instances.is_empty() {
+            gpu.queue.write_buffer(&self.rects, 0, bytemuck::cast_slice(&instances));
+        }
+
+        let image_draws = self.image_draws(gpu, scene);
+        if image_draws.len() > self.image_capacity {
+            self.image_capacity = image_draws.len().next_power_of_two();
+            self.image_instances = Self::image_buffer(gpu, self.image_capacity);
+        }
+        if !image_draws.is_empty() {
+            let data: Vec<ImageInstance> = image_draws.iter().map(|(_, instance)| *instance).collect();
+            gpu.queue.write_buffer(&self.image_instances, 0, bytemuck::cast_slice(&data));
+        }
+
+        self.viewport.update(&gpu.queue, Resolution { width, height });
+        let default_color = TextColor::rgb(scene.background.r, scene.background.g, scene.background.b);
+        let mut areas = Vec::new();
+        for pane in &scene.panes {
+            let Some(cache) = self.panes.get(&pane.id) else { continue };
+            let (left, top) = pane.frame.text_origin;
+            let pane_cell = pane.cell;
+            for (line, (row, cached)) in pane.frame.rows.iter().zip(&cache.rows).enumerate() {
+                for (segment, buffer) in row.segments.iter().zip(&cached.buffers) {
+                    areas.push(TextArea {
+                        buffer,
+                        left: left + segment.column as f32 * pane_cell.width,
+                        top: top + line as f32 * pane_cell.height,
+                        scale: 1.0,
+                        bounds: bounds(pane.clip),
+                        default_color,
+                        custom_glyphs: &[],
+                    });
+                }
+            }
+        }
+        let family = fonts.family.clone();
+        let label_area = |label: &Label| -> Option<TextArea<'_>> {
+            let buffer = self.labels.get(&LabelKey::of(label, cell, &family))?;
+            Some(TextArea {
+                buffer,
+                left: label.x,
+                top: label.y,
+                scale: 1.0,
+                bounds: bounds(layout::Rect::new(label.x, label.y, label.width, cell.height)),
+                default_color,
+                custom_glyphs: &[],
+            })
+        };
+        areas.extend(scene.chrome.labels.iter().filter_map(label_area));
+        let overlay_areas: Vec<TextArea> = scene.overlay.labels.iter().filter_map(label_area).collect();
+        if let Err(error) = self.text.prepare(
+            &gpu.device,
+            &gpu.queue,
+            &mut fonts.system,
+            &mut self.atlas,
+            &self.viewport,
+            areas,
+            &mut fonts.swash,
+        ) {
+            eprintln!("brisa: {error}");
+        }
+        if let Err(error) = self.overlay_text.prepare(
+            &gpu.device,
+            &gpu.queue,
+            &mut fonts.system,
+            &mut self.atlas,
+            &self.viewport,
+            overlay_areas,
+            &mut fonts.swash,
+        ) {
+            eprintln!("brisa: {error}");
+        }
+
+        let frame_texture = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(texture) => texture,
+            wgpu::CurrentSurfaceTexture::Occluded => return,
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                self.window.request_redraw();
+                return;
+            }
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Suboptimal(_) => {
+                self.surface.configure(&gpu.device, &self.config);
+                self.window.request_redraw();
+                return;
+            }
+            wgpu::CurrentSurfaceTexture::Lost => {
+                if let Ok(surface) = gpu.instance.create_surface(self.window.clone()) {
+                    self.surface = surface;
+                    self.surface.configure(&gpu.device, &self.config);
+                }
+                self.window.request_redraw();
+                return;
+            }
+            wgpu::CurrentSurfaceTexture::Validation => {
+                eprintln!("brisa: surface validation error");
+                return;
+            }
+        };
+        let view = frame_texture.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("brisa frame") });
+        {
+            let [r, g, b, a] = self.color(scene.background, self.opacity);
+            let clear = if self.premultiplied {
+                wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: a as f64 }
+            } else {
+                let alpha = a.max(f32::EPSILON);
+                wgpu::Color { r: (r / alpha) as f64, g: (g / alpha) as f64, b: (b / alpha) as f64, a: a as f64 }
+            };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("brisa frame"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if base_count > 0 {
+                pass.set_pipeline(&gpu.rect_pipeline);
+                pass.set_bind_group(0, &self.uniform_group, &[]);
+                pass.set_vertex_buffer(0, self.rects.slice(..));
+                pass.draw(0..6, 0..base_count);
+            }
+            if !image_draws.is_empty() {
+                pass.set_pipeline(&gpu.image_pipeline);
+                pass.set_bind_group(0, &self.uniform_group, &[]);
+                pass.set_vertex_buffer(0, self.image_instances.slice(..));
+                for (index, (key, _)) in image_draws.iter().enumerate() {
+                    if let Some(group) = self.textures.get(key) {
+                        pass.set_bind_group(1, group, &[]);
+                        let instance = index as u32;
+                        pass.draw(0..6, instance..instance + 1);
+                    }
+                }
+            }
+            if let Err(error) = self.text.render(&self.atlas, &self.viewport, &mut pass) {
+                eprintln!("brisa: {error}");
+            }
+            if total_count > base_count {
+                pass.set_pipeline(&gpu.rect_pipeline);
+                pass.set_bind_group(0, &self.uniform_group, &[]);
+                pass.set_vertex_buffer(0, self.rects.slice(..));
+                pass.draw(0..6, base_count..total_count);
+            }
+            if let Err(error) = self.overlay_text.render(&self.atlas, &self.viewport, &mut pass) {
+                eprintln!("brisa: {error}");
+            }
+        }
+        gpu.queue.submit(Some(encoder.finish()));
+        gpu.queue.present(frame_texture);
+        self.atlas.trim();
+    }
+}
+

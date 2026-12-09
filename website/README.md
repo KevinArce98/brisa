@@ -27,7 +27,7 @@ CLOUDFLARE_ACCOUNT_ID=<account id> npm run deploy
 ## Where things live
 
 - `src/i18n/`: all copy, one file per language.
-- `src/data/themes.ts`: the four app themes, mirrored from `terminal/Sources/Brisa/Config.swift`. The site's colors come from here.
+- `src/data/themes.ts`: the four app themes, mirrored from `terminal/src/config.rs`. The site's colors come from here.
 - `src/data/benchmarks.json`: benchmark figures shown in the performance section.
 - `src/components/`: one component per section, plus the keycap, chord and command palette pieces.
 - `src/scripts/site.ts`: keyboard mirroring, shortcuts and theme switching.

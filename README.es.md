@@ -21,7 +21,7 @@
   <img src="docs/screenshot.png" width="800" alt="Brisa con dos paneles: un git log a la izquierda; a la derecha un comando fallido marcado en rojo, el prompt con git y una sugerencia en gris">
 </p>
 
-Terminal ligera para macOS, escrita en Swift sobre [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). Trae integrado lo que normalmente se instala aparte: atajos de edición tipo Warp, sugerencias, resaltado de sintaxis, prompt con git y búsqueda de historial. No instala nada en el sistema ni toca tu `.zshrc`.
+Terminal ligera para macOS, Windows y Linux, escrita en Rust sobre [alacritty_terminal](https://github.com/alacritty/alacritty) y [wgpu](https://wgpu.rs). Trae integrado lo que normalmente se instala aparte: atajos de edición tipo Warp, sugerencias, resaltado de sintaxis, prompt con git y búsqueda de historial. No instala nada en el sistema ni toca tu `.zshrc`.
 
 ## Requisitos
 
@@ -43,7 +43,7 @@ Desde la 0.5.2, Brisa se actualiza sola. Brisa > Buscar actualizaciones ofrece *
 
 ### Línea de comando (zsh)
 
-- Atajos de edición del Mac: Cmd/Opción + flechas, selección con Shift, Cmd+C/X/Z, clic para mover el cursor.
+- Atajos de edición: Cmd/Opción + flechas, selección con Shift, Cmd+C/X/Z, clic para mover el cursor. En Windows y Linux los atajos de la app usan Ctrl+Shift.
 - Selecciona la línea de comando con el mouse: arrastra, doble clic en una palabra o triple clic en una línea, y escribe para reemplazar la selección, Borrar para quitarla o Cmd+C/X para copiarla o cortarla. Shift+clic la extiende.
 - Tab abre un menú con las opciones que ofrece zsh y sus descripciones. Escribe para filtrar, Retorno para insertar y Tab sobre una carpeta para abrirla. Se desactiva con `completion_menu`.
 - Sugerencias del historial (→ para aceptar), resaltado de sintaxis y búsqueda de historial con Ctrl+R.
@@ -55,43 +55,45 @@ Desde la 0.5.2, Brisa se actualiza sola. Brisa > Buscar actualizaciones ofrece *
 - Cada comando es un bloque: Cmd+↑/↓ salta entre comandos y las salidas fallidas se marcan en rojo.
 - Cmd+Shift+C copia la última salida y Cmd+Shift+E repite el último comando.
 - Clic derecho sobre un comando para copiarlo, repetirlo, o copiar o seleccionar su salida.
-- Aviso cuando termina un comando largo, y avisos que envían los programas con OSC 9 y OSC 777.
+- Aviso cuando termina un comando largo, y avisos que envían los programas con OSC 9 y OSC 777. Al hacer clic en uno vas a su panel.
 - El progreso que informan los programas con OSC 9;4 se ve en la pestaña y en el ícono del Dock.
 
 ### Pestañas, paneles y sesiones
 
 - Pestañas, ventanas y paneles divididos (Cmd+D, Cmd+Shift+D). Salta entre paneles con Opción+Cmd+flechas y maximiza uno con Cmd+Shift+Retorno.
-- Escribe en todos los paneles de una pestaña a la vez con Opción+Cmd+I.
-- El título de la pestaña sigue al que pone el programa, como `ssh`, `vim` o `htop`. Una campana en una pestaña de fondo la marca.
-- La barra de pestañas va bajo la barra de título, o en una barra lateral redimensionable con `"tab_position": "side"`. Arrastra las pestañas para reordenarlas, ciérralas con clic central, renómbralas o dales color con clic derecho, y mantén ⌘ un segundo para ver sus atajos.
-- Al reabrir, Brisa restaura ventanas, pestañas, divisiones y sus tamaños, carpetas, tamaño de texto y el texto que había en pantalla.
-- Terminal rápida sobre cualquier app (Ctrl+Opción+Espacio), arriba, abajo o a los lados de la pantalla, y opcionalmente oculta al perder el foco.
+- Escribe en todos los paneles de una pestaña a la vez con Opción+Cmd+I; esos paneles llevan un borde amarillo.
+- El título de la pestaña sigue al que pone el programa, como `ssh`, `vim` o `htop`. Se marcan los comandos en ejecución, los fallos y las campanas en pestañas de fondo.
+- La barra de pestañas va bajo la barra de título, o en una barra lateral con `"tab_position": "side"` que ensanchas arrastrando su borde. Arrastra las pestañas para reordenarlas, renómbralas con doble clic o Cmd+Shift+R, usa clic derecho para renombrarlas, darles color, moverlas o cerrar las demás, ciérralas con clic central, y mantén ⌘ un segundo para ver sus atajos.
+- Al reabrir, Brisa restaura ventanas, pestañas con su nombre y color, divisiones y sus tamaños, carpetas, tamaño de texto y el texto que había en pantalla.
+- Terminal rápida sobre cualquier app (Ctrl+Opción+Espacio), arriba, abajo o a los lados de la pantalla, y opcionalmente oculta al perder el foco. En Linux necesita X11.
+- Pregunta antes de cerrar con un comando en ejecución.
 
 ### Buscar y abrir
 
-- Paleta de comandos (Cmd+Shift+P) con búsqueda aproximada en acciones, temas, ajustes, snippets, perfiles, pestañas, carpetas, hosts SSH de `~/.ssh/config` y tu historial.
+- Paleta de comandos (Cmd+Shift+P) con búsqueda aproximada en acciones, temas, ajustes, snippets, perfiles, colores de pestaña, pestañas, carpetas, hosts SSH de `~/.ssh/config` y tu historial.
 - Búsqueda en pantalla (Cmd+F).
-- Cmd+clic abre rutas. Una ruta `archivo:línea:columna` se abre en VS Code, Cursor, Zed, Sublime Text o Xcode en esa línea.
+- Cmd+clic (Ctrl+clic en Windows y Linux) abre enlaces y rutas; al mantener la tecla se subrayan. Una ruta `archivo:línea:columna` se abre en VS Code, Cursor, Zed, Sublime Text o Xcode en esa línea.
 - Arrastra archivos a un panel para pegar sus rutas escapadas. Imágenes en línea con `imgcat`.
 
 ### Temas y ajustes
 
 - Cuatro temas incluidos (Bruma, Tinta, Grafito, Papel). Sigue el modo claro u oscuro del sistema con un tema para cada uno.
-- Importa temas de iTerm2 (`.itermcolors`), Ghostty y base16; se guardan en `~/.config/brisa/themes/`.
-- Ajustes (Cmd+,) para tema, los 16 colores ANSI, fuente, cursor, opacidad, atajos, snippets e idioma de la interfaz (español o inglés), que también siguen los mensajes de la shell. Todo se guarda en `~/.config/brisa/config.json`, que se recarga solo al editarlo.
-- Los perfiles dan a una pestaña su propio tema, fuente, comando inicial y carpeta, elegidos a mano o al entrar en una carpeta.
+- Importa temas de iTerm2 (`.itermcolors`), Ghostty, base16 y Brisa; se guardan en `~/.config/brisa/themes/`.
+- Ajustes (Cmd+,) para tema y todos sus colores, fuente, cursor, opacidad, margen, pestañas, idioma de la interfaz (español o inglés, que también siguen los mensajes de la shell), línea de comando, terminal rápida, campana, avisos, atajos y snippets. Todo se guarda en `~/.config/brisa/config.json` (`%APPDATA%\Brisa\config.json` en Windows), que se recarga solo al editarlo y avisa de los errores.
+- Los perfiles dan a una pestaña su propio tema, fuente, tamaño de texto, comando inicial y carpeta, elegidos desde la paleta o al entrar en una carpeta.
 - Los snippets son comandos guardados que lanzas desde la paleta o con un atajo.
-- Opción como Meta, copiar al seleccionar, estilo de campana y renderizado por GPU con Metal (experimental).
+- Opción como Meta en macOS, copiar al seleccionar y estilo de campana.
 
 ### Seguridad
 
 - Ningún programa lee el portapapeles (OSC 52) salvo que lo permitas con `clipboard_read`.
-- Entrada de teclado segura en el menú de la app.
-- Aviso al cerrar con comandos en ejecución y confirmación al pegar varias líneas, `sudo` o `rm`.
+- Entrada de teclado segura en el menú de la app en macOS.
+- Confirmación al pegar varias líneas, `sudo` o `rm`.
+- Los enlaces con esquemas que no son web, correo o archivos preguntan antes de abrirse.
 
 ### Otras apps y scripts
 
-- Dentro de Brisa, el comando `brisa` abre pestañas, ventanas, divisiones y comandos:
+- El comando `brisa` abre pestañas, ventanas, divisiones y comandos, dentro de Brisa y, en macOS, desde cualquier terminal:
 
   ```bash
   brisa                     # pestaña nueva en la carpeta actual
@@ -102,8 +104,8 @@ Desde la 0.5.2, Brisa se actualiza sola. Brisa > Buscar actualizaciones ofrece *
   ```
 
 - Desde otras apps, los enlaces `brisa://` hacen lo mismo, por ejemplo `brisa://new-tab?dir=/tmp` o `brisa://run?cmd=make`. Un enlace que ejecuta un comando te pregunta antes.
-- Puedes elegir Brisa como la app que abre enlaces `ssh://` y carpetas. También añade el servicio "Open in Brisa" a Finder.
-- VoiceOver lee el texto de la terminal y avisa cuando termina un comando.
+- Brisa puede abrir enlaces `ssh://` y carpetas. En macOS añade el servicio "Open in Brisa" a Finder; en Windows, la opción "Abrir en Brisa" para carpetas en el Explorador.
+- Los lectores de pantalla (VoiceOver, Narrador, Orca) leen las pestañas y el texto de la terminal y avisan cuando termina un comando.
 
 ## Configuración
 
@@ -130,17 +132,20 @@ Ajustes cubre las opciones habituales. El resto vive en `~/.config/brisa/config.
 
 ## Estructura
 
-- `terminal/`: la app de macOS (Swift).
+- `terminal/`: la app (Rust), para macOS, Windows y Linux. La integración con el shell, el comando `brisa`, las fuentes y el ícono están en `terminal/resources/`.
 - `website/`: el sitio web (Astro), publicado en https://brisa.kevinarias.dev. Sus notas de producto y diseño están en `website/docs/`.
 
 ## Compilar desde el código
 
-Requiere Xcode 15 o superior (Swift 5.9).
+Requiere Rust (estable). En macOS, para compilar la app universal también hace falta el target de Intel: `rustup target add x86_64-apple-darwin`.
 
 ```bash
 cd terminal
-BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh   # terminal/dist/Brisa.app
-swift test                                      # pruebas unitarias
+cargo run                                       # ejecutar desde el código
+cargo test                                      # pruebas unitarias
+BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh   # terminal/dist/Brisa.app (Apple Silicon e Intel)
+./scripts/package.sh x86_64-unknown-linux-gnu  # terminal/dist/Brisa-<versión>-linux-x86_64.tar.gz
+./scripts/package.sh x86_64-pc-windows-msvc    # terminal/dist/Brisa-<versión>-windows-x86_64.zip
 ```
 
 ### Publicar una versión
@@ -150,7 +155,7 @@ swift test                                      # pruebas unitarias
 ./scripts/build-dmg.sh   # terminal/dist/Brisa-<versión>.dmg firmado y notarizado
 ```
 
-Primero sube `version` en `terminal/scripts/build-app.sh`. Sube el DMG al release `v<versión>` con el nombre exacto `Brisa-<versión>.dmg`: el actualizador integrado busca ese archivo y lo compara con el SHA-256 que publica GitHub. Después actualiza `version` y `sizeMB` en `website/src/config.ts`.
+Primero sube `version` en `terminal/Cargo.toml`. Sube los archivos al release `v<versión>` con estos nombres exactos: `Brisa-<versión>.dmg`, `Brisa-<versión>-windows-x86_64.zip` y `Brisa-<versión>-linux-x86_64.tar.gz`. El actualizador integrado busca el archivo de su plataforma y lo compara con el SHA-256 que publica GitHub; en macOS además comprueba que la app nueva esté firmada por el mismo desarrollador. Brisa 0.6 y posteriores se actualizan solas desde el DMG, siempre que conserve el nombre `Brisa.app` y el identificador `kevinarce98.brisa.terminal`. Después actualiza `version` y `sizeMB` en `website/src/config.ts`.
 
 ## Contribuir
 
@@ -162,9 +167,10 @@ Brisa se distribuye bajo la [GNU General Public License v3.0](LICENSE).
 
 ## Créditos
 
-- [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), MIT
+- [alacritty_terminal](https://github.com/alacritty/alacritty), Apache 2.0
+- [wgpu](https://github.com/gfx-rs/wgpu), [winit](https://github.com/rust-windowing/winit) y [glyphon](https://github.com/grovesNL/glyphon), MIT o Apache 2.0
 - [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions), MIT
 - [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting), BSD 3-Clause
 - [DM Mono](https://github.com/googlefonts/dm-mono), SIL Open Font License 1.1
 
-Las licencias completas están en `terminal/Resources/licenses/`.
+Las licencias completas están en `terminal/resources/licenses/`.

@@ -1,0 +1,125 @@
+pub struct Risk {
+    pub reasons: Vec<String>,
+    pub preview: Vec<String>,
+}
+
+fn lines(text: &str) -> Vec<String> {
+    let normalized = text.replace("\r\n", "\n");
+    let mut lines: Vec<String> = normalized
+        .split(['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'])
+        .map(str::to_string)
+        .collect();
+    while lines.len() > 1 && lines.last().is_some_and(|line| line.is_empty()) {
+        lines.pop();
+    }
+    lines
+}
+
+fn visible(line: &str) -> String {
+    line.chars()
+        .map(|character| {
+            let code = character as u32;
+            let hidden = code < 0x20 && character != '\t'
+                || (0x7f..=0x9f).contains(&code)
+                || (0x202a..=0x202e).contains(&code)
+                || (0x2066..=0x2069).contains(&code);
+            if hidden { '·' } else { character }
+        })
+        .collect()
+}
+
+fn has_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(index, _)| {
+        let before = text[..index].chars().next_back();
+        let after = text[index + word.len()..].chars().next();
+        before.is_none_or(|character| character.is_whitespace() || ";&|".contains(character))
+            && after.is_none_or(char::is_whitespace)
+    })
+}
+
+fn has_forced_removal(text: &str) -> bool {
+    text.match_indices("rm").any(|(index, _)| {
+        let before = text[..index].chars().next_back();
+        if before.is_some_and(|character| character.is_alphanumeric() || character == '_') {
+            return false;
+        }
+        let rest = &text[index + 2..];
+        let trimmed = rest.trim_start();
+        if trimmed.len() == rest.len() {
+            return false;
+        }
+        let Some(flags) = trimmed.strip_prefix('-') else { return false };
+        flags.chars().take_while(char::is_ascii_alphabetic).any(|flag| flag == 'r' || flag == 'f')
+    })
+}
+
+pub fn assess(text: &str, spanish: bool) -> Option<Risk> {
+    let lines = lines(text);
+    let mut reasons = Vec::new();
+    if lines.len() > 1 {
+        reasons.push(if spanish {
+            format!("Tiene {} líneas; cada salto de línea puede ejecutar un comando.", lines.len())
+        } else {
+            format!("It has {} lines; each line break can run a command.", lines.len())
+        });
+    }
+    let joined = lines.join("\n");
+    if joined.chars().any(|character| (character as u32) < 0x20 && character != '\n' && character != '\t') {
+        reasons.push(if spanish { "Contiene caracteres de control." } else { "It contains control characters." }.to_string());
+    }
+    if has_word(&joined, "sudo") {
+        reasons.push(if spanish { "Contiene sudo." } else { "It contains sudo." }.to_string());
+    }
+    if has_forced_removal(&joined) {
+        reasons.push(if spanish { "Contiene un borrado con rm." } else { "It contains a deletion with rm." }.to_string());
+    }
+    if reasons.is_empty() {
+        return None;
+    }
+    let mut budget = 500usize;
+    let mut preview = Vec::new();
+    for line in lines.iter().take(8) {
+        if budget == 0 {
+            break;
+        }
+        let shown: String = visible(line).chars().take(budget).collect();
+        budget = budget.saturating_sub(shown.chars().count() + 1);
+        preview.push(shown);
+    }
+    if lines.len() > 8 || budget == 0 {
+        preview.push("…".to_string());
+    }
+    Some(Risk { reasons, preview })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_single_lines_are_safe() {
+        assert!(assess("ls -la\n", false).is_none());
+        assert!(assess("echo sudoku; rmdir x; echo farm -rf", false).is_none());
+    }
+
+    #[test]
+    fn several_lines_sudo_rm_and_controls_are_reported() {
+        let risk = assess("sudo apt update\r\nrm -rf /tmp/x\n\n", false).unwrap();
+        assert_eq!(risk.reasons.len(), 3);
+        assert!(risk.reasons[0].contains("2 lines"));
+        assert_eq!(risk.preview, vec!["sudo apt update", "rm -rf /tmp/x"]);
+        let risk = assess("echo hi\x1b[31m", true).unwrap();
+        assert_eq!(risk.reasons, vec!["Contiene caracteres de control."]);
+        assert_eq!(risk.preview, vec!["echo hi·[31m"]);
+        assert!(assess("x && sudo -i", false).is_some());
+        assert!(assess("rm -Rf build", false).is_some());
+    }
+
+    #[test]
+    fn long_pastes_are_cut() {
+        let text: String = (0..20).map(|index| format!("line {index}\n")).collect();
+        let risk = assess(&text, false).unwrap();
+        assert_eq!(risk.preview.len(), 9);
+        assert_eq!(risk.preview.last().unwrap(), "…");
+    }
+}

@@ -1,0 +1,71 @@
+#!/bin/zsh
+emulate -L zsh
+setopt err_return no_unset
+
+typeset -A _brisa_messages
+messages=${0:A:h:h}/zsh/messages.zsh
+[[ -r $messages ]] && builtin source $messages
+
+usage() {
+  print -r -- ${_brisa_messages[cli_usage]:-"brisa [folder] | new-tab | new-window | split right|down | run <command...> | ssh <host>"}
+}
+
+action=new-tab
+directory=$PWD
+command_text=
+
+case ${1-} in
+  -h|--help|help) usage; exit 0 ;;
+  new-tab|new-window)
+    action=$1
+    [[ -n ${2-} ]] && directory=$2
+    ;;
+  split)
+    case ${2-} in
+      right) action=split-right ;;
+      down) action=split-down ;;
+      *) usage >&2; exit 64 ;;
+    esac
+    [[ -n ${3-} ]] && directory=$3
+    ;;
+  run)
+    shift
+    (( $# )) || { usage >&2; exit 64 }
+    action=run
+    command_text="$*"
+    ;;
+  ssh)
+    [[ -n ${2-} && $2 != -* ]] || { usage >&2; exit 64 }
+    action=run
+    command_text="ssh ${(q)2}"
+    ;;
+  '') ;;
+  *) directory=$1 ;;
+esac
+
+directory=${directory:A}
+if [[ $directory == *$'\n'* || $command_text == *[[:cntrl:]]* ]]; then
+  print -u2 -r -- ${_brisa_messages[cli_control_characters]:-"brisa: control characters are not supported"}
+  exit 65
+fi
+
+if [[ -z ${BRISA_TOKEN-} ]]; then
+  if [[ $OSTYPE != darwin* ]]; then
+    print -u2 -r -- ${_brisa_messages[cli_outside]:-"brisa: this command only works inside Brisa"}
+    exit 69
+  fi
+  requests=${BRISA_REQUESTS_DIR:-"$HOME/Library/Application Support/Brisa/requests"}
+  mkdir -p -m 700 $requests
+  request=$(uuidgen)
+  (umask 077 && print -r -- "$action"$'\n'"$directory"$'\n'"$command_text" > $requests/$request)
+  bundle=${0:A:h:h:h:h}
+  if [[ $bundle == *.app && -d $bundle ]]; then
+    ${=BRISA_OPEN:-open} -a $bundle "brisa://request/$request"
+  else
+    ${=BRISA_OPEN:-open} -b kevinarce98.brisa.terminal "brisa://request/$request"
+  fi
+  exit
+fi
+
+encoded() { print -rn -- $1 | base64 | tr -d '\n' }
+builtin printf '\e]7770;request;%s;%s;%s;%s\a' $BRISA_TOKEN $action "$(encoded "$directory")" "$(encoded "$command_text")" > /dev/tty

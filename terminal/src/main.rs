@@ -1,0 +1,75 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod access;
+mod app;
+mod blocks;
+mod config;
+mod form;
+mod frame;
+mod images;
+mod input;
+#[cfg(not(target_os = "macos"))]
+mod instance;
+mod keymap;
+mod layout;
+mod menu;
+#[cfg(target_os = "macos")]
+mod menubar;
+mod notify;
+mod palette;
+mod links;
+#[cfg(target_os = "macos")]
+mod macos;
+mod opener;
+mod pane;
+mod paste;
+mod popup;
+mod progress;
+mod quick;
+mod render;
+mod requests;
+mod search;
+mod secure;
+mod session;
+mod settings;
+mod shell;
+mod shell_stream;
+#[cfg(all(test, unix))]
+mod shell_tests;
+mod sources;
+mod tabbar;
+mod terminal;
+mod themes;
+mod titlebar;
+mod update;
+mod window;
+
+use winit::event_loop::EventLoop;
+
+use crate::app::App;
+use crate::config::Config;
+use crate::terminal::UserEvent;
+
+fn main() {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        if instance::forward(&arguments) {
+            return;
+        }
+    }
+    let event_loop = match EventLoop::<UserEvent>::with_user_event().build() {
+        Ok(event_loop) => event_loop,
+        Err(error) => {
+            eprintln!("brisa: cannot start: {error}");
+            std::process::exit(1);
+        }
+    };
+    #[cfg(target_os = "macos")]
+    macos::install(event_loop.create_proxy());
+    let mut app = App::new(Config::load(), event_loop.create_proxy());
+    if let Err(error) = event_loop.run_app(&mut app) {
+        eprintln!("brisa: {error}");
+        std::process::exit(1);
+    }
+}

@@ -1,0 +1,53 @@
+[package]
+name = "brisa"
+version = "1.0.0"
+edition = "2024"
+description = "Brisa terminal for macOS, Windows and Linux"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+accesskit = "0.25.2"
+accesskit_winit = "0.34"
+alacritty_terminal = "0.26.0"
+arboard = "3.7.0"
+base64 = "0.23.1"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+dirs = "7.0.0"
+getrandom = "0.4.4"
+global-hotkey = "0.11"
+glyphon = "0.12.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+polling = "3.12"
+pollster = "1.0.3"
+rfd = "0.18"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+sys-locale = "0.3.2"
+wgpu = "30"
+winit = "0.30.13"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+muda = { version = "0.22", default-features = false }
+objc2 = "0.6.5"
+objc2-foundation = "0.3.2"
+objc2-user-notifications = "0.3.2"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+notify-rust = "4.19.0"
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.191"
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_Foundation"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+zbus = "6"

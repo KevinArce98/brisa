@@ -1,0 +1,207 @@
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use winit::event_loop::EventLoopProxy;
+
+use crate::terminal::UserEvent;
+
+const NEW_WINDOW: &str = "brisa://new-window";
+
+fn record() -> Option<PathBuf> {
+    crate::session::data_directory().map(|directory| directory.join("instance"))
+}
+
+pub fn items(arguments: &[String], current: &Path) -> Vec<String> {
+    let items: Vec<String> = arguments
+        .iter()
+        .filter(|argument| !argument.is_empty() && !argument.starts_with("-psn"))
+        .map(|argument| {
+            if argument.contains("://") || Path::new(argument).is_absolute() {
+                argument.clone()
+            } else {
+                current.join(argument).to_string_lossy().into_owned()
+            }
+        })
+        .collect();
+    if items.is_empty() { vec![NEW_WINDOW.to_string()] } else { items }
+}
+
+pub fn encode(token: &str, items: &[String]) -> String {
+    let mut message = format!("{token}\n");
+    for item in items.iter().filter(|item| !item.contains('\n')) {
+        message.push_str(item);
+        message.push('\n');
+    }
+    message.push('\n');
+    message
+}
+
+pub fn decode(message: &str, token: &str) -> Option<Vec<String>> {
+    let mut lines = message.lines();
+    if lines.next()? != token {
+        return None;
+    }
+    Some(lines.take_while(|line| !line.is_empty()).map(str::to_string).collect())
+}
+
+pub fn forward(arguments: &[String]) -> bool {
+    let Some(text) = record().and_then(|path| std::fs::read_to_string(path).ok()) else { return false };
+    let Some((port, token)) = text.trim().split_once(' ') else { return false };
+    let Ok(port) = port.parse::<u16>() else { return false };
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(300)) else { return false };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let current = std::env::current_dir().unwrap_or_default();
+    if stream.write_all(encode(token, &items(arguments, &current)).as_bytes()).is_err() {
+        return false;
+    }
+    let mut reply = String::new();
+    let _ = stream.read_to_string(&mut reply);
+    reply.trim() == "ok"
+}
+
+fn random_token() -> String {
+    let mut bytes = [0u8; 16];
+    let _ = getrandom::fill(&mut bytes);
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(text.as_bytes())
+}
+
+pub fn listen(proxy: EventLoopProxy<UserEvent>) {
+    let Some(path) = record() else { return };
+    let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)) else { return };
+    let Ok(address) = listener.local_addr() else { return };
+    let token = random_token();
+    if write_private(&path, &format!("{} {token}\n", address.port())).is_err() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut reader = BufReader::new(&stream);
+            let mut message = String::new();
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) if line == "\n" => {
+                        message.push_str(&line);
+                        break;
+                    }
+                    Ok(_) => message.push_str(&line),
+                }
+                if message.len() > 64 * 1024 {
+                    break;
+                }
+            }
+            let Some(items) = decode(&message, &token) else { continue };
+            let _ = (&stream).write_all(b"ok\n");
+            if proxy.send_event(UserEvent::Open(items)).is_err() {
+                return;
+            }
+        }
+    });
+}
+
+pub fn forget() {
+    if let Some(path) = record() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(windows)]
+pub fn register(spanish: bool) {
+    let Ok(executable) = std::env::current_exe() else { return };
+    let executable = executable.to_string_lossy().into_owned();
+    let marker = crate::session::data_directory().map(|directory| directory.join("registered"));
+    if marker.as_ref().and_then(|marker| std::fs::read_to_string(marker).ok()).as_deref() == Some(executable.as_str()) {
+        return;
+    }
+    let label = if spanish { "Abrir en Brisa" } else { "Open in Brisa" };
+    let quoted = format!("\"{executable}\"");
+    let entries: Vec<Vec<String>> = vec![
+        vec![r"HKCU\Software\Classes\brisa".into(), "/ve".into(), "/d".into(), "URL:Brisa".into()],
+        vec![r"HKCU\Software\Classes\brisa".into(), "/v".into(), "URL Protocol".into(), "/d".into(), String::new()],
+        vec![r"HKCU\Software\Classes\brisa\shell\open\command".into(), "/ve".into(), "/d".into(), format!("{quoted} \"%1\"")],
+        vec![r"HKCU\Software\Classes\Directory\shell\Brisa".into(), "/ve".into(), "/d".into(), label.into()],
+        vec![r"HKCU\Software\Classes\Directory\shell\Brisa".into(), "/v".into(), "Icon".into(), "/d".into(), quoted.clone()],
+        vec![r"HKCU\Software\Classes\Directory\shell\Brisa\command".into(), "/ve".into(), "/d".into(), format!("{quoted} \"%1\"")],
+        vec![r"HKCU\Software\Classes\Directory\Background\shell\Brisa".into(), "/ve".into(), "/d".into(), label.into()],
+        vec![r"HKCU\Software\Classes\Directory\Background\shell\Brisa".into(), "/v".into(), "Icon".into(), "/d".into(), quoted.clone()],
+        vec![r"HKCU\Software\Classes\Directory\Background\shell\Brisa\command".into(), "/ve".into(), "/d".into(), format!("{quoted} \"%V\"")],
+    ];
+    let mut done = true;
+    for entry in entries {
+        let status = std::process::Command::new("reg")
+            .arg("add")
+            .args(&entry)
+            .arg("/f")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        done &= status.is_ok_and(|status| status.success());
+    }
+    if let (true, Some(marker)) = (done, marker) {
+        let _ = write_private(&marker, &executable);
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn register(spanish: bool) {
+    let Ok(executable) = std::env::current_exe() else { return };
+    let Some(applications) = dirs::data_dir().map(|directory| directory.join("applications")) else { return };
+    let file = applications.join("brisa.desktop");
+    let comment = if spanish { "Terminal ligera" } else { "Lightweight terminal" };
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Brisa\nComment={comment}\nExec=\"{}\" %u\nTerminal=false\nCategories=System;TerminalEmulator;\nMimeType=x-scheme-handler/brisa;inode/directory;\nStartupWMClass=brisa\n",
+        executable.display()
+    );
+    if std::fs::read_to_string(&file).ok().as_deref() == Some(text.as_str()) {
+        return;
+    }
+    if std::fs::create_dir_all(&applications).is_err() || std::fs::write(&file, text).is_err() {
+        return;
+    }
+    let _ = std::process::Command::new("xdg-mime")
+        .args(["default", "brisa.desktop", "x-scheme-handler/brisa"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments_become_absolute_items() {
+        let current = Path::new("/home/me");
+        assert_eq!(items(&[], current), vec![NEW_WINDOW.to_string()]);
+        assert_eq!(
+            items(&["code".to_string(), "/tmp".to_string(), "brisa://run?cmd=ls".to_string()], current),
+            vec!["/home/me/code".to_string(), "/tmp".to_string(), "brisa://run?cmd=ls".to_string()]
+        );
+    }
+
+    #[test]
+    fn messages_need_the_token() {
+        let message = encode("secret", &["/tmp".to_string(), "bad\nline".to_string(), "ssh://host".to_string()]);
+        assert_eq!(decode(&message, "secret"), Some(vec!["/tmp".to_string(), "ssh://host".to_string()]));
+        assert_eq!(decode(&message, "guess"), None);
+    }
+}

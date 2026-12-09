@@ -1,15 +1,15 @@
 #!/bin/zsh
 set -euo pipefail
 
-project_root=${0:A:h:h}
-app=$project_root/dist/Brisa.app
+root=${0:A:h:h}
+app=$root/dist/Brisa.app
 notary_profile=${BRISA_NOTARY_PROFILE:-brisa}
 
-cd $project_root
+cd $root
 ./scripts/build-app.sh
 
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" $app/Contents/Info.plist)
-dmg=$project_root/dist/Brisa-$version.dmg
+dmg=$root/dist/Brisa-$version.dmg
 volume="Brisa $version"
 work=$(mktemp -d)
 staging=$work/staging
@@ -24,8 +24,8 @@ trap cleanup EXIT
 mkdir -p $staging/.background
 /usr/bin/ditto $app $staging/Brisa.app
 ln -s /Applications $staging/Applications
-swift scripts/dmg-background.swift Resources/fonts 1 $work/background.png
-swift scripts/dmg-background.swift Resources/fonts 2 $work/background@2x.png
+swift scripts/dmg-background.swift resources/fonts 1 $work/background.png
+swift scripts/dmg-background.swift resources/fonts 2 $work/background@2x.png
 tiffutil -cathidpicheck $work/background.png $work/background@2x.png -out $work/background.tiff >/dev/null
 tiffutil -lzw $work/background.tiff -out $staging/.background/background.tiff >/dev/null
 

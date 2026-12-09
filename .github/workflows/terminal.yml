@@ -1,0 +1,68 @@
+name: Terminal
+
+on:
+  push:
+    branches: [main]
+    paths: ["terminal/**", ".github/workflows/terminal.yml"]
+  pull_request:
+    paths: ["terminal/**", ".github/workflows/terminal.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (universal)
+            os: macos-latest
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - name: Windows
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+          - name: Linux
+            os: ubuntu-latest
+            targets: x86_64-unknown-linux-gnu
+    defaults:
+      run:
+        shell: bash
+        working-directory: terminal
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: terminal
+          key: ${{ matrix.targets }}
+
+      - name: Install zsh for the shell integration tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsh
+
+      - name: Test
+        run: cargo test
+
+      - name: Package macOS app
+        if: runner.os == 'macOS'
+        run: |
+          BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          ditto -c -k --keepParent dist/Brisa.app "dist/Brisa-$version-macos-universal.zip"
+
+      - name: Package Windows and Linux
+        if: runner.os != 'macOS'
+        run: ./scripts/package.sh ${{ matrix.targets }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brisa-${{ runner.os }}
+          path: |
+            terminal/dist/*.zip
+            terminal/dist/*.tar.gz
+          if-no-files-found: error

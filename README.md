@@ -21,7 +21,7 @@
   <img src="docs/screenshot.png" width="800" alt="Brisa with two split panes: a git log on the left; on the right a failed command marked in red, the git-aware prompt and a grey autosuggestion">
 </p>
 
-A lightweight terminal for macOS, written in Swift on top of [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). It ships with what you would normally install separately: Warp-style line editing, autosuggestions, syntax highlighting, a git-aware prompt and history search. It installs nothing on your system and never touches your `.zshrc`.
+A lightweight terminal for macOS, Windows and Linux, written in Rust on top of [alacritty_terminal](https://github.com/alacritty/alacritty) and [wgpu](https://wgpu.rs). It ships with what you would normally install separately: Warp-style line editing, autosuggestions, syntax highlighting, a git-aware prompt and history search. It installs nothing on your system and never touches your `.zshrc`.
 
 The app's interface is in Spanish and English.
 
@@ -45,7 +45,7 @@ From 0.5.2 on, Brisa updates itself. Brisa > Check for Updates offers **Download
 
 ### Command line (zsh)
 
-- Mac editing shortcuts: Cmd/Option + arrows, Shift selection, Cmd+C/X/Z, click to move the cursor.
+- Editing shortcuts: Cmd/Option + arrows, Shift selection, Cmd+C/X/Z, click to move the cursor. On Windows and Linux the app shortcuts use Ctrl+Shift.
 - Select the command line with the mouse: drag, double-click a word or triple-click a line, then type to replace the selection, Delete to remove it or Cmd+C/X to copy or cut it. Shift-click extends it.
 - Tab opens a menu with the choices zsh offers and their descriptions. Type to filter, Return to insert, Tab on a folder to open it. Turn it off with `completion_menu`.
 - History suggestions (→ to accept), syntax highlighting and history search with Ctrl+R.
@@ -57,43 +57,45 @@ From 0.5.2 on, Brisa updates itself. Brisa > Check for Updates offers **Download
 - Every command is a block: Cmd+↑/↓ jumps between commands, failed output is marked in red.
 - Cmd+Shift+C copies the last output and Cmd+Shift+E runs the last command again.
 - Right-click a command to copy it, run it again, or copy or select its output.
-- Notification when a long command finishes, and notifications that programs send with OSC 9 and OSC 777.
+- Notification when a long command finishes, and notifications that programs send with OSC 9 and OSC 777. Clicking one takes you to its pane.
 - Progress that programs report with OSC 9;4 shows on the tab and on the Dock icon.
 
 ### Tabs, panes and sessions
 
 - Tabs, windows and split panes (Cmd+D, Cmd+Shift+D). Move between panes with Option+Cmd+arrows and zoom one with Cmd+Shift+Return.
-- Type in every pane of a tab at once with Option+Cmd+I.
-- Tab titles follow the title a program sets, such as `ssh`, `vim` or `htop`. A bell in a background tab marks it.
-- The tab bar sits under the title bar, or in a resizable sidebar with `"tab_position": "side"`. Drag tabs to reorder them, middle-click to close, right-click to rename or color them, and hold ⌘ for a second to see their shortcuts.
-- On relaunch Brisa restores windows, tabs, splits and their sizes, folders, text size and the text that was on screen.
-- Quick terminal over any app (Ctrl+Option+Space), at the top, bottom or sides of the screen, optionally hidden when it loses focus.
+- Type in every pane of a tab at once with Option+Cmd+I; those panes get a yellow border.
+- Tab titles follow the title a program sets, such as `ssh`, `vim` or `htop`. Running commands, failures and bells in background tabs are marked.
+- The tab bar sits under the title bar, or in a sidebar with `"tab_position": "side"` that you widen by dragging its edge. Drag tabs to reorder them, double-click or press Cmd+Shift+R to rename them, right-click to rename, color or move them or close the others, middle-click to close, and hold ⌘ for a second to see their shortcuts.
+- On relaunch Brisa restores windows, tabs with their names and colors, splits and their sizes, folders, text size and the text that was on screen.
+- Quick terminal over any app (Ctrl+Option+Space), at the top, bottom or sides of the screen, optionally hidden when it loses focus. On Linux it needs X11.
+- Asks before closing while a command is running.
 
 ### Find and open
 
-- Command palette (Cmd+Shift+P) with fuzzy search over actions, themes, settings, snippets, profiles, tabs, folders, SSH hosts from `~/.ssh/config` and your shell history.
+- Command palette (Cmd+Shift+P) with fuzzy search over actions, themes, settings, snippets, profiles, tab colors, tabs, folders, SSH hosts from `~/.ssh/config` and your shell history.
 - On-screen search (Cmd+F).
-- Cmd+click opens paths. A `file:line:column` path opens in VS Code, Cursor, Zed, Sublime Text or Xcode at that line.
+- Cmd+click (Ctrl+click on Windows and Linux) opens links and paths; holding the key underlines them. A `file:line:column` path opens in VS Code, Cursor, Zed, Sublime Text or Xcode at that line.
 - Drag files onto a pane to paste their escaped paths. Inline images with `imgcat`.
 
 ### Themes and settings
 
 - Four built-in themes (Bruma, Tinta, Grafito, Papel). Follow the system light/dark mode with one theme for each.
-- Import themes from iTerm2 (`.itermcolors`), Ghostty and base16; they are kept in `~/.config/brisa/themes/`.
-- Settings (Cmd+,) for theme, the 16 ANSI colors, font, cursor, opacity, shortcuts, snippets and interface language (Spanish or English), which shell messages also follow. Everything is saved to `~/.config/brisa/config.json`, which reloads by itself when you edit it.
-- Profiles give a tab its own theme, font, start command and folder, chosen by hand or applied when you enter a folder.
+- Import themes from iTerm2 (`.itermcolors`), Ghostty, base16 and Brisa; they are kept in `~/.config/brisa/themes/`.
+- Settings (Cmd+,) for theme and every color, font, cursor, opacity, padding, tabs, interface language (Spanish or English, which shell messages also follow), command line, quick terminal, bell, notifications, shortcuts and snippets. Everything is saved to `~/.config/brisa/config.json` (`%APPDATA%\Brisa\config.json` on Windows), which reloads by itself when you edit it and reports mistakes.
+- Profiles give a tab its own theme, font, text size, start command and folder, chosen from the palette or applied when you enter a folder.
 - Snippets are saved commands you run from the palette or bind to a shortcut.
-- Option as Meta, copy on select, bell style and optional GPU rendering with Metal (experimental).
+- Option as Meta on macOS, copy on select and bell style.
 
 ### Safety
 
 - Programs cannot read the clipboard (OSC 52) unless you allow it with `clipboard_read`.
-- Secure Keyboard Entry in the app menu.
-- Warning before closing with commands running, and confirmation before pasting multiple lines, `sudo` or `rm`.
+- Secure Keyboard Entry in the app menu on macOS.
+- Confirmation before pasting multiple lines, `sudo` or `rm`.
+- Links with schemes other than web, mail and files ask before opening.
 
 ### Other apps and scripts
 
-- Inside Brisa, the `brisa` command opens tabs, windows, splits and commands:
+- The `brisa` command opens tabs, windows, splits and commands, inside Brisa and, on macOS, from any terminal:
 
   ```bash
   brisa                     # new tab in the current folder
@@ -104,8 +106,8 @@ From 0.5.2 on, Brisa updates itself. Brisa > Check for Updates offers **Download
   ```
 
 - From other apps, `brisa://` links do the same, for example `brisa://new-tab?dir=/tmp` or `brisa://run?cmd=make`. A link that runs a command asks you first.
-- You can choose Brisa as the app that opens `ssh://` links and folders. It also adds an "Open in Brisa" service to Finder.
-- VoiceOver reads the terminal text and announces when a command finishes.
+- Brisa can open `ssh://` links and folders. On macOS it adds an "Open in Brisa" service to Finder; on Windows, an "Open in Brisa" entry for folders in Explorer.
+- Screen readers (VoiceOver, Narrator, Orca) read the tabs and the terminal text and announce when a command finishes.
 
 ## Configuration
 
@@ -132,17 +134,20 @@ Settings covers the common options. Everything else lives in `~/.config/brisa/co
 
 ## Project structure
 
-- `terminal/`: the macOS app (Swift).
+- `terminal/`: the app (Rust), for macOS, Windows and Linux. The shell integration, the `brisa` command, the fonts and the icon are in `terminal/resources/`.
 - `website/`: the website (Astro), live at https://brisa.kevinarias.dev. Its product and design notes are in `website/docs/`.
 
 ## Build from source
 
-Requires Xcode 15 or later (Swift 5.9).
+Requires Rust (stable). On macOS, building the universal app also needs the Intel target: `rustup target add x86_64-apple-darwin`.
 
 ```bash
 cd terminal
-BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh   # terminal/dist/Brisa.app
-swift test                                      # unit tests
+cargo run                                       # run from the source tree
+cargo test                                      # unit tests
+BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh   # terminal/dist/Brisa.app (Apple Silicon and Intel)
+./scripts/package.sh x86_64-unknown-linux-gnu  # terminal/dist/Brisa-<version>-linux-x86_64.tar.gz
+./scripts/package.sh x86_64-pc-windows-msvc    # terminal/dist/Brisa-<version>-windows-x86_64.zip
 ```
 
 ### Releasing
@@ -152,7 +157,7 @@ swift test                                      # unit tests
 ./scripts/build-dmg.sh   # terminal/dist/Brisa-<version>.dmg, signed and notarized
 ```
 
-Bump `version` in `terminal/scripts/build-app.sh` first. Upload the DMG to the `v<version>` release with the exact name `Brisa-<version>.dmg`: the in-app updater looks for that file and checks it against the SHA-256 that GitHub publishes. Then bump `version` and `sizeMB` in `website/src/config.ts`.
+Bump `version` in `terminal/Cargo.toml` first. Upload the files to the `v<version>` release with these exact names: `Brisa-<version>.dmg`, `Brisa-<version>-windows-x86_64.zip` and `Brisa-<version>-linux-x86_64.tar.gz`. The in-app updater looks for the file of its platform and checks it against the SHA-256 that GitHub publishes; on macOS it also checks that the new app is signed by the same developer. Brisa 0.6 and later update themselves from the DMG, as long as it keeps the name `Brisa.app` and the identifier `kevinarce98.brisa.terminal`. Then bump `version` and `sizeMB` in `website/src/config.ts`.
 
 ## Contributing
 
@@ -164,9 +169,10 @@ Brisa is released under the [GNU General Public License v3.0](LICENSE).
 
 ## Credits
 
-- [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), MIT
+- [alacritty_terminal](https://github.com/alacritty/alacritty), Apache 2.0
+- [wgpu](https://github.com/gfx-rs/wgpu), [winit](https://github.com/rust-windowing/winit) and [glyphon](https://github.com/grovesNL/glyphon), MIT or Apache 2.0
 - [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions), MIT
 - [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting), BSD 3-Clause
 - [DM Mono](https://github.com/googlefonts/dm-mono), SIL Open Font License 1.1
 
-The full license texts are in `terminal/Resources/licenses/`.
+The full license texts are in `terminal/resources/licenses/`.
