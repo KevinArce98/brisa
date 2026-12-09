@@ -1,6 +1,6 @@
 ---
 name: Brisa
-description: A lightweight macOS terminal that arrives complete; its website is a sheet of keycaps you can press.
+description: A lightweight terminal for macOS, Windows and Linux that arrives complete; its website is a sheet of keycaps you can press.
 colors:
   ground: "#12161b"
   ink: "#d6dde6"

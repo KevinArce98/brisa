@@ -5,7 +5,7 @@
 <h1 align="center">Brisa</h1>
 
 <p align="center">
-  La terminal para macOS que ya viene lista.<br>
+  La terminal que ya viene lista, para macOS, Windows y Linux.<br>
   <a href="https://github.com/KevinArce98/brisa/releases/latest">Descargar</a> ·
   <a href="https://brisa.kevinarias.dev">Sitio web</a> ·
   <a href="README.md">English</a>
@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/KevinArce98/brisa/releases/latest"><img alt="Versión" src="https://img.shields.io/github/v/release/KevinArce98/brisa"></a>
-  <img alt="macOS 13 o superior" src="https://img.shields.io/badge/macOS-13%2B-blue">
+  <img alt="macOS 13 o superior, Windows y Linux" src="https://img.shields.io/badge/plataformas-macOS%2013%2B%20%7C%20Windows%20%7C%20Linux-blue">
   <a href="LICENSE"><img alt="Licencia GPL-3.0" src="https://img.shields.io/github/license/KevinArce98/brisa"></a>
 </p>
 
