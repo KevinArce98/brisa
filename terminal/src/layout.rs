@@ -48,6 +48,14 @@ impl Rect {
         self.y + self.height
     }
 
+    pub fn intersection(&self, other: &Rect) -> Option<Rect> {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        let right = self.right().min(other.right());
+        let bottom = self.bottom().min(other.bottom());
+        (right > x && bottom > y).then(|| Rect::new(x, y, right - x, bottom - y))
+    }
+
     fn split(&self, axis: Axis, ratio: f32, gap: f32) -> (Rect, Rect) {
         match axis {
             Axis::Horizontal => {

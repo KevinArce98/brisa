@@ -2107,6 +2107,7 @@ impl App {
                             height: rect.height,
                             color: theme.foreground,
                             alpha: 0.14,
+                            radius: 0.0,
                         });
                     }
                     Some(_) => pane.flash_until = None,
@@ -2154,6 +2155,7 @@ impl App {
                 })
                 .collect(),
             chrome,
+            body: Layer::default(),
             overlay,
         };
         self.fonts.family = window_family;
@@ -3305,8 +3307,10 @@ impl App {
             height: size.height as f32,
         };
         let mut chrome = Layer::default();
+        let mut body = Layer::default();
         let editing = settings.editing.as_ref().map(|(key, text)| (key, text.as_str()));
-        let drawn = form::draw(&style, &pages, settings.page.min(pages.len().saturating_sub(1)), settings.scroll, editing, settings.cursor, &mut chrome);
+        let page = settings.page.min(pages.len().saturating_sub(1));
+        let drawn = form::draw(&style, &pages, page, settings.scroll, editing, settings.cursor, &mut chrome, &mut body);
         settings.hits = drawn.hits;
         settings.content_height = drawn.content_height;
         if settings.titlebar > 0.0 {
@@ -3314,7 +3318,7 @@ impl App {
             let width = title.chars().count() as f32 * cell.width;
             chrome.rects.insert(
                 0,
-                frame::Rect { x: 0.0, y: 0.0, width: size.width as f32, height: settings.titlebar, color: theme.background, alpha: 1.0 },
+                frame::Rect { x: 0.0, y: 0.0, width: size.width as f32, height: settings.titlebar, color: theme.background, alpha: 1.0, radius: 0.0 },
             );
             chrome.labels.push(crate::render::Label {
                 x: ((size.width as f32 - width) / 2.0).round(),
@@ -3331,7 +3335,7 @@ impl App {
             .popup
             .as_ref()
             .map(|popup| window::popup_overlay(&theme, cell, scale, bounds, popup, settings.cursor, &mut overlay));
-        let scene = Scene { background: theme.background, panes: Vec::new(), chrome, overlay };
+        let scene = Scene { background: theme.background, panes: Vec::new(), chrome, body, overlay };
         self.fonts.family = self.fonts.resolved(&self.config.font_family);
         settings.renderer.render(gpu, &mut self.fonts, &scene, cell);
     }

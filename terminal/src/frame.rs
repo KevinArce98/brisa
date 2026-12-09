@@ -19,6 +19,7 @@ pub struct Rect {
     pub height: f32,
     pub color: Rgb,
     pub alpha: f32,
+    pub radius: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -186,7 +187,7 @@ fn push_background(rects: &mut Vec<Rect>, x: f32, y: f32, width: f32, height: f3
             return;
         }
     }
-    rects.push(Rect { x, y, width, height, color, alpha: 1.0 });
+    rects.push(Rect { x, y, width, height, color, alpha: 1.0, radius: 0.0 });
 }
 
 pub fn build<T: EventListener>(term: &Term<T>, input: &FrameInput) -> Frame {
@@ -273,14 +274,14 @@ pub fn build<T: EventListener>(term: &Term<T>, input: &FrameInput) -> Frame {
                 .map(|color| resolve(color, colors, theme))
                 .unwrap_or(foreground);
             let top = y + cell.height - thickness * 2.0;
-            decorations.push(Rect { x, y: top, width: cell_width, height: thickness, color, alpha: 1.0 });
+            decorations.push(Rect { x, y: top, width: cell_width, height: thickness, color, alpha: 1.0, radius: 0.0 });
             if flags.contains(Flags::DOUBLE_UNDERLINE) {
-                decorations.push(Rect { x, y: top - thickness * 2.0, width: cell_width, height: thickness, color, alpha: 1.0 });
+                decorations.push(Rect { x, y: top - thickness * 2.0, width: cell_width, height: thickness, color, alpha: 1.0, radius: 0.0 });
             }
         }
         if flags.contains(Flags::STRIKEOUT) {
             let top = y + (cell.height * 0.55).round();
-            decorations.push(Rect { x, y: top, width: cell_width, height: thickness, color: foreground, alpha: 1.0 });
+            decorations.push(Rect { x, y: top, width: cell_width, height: thickness, color: foreground, alpha: 1.0, radius: 0.0 });
         }
 
         let character = indexed.cell.c;
@@ -312,7 +313,7 @@ pub fn build<T: EventListener>(term: &Term<T>, input: &FrameInput) -> Frame {
             if let RowKind::Output(block) = kind {
                 if input.shell.failed(block) {
                     let y = top + (line.0 + offset as i32) as f32 * cell.height;
-                    rects.push(Rect { x, y, width: gutter, height: cell.height, color: theme.ansi[1], alpha: 1.0 });
+                    rects.push(Rect { x, y, width: gutter, height: cell.height, color: theme.ansi[1], alpha: 1.0, radius: 0.0 });
                 }
             }
         }
@@ -324,13 +325,13 @@ pub fn build<T: EventListener>(term: &Term<T>, input: &FrameInput) -> Frame {
         let color = theme.cursor;
         let shape = if input.focused { cursor_shape } else { CursorShape::HollowBlock };
         match shape {
-            CursorShape::Beam => rects.push(Rect { x, y, width: bar, height: cell.height, color, alpha: 1.0 }),
-            CursorShape::Underline => rects.push(Rect { x, y: y + cell.height - bar, width: cell.width, height: bar, color, alpha: 1.0 }),
+            CursorShape::Beam => rects.push(Rect { x, y, width: bar, height: cell.height, color, alpha: 1.0, radius: 0.0 }),
+            CursorShape::Underline => rects.push(Rect { x, y: y + cell.height - bar, width: cell.width, height: bar, color, alpha: 1.0, radius: 0.0 }),
             CursorShape::HollowBlock => {
-                rects.push(Rect { x, y, width: cell.width, height: thickness, color, alpha: 1.0 });
-                rects.push(Rect { x, y: y + cell.height - thickness, width: cell.width, height: thickness, color, alpha: 1.0 });
-                rects.push(Rect { x, y, width: thickness, height: cell.height, color, alpha: 1.0 });
-                rects.push(Rect { x: x + cell.width - thickness, y, width: thickness, height: cell.height, color, alpha: 1.0 });
+                rects.push(Rect { x, y, width: cell.width, height: thickness, color, alpha: 1.0, radius: 0.0 });
+                rects.push(Rect { x, y: y + cell.height - thickness, width: cell.width, height: thickness, color, alpha: 1.0, radius: 0.0 });
+                rects.push(Rect { x, y, width: thickness, height: cell.height, color, alpha: 1.0, radius: 0.0 });
+                rects.push(Rect { x: x + cell.width - thickness, y, width: thickness, height: cell.height, color, alpha: 1.0, radius: 0.0 });
             }
             CursorShape::Block | CursorShape::Hidden => {}
         }

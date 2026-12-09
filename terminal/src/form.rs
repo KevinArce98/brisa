@@ -55,7 +55,15 @@ pub struct Style<'a> {
 }
 
 fn rect(area: Rect, color: Rgb, alpha: f32) -> frame::Rect {
-    frame::Rect { x: area.x, y: area.y, width: area.width, height: area.height, color, alpha }
+    rounded(area, color, alpha, 0.0)
+}
+
+fn rounded(area: Rect, color: Rgb, alpha: f32, radius: f32) -> frame::Rect {
+    frame::Rect { x: area.x, y: area.y, width: area.width, height: area.height, color, alpha, radius }
+}
+
+fn grow(area: Rect, by: f32) -> Rect {
+    Rect::new(area.x - by, area.y - by, area.width + by * 2.0, area.height + by * 2.0)
 }
 
 fn muted(theme: &Theme, amount: f32) -> Rgb {
@@ -71,6 +79,7 @@ pub struct Drawn<K> {
     pub content_height: f32,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw<K: Clone + PartialEq>(
     style: &Style,
     pages: &[Page<K>],
@@ -79,6 +88,7 @@ pub fn draw<K: Clone + PartialEq>(
     editing: Option<(&K, &str)>,
     pointer: (f32, f32),
     layer: &mut Layer,
+    body: &mut Layer,
 ) -> Drawn<K> {
     let theme = style.theme;
     let cell = style.cell;
@@ -95,7 +105,7 @@ pub fn draw<K: Clone + PartialEq>(
         let active = index == selected;
         let hovered = area.contains(pointer.0, pointer.1);
         if active || hovered {
-            layer.rects.push(rect(area, theme.foreground, if active { 0.14 } else { 0.06 }));
+            layer.rects.push(rounded(area, theme.foreground, if active { 0.12 } else { 0.05 }, (8.0 * scale).round()));
         }
         layer.labels.push(Label {
             x: tab_x + gap * 1.5,
@@ -110,20 +120,25 @@ pub fn draw<K: Clone + PartialEq>(
     }
     let body_top = strip_y + strip_height + gap * 1.5;
     let border = scale.round().max(1.0);
-    layer.rects.push(rect(Rect::new(0.0, body_top - gap, style.width, border), muted(theme, 0.82), 1.0));
+    layer.rects.push(rect(Rect::new(0.0, body_top - gap, style.width, border), muted(theme, 0.88), 1.0));
+    let clip_top = body_top - gap + border;
+    let clip = Rect::new(0.0, clip_top, style.width, (style.height - clip_top).max(0.0));
+    body.clip = Some(clip);
     let Some(page) = pages.get(selected) else { return Drawn { hits, content_height: 0.0 } };
+    let layer = body;
+    let mut content_hits = Vec::new();
     let row_height = (cell.height + 18.0 * scale).round();
     let control_width = (260.0 * scale).min(style.width * 0.5).round();
     let control_x = style.width - inset - control_width;
     let control_height = (cell.height + 10.0 * scale).round();
     let mut y = body_top - scroll;
     let start = y;
-    let visible = |top: f32, height: f32| top + height > body_top && top < style.height;
+    let visible = |top: f32, height: f32| top + height > clip_top && top < style.height;
     for line in &page.lines {
         match line {
             Line::Heading(text) => {
                 y += gap;
-                if visible(y, cell.height) && y >= body_top {
+                if visible(y, cell.height) {
                     layer.labels.push(Label {
                         x: inset,
                         y,
@@ -136,7 +151,7 @@ pub fn draw<K: Clone + PartialEq>(
                 y += cell.height + gap;
             }
             Line::Note(text) => {
-                if visible(y, cell.height) && y >= body_top {
+                if visible(y, cell.height) {
                     layer.labels.push(Label {
                         x: inset,
                         y,
@@ -151,7 +166,7 @@ pub fn draw<K: Clone + PartialEq>(
             Line::Row { key, label, field } => {
                 let top = y;
                 y += row_height;
-                if !visible(top, row_height) || top < body_top - row_height / 2.0 {
+                if !visible(top, row_height) {
                     continue;
                 }
                 let text_y = top + ((row_height - cell.height) / 2.0).round();
@@ -171,11 +186,12 @@ pub fn draw<K: Clone + PartialEq>(
                     bold: false,
                 });
                 let control_y = top + ((row_height - control_height) / 2.0).round();
-                draw_field(style, key, field, editing, pointer, Rect::new(control_x, control_y, control_width, control_height), layer, &mut hits);
-                layer.rects.push(rect(Rect::new(inset, top + row_height - border, style.width - inset * 2.0, border), muted(theme, 0.9), 1.0));
+                draw_field(style, key, field, editing, pointer, Rect::new(control_x, control_y, control_width, control_height), layer, &mut content_hits);
+                layer.rects.push(rect(Rect::new(inset, top + row_height - border, style.width - inset * 2.0, border), muted(theme, 0.93), 1.0));
             }
         }
     }
+    hits.extend(content_hits.into_iter().filter_map(|(area, hit)| area.intersection(&clip).map(|area| (area, hit))));
     Drawn { hits, content_height: y - start + inset }
 }
 
@@ -197,20 +213,24 @@ fn draw_field<K: Clone + PartialEq>(
     let text_y = area.y + ((area.height - cell.height) / 2.0).round();
     let hovered = area.contains(pointer.0, pointer.1);
     let border = scale.round().max(1.0);
+    let corner = (8.0 * scale).round();
     let boxed = |layer: &mut Layer, area: Rect, focused: bool| {
-        let edge = if focused { theme.cursor } else { muted(theme, 0.75) };
-        layer.rects.push(rect(Rect::new(area.x - border, area.y - border, area.width + border * 2.0, area.height + border * 2.0), edge, 1.0));
-        layer.rects.push(rect(area, theme.background.mix(theme.foreground, if hovered { 0.1 } else { 0.05 }), 1.0));
+        let edge = if focused { theme.cursor } else { muted(theme, 0.82) };
+        layer.rects.push(rounded(grow(area, border), edge, 1.0, corner + border));
+        layer.rects.push(rounded(area, theme.background.mix(theme.foreground, if hovered { 0.08 } else { 0.04 }), 1.0, corner));
     };
     match field {
         Field::Toggle(on) => {
             let width = (40.0 * scale).round();
             let height = (22.0 * scale).round();
             let track = Rect::new(area.right() - width, area.y + ((area.height - height) / 2.0).round(), width, height);
-            layer.rects.push(rect(track, if *on { theme.cursor } else { muted(theme, 0.75) }, 1.0));
-            let knob = height - border * 4.0;
-            let knob_x = if *on { track.right() - knob - border * 2.0 } else { track.x + border * 2.0 };
-            layer.rects.push(rect(Rect::new(knob_x, track.y + border * 2.0, knob, knob), theme.background, 1.0));
+            let fill = if *on { theme.cursor } else { muted(theme, if hovered { 0.7 } else { 0.78 }) };
+            layer.rects.push(rounded(track, fill, 1.0, height / 2.0));
+            let inset = (2.0 * scale).round();
+            let knob = height - inset * 2.0;
+            let knob_x = if *on { track.right() - knob - inset } else { track.x + inset };
+            let knob_color = theme.foreground.mix(Rgb::new(255, 255, 255), 0.5);
+            layer.rects.push(rounded(Rect::new(knob_x, track.y + inset, knob, knob), knob_color, 1.0, knob / 2.0));
             let reach = Rect::new(area.x, area.y, area.width, area.height);
             hits.push((reach, Hit::Toggle(key.clone(), !*on)));
         }
@@ -241,7 +261,7 @@ fn draw_field<K: Clone + PartialEq>(
             let plus = Rect::new(area.right() - button, area.y, button, area.height);
             for (button_area, sign, enabled) in [(minus, "−", value > min), (plus, "+", value < max)] {
                 if enabled && button_area.contains(pointer.0, pointer.1) {
-                    layer.rects.push(rect(button_area, theme.foreground, 0.08));
+                    layer.rects.push(rounded(grow(button_area, -(3.0 * scale).round()), theme.foreground, 0.1, corner - (3.0 * scale).round()));
                 }
                 layer.labels.push(Label {
                     x: button_area.x + ((button_area.width - cell.width) / 2.0).round(),
@@ -295,7 +315,7 @@ fn draw_field<K: Clone + PartialEq>(
             let swatch_area = Rect::new(field.x + (pad / 2.0).round(), field.y + (pad / 2.0).round(), swatch, swatch);
             let shown = active.map(|(_, text)| text.to_string()).unwrap_or_else(|| color.hex());
             let preview = Rgb::parse(&shown).unwrap_or(*color);
-            layer.rects.push(rect(swatch_area, preview, 1.0));
+            layer.rects.push(rounded(swatch_area, preview, 1.0, swatch / 2.0));
             let text_x = swatch_area.right() + pad / 2.0;
             layer.labels.push(Label { x: text_x, y: text_y, width: field.right() - text_x - pad / 2.0, text: shown.clone(), color: theme.foreground, bold: false });
             if active.is_some() {
@@ -307,7 +327,7 @@ fn draw_field<K: Clone + PartialEq>(
         Field::Button(label) => {
             let width = (label.chars().count() as f32 * cell.width + pad * 2.0).min(area.width);
             let button = Rect::new(area.right() - width, area.y, width, area.height);
-            layer.rects.push(rect(button, theme.foreground, if button.contains(pointer.0, pointer.1) { 0.16 } else { 0.09 }));
+            layer.rects.push(rounded(button, theme.foreground, if button.contains(pointer.0, pointer.1) { 0.14 } else { 0.08 }, corner));
             layer.labels.push(Label { x: button.x + pad, y: text_y, width, text: label.clone(), color: theme.foreground, bold: false });
             hits.push((button, Hit::Button(key.clone())));
         }
@@ -344,13 +364,12 @@ mod tests {
                 ],
             },
         ];
-        let mut layer = Layer::default();
-        let drawn = draw(&style(&theme), &pages, 0, 0.0, None, (0.0, 0.0), &mut layer);
+        let drawn = draw(&style(&theme), &pages, 0, 0.0, None, (0.0, 0.0), &mut Layer::default(), &mut Layer::default());
         assert!(drawn.hits.iter().any(|(_, hit)| *hit == Hit::Page(1)));
         let (area, _) = drawn.hits.iter().find(|(_, hit)| matches!(hit, Hit::Toggle(1, true))).unwrap();
         assert_eq!(hit(&drawn.hits, area.x + 2.0, area.y + 2.0), Some(Hit::Toggle(1, true)));
 
-        let drawn = draw(&style(&theme), &pages, 1, 0.0, None, (0.0, 0.0), &mut Layer::default());
+        let drawn = draw(&style(&theme), &pages, 1, 0.0, None, (0.0, 0.0), &mut Layer::default(), &mut Layer::default());
         let steps: Vec<f32> = drawn
             .hits
             .iter()
@@ -358,5 +377,14 @@ mod tests {
             .collect();
         assert_eq!(steps, vec![12.0, 14.0]);
         assert!(format_number(0.78, 2, "").starts_with("0.78"));
+
+        for scroll in (0..80).step_by(5) {
+            let mut body = Layer::default();
+            let drawn = draw(&style(&theme), &pages, 0, scroll as f32, None, (0.0, 0.0), &mut Layer::default(), &mut body);
+            let clip = body.clip.unwrap();
+            let strip = drawn.hits.iter().filter(|(_, hit)| matches!(hit, Hit::Page(_))).map(|(area, _)| area.bottom()).fold(0.0, f32::max);
+            assert!(clip.y >= strip);
+            assert!(drawn.hits.iter().filter(|(_, hit)| !matches!(hit, Hit::Page(_))).all(|(area, _)| area.y >= clip.y));
+        }
     }
 }

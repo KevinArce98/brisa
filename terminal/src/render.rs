@@ -112,6 +112,7 @@ struct RectInstance {
     position: [f32; 2],
     size: [f32; 2],
     color: [f32; 4],
+    radius: f32,
 }
 
 #[repr(C)]
@@ -143,11 +144,15 @@ struct Instance {
     @location(0) position: vec2<f32>,
     @location(1) size: vec2<f32>,
     @location(2) color: vec4<f32>,
+    @location(3) radius: f32,
 };
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
     @location(0) color: vec4<f32>,
+    @location(1) local: vec2<f32>,
+    @location(2) half_size: vec2<f32>,
+    @location(3) radius: f32,
 };
 
 @vertex
@@ -161,12 +166,21 @@ fn vs_main(instance: Instance) -> Varyings {
     var out: Varyings;
     out.position = vec4<f32>(clip, 0.0, 1.0);
     out.color = instance.color;
+    out.half_size = instance.size * 0.5;
+    out.local = (corners[instance.corner] - vec2<f32>(0.5, 0.5)) * instance.size;
+    out.radius = min(instance.radius, min(out.half_size.x, out.half_size.y));
     return out;
 }
 
 @fragment
 fn fs_main(input: Varyings) -> @location(0) vec4<f32> {
-    return input.color;
+    if (input.radius <= 0.0) {
+        return input.color;
+    }
+    let q = abs(input.local) - input.half_size + vec2<f32>(input.radius, input.radius);
+    let distance = length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - input.radius;
+    let coverage = clamp(0.5 - distance, 0.0, 1.0);
+    return input.color * coverage;
 }
 "#;
 
@@ -284,7 +298,7 @@ impl Gpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<RectInstance>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32],
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
@@ -419,12 +433,14 @@ pub struct Label {
 pub struct Layer {
     pub rects: Vec<Rect>,
     pub labels: Vec<Label>,
+    pub clip: Option<layout::Rect>,
 }
 
 pub struct Scene<'a> {
     pub background: Rgb,
     pub panes: Vec<PaneDraw<'a>>,
     pub chrome: Layer,
+    pub body: Layer,
     pub overlay: Layer,
 }
 
@@ -475,6 +491,15 @@ pub struct WindowRenderer {
 fn linear(channel: u8) -> f32 {
     let value = channel as f32 / 255.0;
     if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+}
+
+fn scissor(clip: layout::Rect, width: u32, height: u32) -> Option<(u32, u32, u32, u32)> {
+    let area = clip.intersection(&layout::Rect::new(0.0, 0.0, width as f32, height as f32))?;
+    let x = area.x.floor() as u32;
+    let y = area.y.floor() as u32;
+    let right = (area.right().ceil() as u32).min(width);
+    let bottom = (area.bottom().ceil() as u32).min(height);
+    (right > x && bottom > y).then(|| (x, y, right - x, bottom - y))
 }
 
 fn bounds(rect: layout::Rect) -> TextBounds {
@@ -707,15 +732,10 @@ impl WindowRenderer {
     }
 
     fn update_labels(&mut self, fonts: &mut Fonts, scene: &Scene, cell: CellMetrics) {
-        let wanted: Vec<LabelKey> = scene
-            .chrome
-            .labels
-            .iter()
-            .chain(&scene.overlay.labels)
-            .map(|label| LabelKey::of(label, cell, &fonts.family))
-            .collect();
+        let labels = || scene.chrome.labels.iter().chain(&scene.body.labels).chain(&scene.overlay.labels);
+        let wanted: Vec<LabelKey> = labels().map(|label| LabelKey::of(label, cell, &fonts.family)).collect();
         self.labels.retain(|key, _| wanted.contains(key));
-        for label in scene.chrome.labels.iter().chain(&scene.overlay.labels) {
+        for label in labels() {
             let key = LabelKey::of(label, cell, &fonts.family);
             if !self.labels.contains_key(&key) {
                 let buffer = shape_label(fonts, label, cell);
@@ -776,6 +796,7 @@ impl WindowRenderer {
             position: [rect.x, rect.y],
             size: [rect.width, rect.height],
             color: self.color(rect.color, rect.alpha),
+            radius: rect.radius,
         };
         let mut instances: Vec<RectInstance> = scene
             .panes
@@ -784,6 +805,8 @@ impl WindowRenderer {
             .chain(&scene.chrome.rects)
             .map(instance)
             .collect();
+        let chrome_count = instances.len() as u32;
+        instances.extend(scene.body.rects.iter().map(instance));
         let base_count = instances.len() as u32;
         instances.extend(scene.overlay.rects.iter().map(instance));
         let total_count = instances.len() as u32;
@@ -827,20 +850,28 @@ impl WindowRenderer {
             }
         }
         let family = fonts.family.clone();
-        let label_area = |label: &Label| -> Option<TextArea<'_>> {
+        let label_area = |label: &Label, clip: Option<layout::Rect>| -> Option<TextArea<'_>> {
             let buffer = self.labels.get(&LabelKey::of(label, cell, &family))?;
+            let area = layout::Rect::new(label.x, label.y, label.width, cell.height);
+            let area = match clip {
+                Some(clip) => area.intersection(&clip)?,
+                None => area,
+            };
             Some(TextArea {
                 buffer,
                 left: label.x,
                 top: label.y,
                 scale: 1.0,
-                bounds: bounds(layout::Rect::new(label.x, label.y, label.width, cell.height)),
+                bounds: bounds(area),
                 default_color,
                 custom_glyphs: &[],
             })
         };
-        areas.extend(scene.chrome.labels.iter().filter_map(label_area));
-        let overlay_areas: Vec<TextArea> = scene.overlay.labels.iter().filter_map(label_area).collect();
+        for layer in [&scene.chrome, &scene.body] {
+            areas.extend(layer.labels.iter().filter_map(|label| label_area(label, layer.clip)));
+        }
+        let overlay_areas: Vec<TextArea> =
+            scene.overlay.labels.iter().filter_map(|label| label_area(label, scene.overlay.clip)).collect();
         if let Err(error) = self.text.prepare(
             &gpu.device,
             &gpu.queue,
@@ -914,11 +945,24 @@ impl WindowRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if base_count > 0 {
+            if chrome_count > 0 {
                 pass.set_pipeline(&gpu.rect_pipeline);
                 pass.set_bind_group(0, &self.uniform_group, &[]);
                 pass.set_vertex_buffer(0, self.rects.slice(..));
-                pass.draw(0..6, 0..base_count);
+                pass.draw(0..6, 0..chrome_count);
+            }
+            if base_count > chrome_count {
+                let scissor = scene.body.clip.map(|clip| scissor(clip, width, height));
+                if scissor != Some(None) {
+                    if let Some(Some((x, y, w, h))) = scissor {
+                        pass.set_scissor_rect(x, y, w, h);
+                    }
+                    pass.set_pipeline(&gpu.rect_pipeline);
+                    pass.set_bind_group(0, &self.uniform_group, &[]);
+                    pass.set_vertex_buffer(0, self.rects.slice(..));
+                    pass.draw(0..6, chrome_count..base_count);
+                    pass.set_scissor_rect(0, 0, width, height);
+                }
             }
             if !image_draws.is_empty() {
                 pass.set_pipeline(&gpu.image_pipeline);
