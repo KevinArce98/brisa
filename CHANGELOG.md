@@ -2,6 +2,19 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.0-beta.1] - 2026-12-09
+
+First beta of Brisa 1.0, rewritten in Rust so it also runs on Windows and Linux.
+
+### Added
+
+- Windows and Linux versions with the same features as on macOS. The app shortcuts use Ctrl+Shift, progress shows on the taskbar or launcher, folders get "Open in Brisa" and `brisa://` links open Brisa. On Windows, PowerShell gets the `brisa` command.
+- Receive beta versions in Settings > Behavior, or `"beta_updates": true`, offers pre-releases and then the final release when it ships. Beta builds start with it on.
+
+### Changed
+
+- Brisa is a native Rust app built on alacritty_terminal, winit and wgpu instead of Swift and SwiftTerm. `config.json` and `session.json` keep their format, so settings, tabs and folders from 0.6 carry over.
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
@@ -95,6 +108,7 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
+[1.0.0-beta.1]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.1
 [0.6.0]: https://github.com/KevinArce98/brisa/releases/tag/v0.6.0
 [0.5.2]: https://github.com/KevinArce98/brisa/releases/tag/v0.5.2
 [0.5.1]: https://github.com/KevinArce98/brisa/releases/tag/v0.5.1
