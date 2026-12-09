@@ -58,11 +58,20 @@ fn main() {
             return;
         }
         if !instance::claim() {
-            for _ in 0..50 {
+            let mut claimed = false;
+            for _ in 0..100 {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 if instance::forward(&arguments) {
                     return;
                 }
+                if instance::claim() {
+                    claimed = true;
+                    break;
+                }
+            }
+            if !claimed {
+                eprintln!("brisa: another Brisa is running but did not answer");
+                std::process::exit(1);
             }
         }
     }

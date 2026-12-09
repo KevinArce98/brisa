@@ -15,17 +15,13 @@ fn lines(text: &str) -> Vec<String> {
     lines
 }
 
+fn hidden(character: char) -> bool {
+    let code = character as u32;
+    character.is_control() || (0x202a..=0x202e).contains(&code) || (0x2066..=0x2069).contains(&code)
+}
+
 fn visible(line: &str) -> String {
-    line.chars()
-        .map(|character| {
-            let code = character as u32;
-            let hidden = code < 0x20 && character != '\t'
-                || (0x7f..=0x9f).contains(&code)
-                || (0x202a..=0x202e).contains(&code)
-                || (0x2066..=0x2069).contains(&code);
-            if hidden { '·' } else { character }
-        })
-        .collect()
+    line.chars().map(|character| if hidden(character) && character != '\t' { '·' } else { character }).collect()
 }
 
 fn has_word(text: &str, word: &str) -> bool {
@@ -64,7 +60,7 @@ pub fn assess(text: &str, spanish: bool) -> Option<Risk> {
         });
     }
     let joined = lines.join("\n");
-    if joined.chars().any(|character| (character as u32) < 0x20 && character != '\n' && character != '\t') {
+    if joined.chars().any(|character| hidden(character) && character != '\n' && character != '\t') {
         reasons.push(if spanish { "Contiene caracteres de control." } else { "It contains control characters." }.to_string());
     }
     if has_word(&joined, "sudo") {
@@ -113,6 +109,9 @@ mod tests {
         assert_eq!(risk.preview, vec!["echo hi·[31m"]);
         assert!(assess("x && sudo -i", false).is_some());
         assert!(assess("rm -Rf build", false).is_some());
+        for text in ["ls\x7f\x7frm", "echo \u{9b}31m", "echo \u{202e}txt.exe"] {
+            assert_eq!(assess(text, false).unwrap().reasons, vec!["It contains control characters."]);
+        }
     }
 
     #[test]

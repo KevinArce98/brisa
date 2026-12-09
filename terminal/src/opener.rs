@@ -5,7 +5,9 @@ const UNSAFE_EXTENSIONS: &[&str] = &[
     "app", "command", "terminal", "tool", "workflow", "action", "pkg", "mpkg", "dmg", "scpt", "scptd", "applescript", "sh",
     "zsh", "bash", "fish", "py", "rb", "pl", "php", "js", "jar", "prefpane", "inetloc", "webloc", "url", "fileloc", "service",
     "qlgenerator", "saver", "osax", "bundle", "plugin", "kext", "dylib", "shortcut", "mobileconfig", "configprofile", "exe",
-    "bat", "cmd", "ps1", "lnk", "msi", "vbs", "desktop", "appimage",
+    "bat", "cmd", "ps1", "lnk", "msi", "vbs", "desktop", "appimage", "com", "scr", "cpl", "hta", "pif", "msc", "msp", "mst",
+    "msu", "jse", "vbe", "wsf", "wsh", "ws", "wsc", "sct", "scf", "reg", "inf", "chm", "gadget", "application", "appref-ms",
+    "psm1", "psd1", "ps1xml", "ps2", "ps2xml", "psc1", "psc2", "xbap", "xll", "diagcab", "settingcontent-ms", "library-ms",
 ];
 
 pub const EDITORS: [(&str, &str); 6] =
@@ -187,10 +189,10 @@ pub fn open_path(path: PathBuf, line: Option<u32>, column: Option<u32>, editor: 
                 return;
             }
         }
-        if metadata.is_dir() || !is_risky(&path) {
-            open_url(&path.to_string_lossy());
-        } else {
+        if is_risky(&path) {
             reveal(&path);
+        } else {
+            open_url(&path.to_string_lossy());
         }
     });
 }
@@ -224,6 +226,9 @@ mod tests {
     fn scripts_and_executables_are_risky() {
         assert!(is_risky(Path::new("/tmp/install.sh")));
         assert!(is_risky(Path::new("C:/setup.EXE")));
+        for name in ["C:/run.com", "C:/saver.scr", "C:/panel.cpl", "C:/page.HTA", "/Applications/Brisa.app"] {
+            assert!(is_risky(Path::new(name)), "{name}");
+        }
         assert!(!is_risky(Path::new("/tmp/notes.md")));
         #[cfg(unix)]
         assert!(is_risky(Path::new("/bin/ls")));
