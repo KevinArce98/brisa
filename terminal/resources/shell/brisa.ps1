@@ -116,7 +116,12 @@ try {
     $global:__brisaHistoryHandler = (Get-PSReadLineOption).AddToHistoryHandler
     Set-PSReadLineOption -AddToHistoryHandler {
         param([string]$line)
-        if ($line.Trim()) {
+        # PSReadLine also calls this for every line of the saved history file when
+        # it loads it; only the line being accepted is still in the edit buffer.
+        $buffer = $null
+        $cursor = 0
+        try { [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$buffer, [ref]$cursor) } catch {}
+        if ($line.Trim() -and $buffer -eq $line) {
             $global:__brisaStarted = Get-Date
             $token = if ($env:BRISA_TOKEN) { "$env:BRISA_TOKEN;" } else { '' }
             $marks = ''
