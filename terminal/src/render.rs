@@ -877,7 +877,36 @@ impl WindowRenderer {
         draws
     }
 
+    fn acquire_frame(&mut self, gpu: &Gpu) -> Option<wgpu::SurfaceTexture> {
+        match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(texture) => Some(texture),
+            wgpu::CurrentSurfaceTexture::Occluded => None,
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                self.window.request_redraw();
+                None
+            }
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Suboptimal(_) => {
+                self.surface.configure(&gpu.device, &self.config);
+                self.window.request_redraw();
+                None
+            }
+            wgpu::CurrentSurfaceTexture::Lost => {
+                if let Ok(surface) = gpu.instance.create_surface(self.window.clone()) {
+                    self.surface = surface;
+                    self.surface.configure(&gpu.device, &self.config);
+                }
+                self.window.request_redraw();
+                None
+            }
+            wgpu::CurrentSurfaceTexture::Validation => {
+                eprintln!("brisa: surface validation error");
+                None
+            }
+        }
+    }
+
     pub fn render(&mut self, gpu: &Gpu, fonts: &mut Fonts, scene: &Scene, cell: CellMetrics) {
+        let Some(frame_texture) = self.acquire_frame(gpu) else { return };
         self.update_panes(fonts, scene);
         self.update_labels(fonts, scene, cell);
         let width = self.config.width;
@@ -984,31 +1013,6 @@ impl WindowRenderer {
             eprintln!("brisa: {error}");
         }
 
-        let frame_texture = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(texture) => texture,
-            wgpu::CurrentSurfaceTexture::Occluded => return,
-            wgpu::CurrentSurfaceTexture::Timeout => {
-                self.window.request_redraw();
-                return;
-            }
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Suboptimal(_) => {
-                self.surface.configure(&gpu.device, &self.config);
-                self.window.request_redraw();
-                return;
-            }
-            wgpu::CurrentSurfaceTexture::Lost => {
-                if let Ok(surface) = gpu.instance.create_surface(self.window.clone()) {
-                    self.surface = surface;
-                    self.surface.configure(&gpu.device, &self.config);
-                }
-                self.window.request_redraw();
-                return;
-            }
-            wgpu::CurrentSurfaceTexture::Validation => {
-                eprintln!("brisa: surface validation error");
-                return;
-            }
-        };
         let view = frame_texture.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = gpu
             .device
