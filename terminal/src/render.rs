@@ -1,8 +1,9 @@
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
-use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit};
+use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit, fontdb};
 use glyphon::{
     Attrs, Buffer, Cache, Color as TextColor, ColorMode, Family, FontSystem, Metrics, Resolution, Shaping, Style,
     SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport, Weight, Wrap,
@@ -30,6 +31,21 @@ pub struct Fonts {
     pub swash: SwashCache,
     pub family: String,
     measured: HashMap<(String, u32), CellMetrics>,
+    families: OnceCell<Vec<String>>,
+}
+
+fn monospaced(db: &fontdb::Database, face: &fontdb::FaceInfo) -> bool {
+    face.monospaced
+        || db
+            .with_face_data(face.id, |data, index| {
+                let Ok(parsed) = ttf_parser::Face::parse(data, index) else { return false };
+                let advances: Vec<u16> = ['i', 'M', 'W', '.', '0']
+                    .into_iter()
+                    .filter_map(|character| parsed.glyph_index(character).and_then(|glyph| parsed.glyph_hor_advance(glyph)))
+                    .collect();
+                advances.len() == 5 && advances[0] > 0 && advances.iter().all(|advance| *advance == advances[0])
+            })
+            .unwrap_or(false)
 }
 
 impl Fonts {
@@ -39,11 +55,20 @@ impl Fonts {
             system.db_mut().load_font_data(data.to_vec());
         }
         let family = Self::resolve(&system, requested);
-        Self { system, swash: SwashCache::new(), family, measured: HashMap::new() }
+        Self { system, swash: SwashCache::new(), family, measured: HashMap::new(), families: OnceCell::new() }
+    }
+
+    fn available(system: &FontSystem, wanted: &str) -> bool {
+        let db = system.db();
+        db.faces().any(|face| face.families.iter().any(|(name, _)| name == wanted) && monospaced(db, face))
+    }
+
+    pub fn has_family(&self, wanted: &str) -> bool {
+        Self::available(&self.system, wanted)
     }
 
     fn resolve(system: &FontSystem, requested: &str) -> String {
-        let available = |wanted: &str| system.db().faces().any(|face| face.monospaced && face.families.iter().any(|(name, _)| name == wanted));
+        let available = |wanted: &str| Self::available(system, wanted);
         if requested.is_empty() {
             let candidates: &[&str] = if cfg!(target_os = "macos") {
                 &[".SF NS Mono", "SF Mono", "Menlo"]
@@ -58,17 +83,20 @@ impl Fonts {
     }
 
     pub fn families(&self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .system
-            .db()
-            .faces()
-            .filter(|face| face.monospaced)
-            .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
-            .filter(|name| !name.starts_with('.'))
-            .collect();
-        names.sort_by_key(|name| name.to_lowercase());
-        names.dedup();
-        names
+        self.families
+            .get_or_init(|| {
+                let db = self.system.db();
+                let mut names: Vec<String> = db
+                    .faces()
+                    .filter_map(|face| face.families.first().map(|(name, _)| (name, face)))
+                    .filter(|(name, face)| !name.starts_with('.') && monospaced(db, face))
+                    .map(|(name, _)| name.clone())
+                    .collect();
+                names.sort_by_key(|name| name.to_lowercase());
+                names.dedup();
+                names
+            })
+            .clone()
     }
 
     pub fn resolved(&self, requested: &str) -> String {
@@ -995,3 +1023,24 @@ impl WindowRenderer {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_width_fonts_without_the_flag_still_count() {
+        let fonts = Fonts::new("");
+        let face = fonts.system.db().faces().find(|face| face.families.iter().any(|(name, _)| name == "DM Mono")).map(|face| face.id);
+        let Some(id) = face else { return };
+        let families = fonts.families();
+        assert!(families.iter().any(|name| name == "DM Mono"));
+        let info = fonts.system.db().face(id).unwrap().clone();
+        assert!(monospaced(fonts.system.db(), &fontdb::FaceInfo { monospaced: false, ..info }));
+        if std::path::Path::new("/System/Library/Fonts/Monaco.ttf").is_file() {
+            assert!(families.iter().any(|name| name == "Monaco"));
+            assert!(fonts.has_family("Monaco"));
+            assert_eq!(Fonts::new("Monaco").family, "Monaco");
+        }
+    }
+}

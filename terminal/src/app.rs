@@ -2561,7 +2561,7 @@ impl App {
         let spanish = self.spanish();
         problems.splice(0..0, Config::read_problems(spanish));
         let family = &self.config.font_family;
-        if !family.is_empty() && !self.fonts.families().contains(family) {
+        if !family.is_empty() && !self.fonts.has_family(family) {
             problems.push(if spanish { format!("Fuente no encontrada: {family}") } else { format!("Font not found: {family}") });
         }
         if problems.is_empty() {
