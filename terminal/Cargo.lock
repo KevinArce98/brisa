@@ -531,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "brisa"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "accesskit",
  "accesskit_winit",

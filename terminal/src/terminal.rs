@@ -223,7 +223,21 @@ mod tests {
     }
 
     #[test]
-    fn programs_can_turn_on_the_kitty_keyboard_protocol_and_the_prompt_turns_it_off() {
+    fn endless_keyboard_protocol_pushes_through_the_shell_filter_do_not_crash_the_terminal() {
+        let geometry = Geometry { columns: 40, lines: 10, cell_width: 10.0, cell_height: 20.0, scale: 1.0 };
+        let mut filter = ShellFilter::new("t".into(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())));
+        let mut filtered = Vec::new();
+        filter.feed(&b"\x1b[>1u".repeat(5000), &mut filtered);
+        filter.feed(b"\x1b[?1049h", &mut filtered);
+        filter.feed(&b"\x1b[>1u".repeat(5000), &mut filtered);
+        let mut term = Term::new(term_config(&Config::default()), &Size, Replies::default());
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, &filtered);
+        assert!(term.mode().contains(term::TermMode::DISAMBIGUATE_ESC_CODES));
+    }
+
+    #[test]
+    fn programs_can_turn_the_kitty_keyboard_protocol_on_and_off() {
         let replies = Replies::default();
         let mut term = Term::new(term_config(&Config::default()), &Size, replies.clone());
         let mut parser: Processor = Processor::new();

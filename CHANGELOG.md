@@ -2,6 +2,12 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Shift+Enter inserts a new line in Claude Code and other programs that use the kitty keyboard protocol, instead of sending the prompt. Brisa now answers when a program asks for the protocol and then reports Enter, Tab and Backspace with modifiers, Escape, and Ctrl or Alt shortcuts the way the protocol defines. Programs that do not ask for it, such as zsh and vim, get the same keys as before.
+
 ## [1.0.0-beta.1] - 2026-12-09
 
 First beta of Brisa 1.0, rewritten in Rust so it also runs on Windows and Linux.
