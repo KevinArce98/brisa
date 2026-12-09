@@ -3190,6 +3190,17 @@ impl App {
             Entry::Separator,
             Entry::item(pick("Cerrar panel", "Close Pane"), keys(Action::ClosePane), PopupCommand::Action(Action::ClosePane)),
         ]);
+        // macOS reaches these from the menu bar; Windows and Linux have no menu bar,
+        // so without them here people never find Settings or the command palette
+        // (which holds everything else the macOS menus offer).
+        if !cfg!(target_os = "macos") {
+            entries.extend([
+                Entry::Separator,
+                Entry::item(pick("Nueva pestaña", "New Tab"), keys(Action::NewTab), PopupCommand::Action(Action::NewTab)),
+                Entry::item(pick("Paleta de comandos…", "Command Palette…"), keys(Action::CommandPalette), PopupCommand::Action(Action::CommandPalette)),
+                Entry::item(pick("Ajustes…", "Settings…"), keys(Action::Settings), PopupCommand::Action(Action::Settings)),
+            ]);
+        }
         entries
     }
 
