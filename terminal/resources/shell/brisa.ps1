@@ -70,3 +70,63 @@ function global:brisa {
     [IO.File]::WriteAllText([IO.Path]::Combine($folder, $name), "$action`n$directory`n$command", $encoding)
     & $application "brisa://request/$name"
 }
+
+# Semantic prompt markers, so Brisa can tell prompts, commands and their output
+# apart (blocks, prompt navigation, rerun, exit status, notifications) and know
+# the current folder (tab titles, new tabs and splits in the same place).
+$global:__brisaStarted = $null
+
+function global:__brisaOsc([string]$body) {
+    [char]27 + ']' + $body + [char]7
+}
+
+function global:__brisaClean([string]$text, [int]$limit) {
+    $clean = $text -replace '[\x00-\x1f\x7f]', ' '
+    if ($clean.Length -gt $limit) { $clean = $clean.Substring(0, $limit) }
+    $clean
+}
+
+function global:__brisaDirectory {
+    if ($PWD.Provider.Name -ne 'FileSystem') { return '' }
+    $path = $PWD.ProviderPath -replace '\\', '/'
+    if ($path -match '[\x00-\x1f\x7f]') { return '' }
+    $path = $path -replace '%', '%25' -replace ' ', '%20' -replace ';', '%3B'
+    if (-not $path.StartsWith('/')) { $path = '/' + $path }
+    __brisaOsc "7;file://$env:COMPUTERNAME$path"
+}
+
+$global:__brisaOriginalPrompt = $function:prompt
+function global:prompt {
+    $succeeded = $?
+    $code = $global:LASTEXITCODE
+    $marks = ''
+    if ($null -ne $global:__brisaStarted) {
+        $status = if ($succeeded) { 0 } elseif ($code -is [int] -and $code -ne 0) { $code } else { 1 }
+        $seconds = [int]((Get-Date) - $global:__brisaStarted).TotalSeconds
+        $marks = (__brisaOsc "133;D;$status") + (__brisaOsc "7770;end;$status;$seconds")
+        $global:__brisaStarted = $null
+    }
+    $text = if ($global:__brisaOriginalPrompt) { & $global:__brisaOriginalPrompt } else { "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) " }
+    $global:LASTEXITCODE = $code
+    $marks + (__brisaDirectory) + (__brisaOsc '133;A') + ($text -join '') + (__brisaOsc '133;B') + (__brisaOsc '7770;prompt')
+}
+
+try {
+    if (-not (Get-Module PSReadLine)) { Import-Module PSReadLine -ErrorAction Stop }
+    $global:__brisaHistoryHandler = (Get-PSReadLineOption).AddToHistoryHandler
+    Set-PSReadLineOption -AddToHistoryHandler {
+        param([string]$line)
+        if ($line.Trim()) {
+            $global:__brisaStarted = Get-Date
+            $token = if ($env:BRISA_TOKEN) { "$env:BRISA_TOKEN;" } else { '' }
+            $marks = ''
+            if ($line -notmatch '[\x00-\x08\x0b-\x1f\x7f]' -and $line -notmatch '[\r\n]') {
+                $marks += __brisaOsc ('7770;command;' + $token + (__brisaClean $line 2000))
+            }
+            $marks += (__brisaOsc ('7770;start;' + (__brisaClean $line 120))) + (__brisaOsc '133;C')
+            [Console]::Write($marks)
+        }
+        if ($global:__brisaHistoryHandler) { return (& $global:__brisaHistoryHandler $line) }
+        return $true
+    }
+} catch {}

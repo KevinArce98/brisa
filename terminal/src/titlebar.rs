@@ -6,7 +6,25 @@ pub fn configure(attributes: WindowAttributes) -> WindowAttributes {
     attributes.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// A see-through window on Windows must not keep a GDI redirection surface:
+/// that surface is white, sits under the GPU content, and is what the
+/// translucent background used to blend with instead of the desktop.
+///
+/// winit registers its window class without an icon, so the title bar and the
+/// taskbar showed the generic one; both take the icon build.rs embeds (resource 1).
+#[cfg(windows)]
+pub fn configure(attributes: WindowAttributes) -> WindowAttributes {
+    use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+    use winit::window::Icon;
+    let transparent = attributes.transparent;
+    let icon = |size: Option<u32>| Icon::from_resource(1, size.map(|side| winit::dpi::PhysicalSize::new(side, side))).ok();
+    attributes
+        .with_no_redirection_bitmap(transparent)
+        .with_window_icon(icon(None))
+        .with_taskbar_icon(icon(Some(256)))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn configure(attributes: WindowAttributes) -> WindowAttributes {
     attributes
 }
@@ -33,6 +51,40 @@ pub fn height(window: &Window) -> f32 {
     .unwrap_or(FALLBACK_POINTS);
     (points * scale).round()
 }
+
+/// Paints the native Windows title bar with the terminal's own colors so it does
+/// not sit on top of the theme as a foreign strip, and, for a see-through window,
+/// asks DWM for the Windows 11 acrylic backdrop (winit's blur uses the old
+/// DwmEnableBlurBehindWindow, which Windows 10/11 no longer blurs). Older Windows
+/// ignores the attributes it does not know.
+#[cfg(windows)]
+pub fn style(window: &Window, theme: &crate::config::Theme, transparent: bool) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    const DWMWA_CAPTION_COLOR: u32 = 35;
+    const DWMWA_TEXT_COLOR: u32 = 36;
+    const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+    const DWMSBT_NONE: u32 = 1;
+    const DWMSBT_TRANSIENTWINDOW: u32 = 3;
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attribute: u32, value: *const core::ffi::c_void, size: u32) -> i32;
+    }
+
+    let Ok(handle) = window.window_handle() else { return };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else { return };
+    let hwnd = win32.hwnd.get();
+    let colorref = |rgb: crate::config::Rgb| u32::from(rgb.r) | u32::from(rgb.g) << 8 | u32::from(rgb.b) << 16;
+    let set = |attribute: u32, value: u32| unsafe {
+        DwmSetWindowAttribute(hwnd, attribute, (&value as *const u32).cast(), std::mem::size_of::<u32>() as u32);
+    };
+    set(DWMWA_CAPTION_COLOR, colorref(theme.background));
+    set(DWMWA_TEXT_COLOR, colorref(theme.foreground));
+    set(DWMWA_SYSTEMBACKDROP_TYPE, if transparent { DWMSBT_TRANSIENTWINDOW } else { DWMSBT_NONE });
+}
+
+#[cfg(not(windows))]
+pub fn style(_window: &Window, _theme: &crate::config::Theme, _transparent: bool) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn height(_window: &Window) -> f32 {

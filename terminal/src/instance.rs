@@ -152,6 +152,15 @@ pub fn forget() {
 
 #[cfg(windows)]
 pub fn register(spanish: bool) {
+    // reg.exe is slow to start (and antivirus scans make it slower); running it on
+    // the event loop froze the first window for seconds, leaving it blank.
+    std::thread::spawn(move || register_now(spanish));
+}
+
+#[cfg(windows)]
+fn register_now(spanish: bool) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let Ok(executable) = std::env::current_exe() else { return };
     let executable = executable.to_string_lossy().into_owned();
     let marker = crate::session::data_directory().map(|directory| directory.join("registered"));
@@ -177,8 +186,10 @@ pub fn register(spanish: bool) {
             .arg("add")
             .args(&entry)
             .arg("/f")
+            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
             .status();
         done &= status.is_ok_and(|status| status.success());
     }

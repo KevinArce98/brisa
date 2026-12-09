@@ -783,6 +783,8 @@ pub struct SettingsWindow {
     pub window: std::sync::Arc<winit::window::Window>,
     pub renderer: crate::render::WindowRenderer,
     pub cell: crate::frame::CellMetrics,
+    /// The background the native title bar was last painted with.
+    pub styled: Option<crate::config::Rgb>,
     pub page: usize,
     pub scroll: f32,
     pub content_height: f32,

@@ -231,7 +231,7 @@ impl App {
             .with_inner_size(size)
             .with_min_inner_size(LogicalSize::new(320.0, 200.0))
             .with_transparent(transparent)
-            .with_blur(transparent);
+            .with_blur(transparent && !cfg!(windows));
         if let Some(position) = position {
             attributes = attributes.with_position(position);
         }
@@ -251,9 +251,17 @@ impl App {
         let surface = if let Some(gpu) = self.gpu.as_ref() {
             gpu.instance.create_surface(window.clone())
         } else {
-            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
-                event_loop.owned_display_handle(),
-            )));
+            #[allow(unused_mut)]
+            let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(event_loop.owned_display_handle()));
+            // A see-through window on Windows has no GDI redirection surface (see
+            // titlebar::configure), so it must present through DirectComposition,
+            // which only DX12 offers. WGPU_BACKEND still overrides this.
+            #[cfg(windows)]
+            if transparent {
+                descriptor.backends = wgpu::Backends::DX12;
+                descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+            }
+            let instance = wgpu::Instance::new(descriptor.with_env());
             let surface = instance.create_surface(window.clone());
             if let Ok(surface) = surface.as_ref() {
                 match pollster::block_on(Gpu::new(instance, surface)) {
@@ -423,6 +431,7 @@ impl App {
             window.applied_appearance = Some(appearance);
             window.window.set_theme(appearance);
         }
+        titlebar::style(&window.window, &theme, self.config.background_opacity < 1.0);
         window.theme = theme;
         window.window.request_redraw();
         if family != window.font_family {
@@ -1353,7 +1362,7 @@ impl App {
             }
             Action::RerunLastCommand => {
                 if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
-                    let clear = if pane.session.kind == crate::shell::ShellKind::Bash { "\x01\x0b" } else { "\x05\x15" };
+                    let clear = pane.session.kind.clear_line();
                     let fallback = match pane.session.kind {
                         crate::shell::ShellKind::Zsh => Some("fc -e -"),
                         crate::shell::ShellKind::Bash => Some("fc -s"),
@@ -3208,7 +3217,7 @@ impl App {
                 if let Some(pane) = self.windows.get(&id).and_then(|window| window.panes.get(&pane_id)) {
                     if pane.shell.at_prompt && !command.is_empty() {
                         pane.session.term.lock().scroll_display(Scroll::Bottom);
-                        pane.session.write(format!("\x05\x15{command}\r").into_bytes());
+                        pane.session.write(format!("{}{command}\r", pane.session.kind.clear_line()).into_bytes());
                     }
                 }
             }
@@ -3268,6 +3277,7 @@ impl App {
             window,
             renderer,
             cell,
+            styled: None,
             page: 0,
             scroll: 0.0,
             content_height: 0.0,
@@ -3320,6 +3330,10 @@ impl App {
         let spanish = self.spanish();
         let Some(gpu) = self.gpu.as_ref() else { return };
         let Some(settings) = self.settings.as_mut() else { return };
+        if settings.styled.as_ref() != Some(&theme.background) {
+            titlebar::style(&settings.window, &theme, false);
+            settings.styled = Some(theme.background);
+        }
         let size = settings.window.inner_size();
         let scale = settings.window.scale_factor() as f32;
         let cell = settings.cell;
@@ -3688,8 +3702,16 @@ impl App {
                 self.hotkey_warned = None;
             }
             _ if self.hotkey_warned.as_deref() == Some(text.as_str()) => {}
+            // The default shortcut is often taken by another app (Ctrl+Alt+Space is on
+            // many Windows machines); the user never chose it, so don't greet every
+            // launch with a dialog about it. A shortcut the user picked still warns.
+            _ if text == Config::default().quick_terminal_hotkey => {
+                self.hotkey_warned = Some(text.clone());
+                eprintln!("brisa: the quick terminal shortcut {} is taken by another app", quick::symbols(&text));
+            }
             _ => {
                 self.hotkey_warned = Some(text.clone());
+                let text = quick::symbols(&text);
                 let spanish = self.spanish();
                 let title = if spanish { "Atajo global no disponible" } else { "Global shortcut unavailable" }.to_string();
                 let message = if spanish {
