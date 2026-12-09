@@ -1,0 +1,678 @@
+use std::io::{self, Read};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use alacritty_terminal::event::{OnResize, WindowSize};
+use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite};
+use base64::Engine;
+use polling::{Event, PollMode, Poller};
+
+use crate::images::{self, Geometry, ImageStore};
+
+pub const BLOCK_URI: &str = "brisa:block/";
+const PREFIXES: [&[u8]; 6] = [b"133;", b"7770;", b"1337;", b"7;", b"9;", b"777;"];
+const SMALL_LIMIT: usize = 512 * 1024;
+const IMAGE_LIMIT: usize = 64 * 1024 * 1024;
+const INTERRUPTED: [i32; 4] = [130, 146, 147, 148];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub action: String,
+    pub directory: String,
+    pub command: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShellEvent {
+    AtPrompt,
+    CommandText { block: u64, text: String },
+    CommandStarted { block: u64 },
+    CommandFinished { block: u64, status: i32, seconds: Option<u64> },
+    Request(Request),
+    Menu { token: String, items: Vec<String> },
+    Region(bool),
+    Directory(PathBuf),
+    Notify { title: Option<String>, body: String },
+    Progress(Option<Progress>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    pub error: bool,
+    pub paused: bool,
+    pub percent: Option<u8>,
+}
+
+fn progress_report(message: &str) -> Option<Option<Progress>> {
+    let mut parts = message.split(';');
+    if parts.next()? != "4" {
+        return None;
+    }
+    let state: u8 = parts.next()?.parse().ok()?;
+    let percent: Option<u8> = parts.next().and_then(|value| value.parse::<i64>().ok()).map(|value| value.clamp(0, 100) as u8);
+    if !(1..=4).contains(&state) {
+        return Some(None);
+    }
+    let percent = if state == 3 { None } else { percent };
+    Some(Some(Progress { error: state == 2, paused: state == 4, percent }))
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let Some(value) = text.get(index + 1..index + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+                decoded.push(value);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+#[cfg(unix)]
+fn machine_name() -> Option<String> {
+    let mut buffer = [0u8; 256];
+    let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
+    if result != 0 {
+        return None;
+    }
+    let end = buffer.iter().position(|byte| *byte == 0).unwrap_or(buffer.len());
+    String::from_utf8(buffer[..end].to_vec()).ok()
+}
+
+#[cfg(windows)]
+fn machine_name() -> Option<String> {
+    std::env::var("COMPUTERNAME").ok()
+}
+
+fn base_name(host: &str) -> String {
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    lower.strip_suffix(".local").unwrap_or(&lower).to_string()
+}
+
+fn local_host(host: &str) -> bool {
+    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let host = base_name(host);
+    host.is_empty()
+        || host == "localhost"
+        || NAME.get_or_init(machine_name).as_deref().map(base_name).is_some_and(|name| name == host)
+}
+
+fn directory_from_url(url: &str) -> Option<PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let slash = rest.find('/')?;
+    if !local_host(&rest[..slash]) {
+        return None;
+    }
+    let path = &rest[slash..];
+    let decoded = percent_decode(path);
+    if cfg!(windows) {
+        let trimmed = decoded.trim_start_matches('/');
+        return Some(PathBuf::from(trimmed.replace('/', "\\")));
+    }
+    Some(PathBuf::from(decoded))
+}
+
+pub fn is_failure(status: i32) -> bool {
+    status != 0 && !INTERRUPTED.contains(&status)
+}
+
+pub fn parse_block_uri(uri: &str) -> Option<u64> {
+    uri.strip_prefix(BLOCK_URI)?.parse().ok()
+}
+
+fn visible_text(text: &str, limit: usize) -> String {
+    text.chars()
+        .filter(|character| !is_hidden(*character))
+        .take(limit)
+        .collect()
+}
+
+fn is_hidden(character: char) -> bool {
+    let value = character as u32;
+    value < 0x20
+        || value == 0x7f
+        || (0x80..=0x9f).contains(&value)
+        || (0x202a..=0x202e).contains(&value)
+        || (0x2066..=0x2069).contains(&value)
+}
+
+fn base64_text(text: &str) -> Option<String> {
+    let bytes = base64::engine::general_purpose::STANDARD.decode(text.trim()).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Ground,
+    Escape,
+    Osc,
+    OscEscape,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Decision {
+    Pending,
+    Ours,
+    Theirs,
+}
+
+pub struct ShellFilter {
+    state: State,
+    decision: Decision,
+    body: Vec<u8>,
+    overflow: bool,
+    block: u64,
+    token: String,
+    geometry: Arc<Mutex<Geometry>>,
+    images: Arc<Mutex<ImageStore>>,
+    events: Vec<ShellEvent>,
+}
+
+impl ShellFilter {
+    pub fn new(token: String, geometry: Arc<Mutex<Geometry>>, images: Arc<Mutex<ImageStore>>) -> Self {
+        Self {
+            state: State::Ground,
+            decision: Decision::Pending,
+            body: Vec::new(),
+            overflow: false,
+            block: 0,
+            token,
+            geometry,
+            images,
+            events: Vec::new(),
+        }
+    }
+
+    pub fn take_events(&mut self) -> Vec<ShellEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    pub fn feed(&mut self, input: &[u8], output: &mut Vec<u8>) {
+        let mut index = 0;
+        while index < input.len() {
+            match self.state {
+                State::Ground => {
+                    let rest = &input[index..];
+                    match rest.iter().position(|&byte| byte == 0x1b) {
+                        Some(escape) => {
+                            output.extend_from_slice(&rest[..escape]);
+                            index += escape + 1;
+                            self.state = State::Escape;
+                        }
+                        None => {
+                            output.extend_from_slice(rest);
+                            index = input.len();
+                        }
+                    }
+                }
+                State::Escape => {
+                    let byte = input[index];
+                    index += 1;
+                    match byte {
+                        b']' => self.begin_osc(),
+                        0x1b => output.push(0x1b),
+                        _ => {
+                            output.extend_from_slice(&[0x1b, byte]);
+                            self.state = State::Ground;
+                        }
+                    }
+                }
+                State::Osc => {
+                    let byte = input[index];
+                    index += 1;
+                    match byte {
+                        0x07 => self.finish_osc(b"\x07", output),
+                        0x1b => self.state = State::OscEscape,
+                        _ => self.push_osc(byte, output),
+                    }
+                }
+                State::OscEscape => {
+                    let byte = input[index];
+                    if byte == b'\\' {
+                        index += 1;
+                        self.finish_osc(b"\x1b\\", output);
+                    } else {
+                        self.abandon_osc(output);
+                        self.state = State::Escape;
+                    }
+                }
+            }
+        }
+    }
+
+    fn begin_osc(&mut self) {
+        self.state = State::Osc;
+        self.decision = Decision::Pending;
+        self.body.clear();
+        self.overflow = false;
+    }
+
+    fn push_osc(&mut self, byte: u8, output: &mut Vec<u8>) {
+        match self.decision {
+            Decision::Theirs => output.push(byte),
+            Decision::Ours => {
+                if self.overflow {
+                    return;
+                }
+                let limit = if self.body.starts_with(b"1337;") { IMAGE_LIMIT } else { SMALL_LIMIT };
+                if self.body.len() >= limit {
+                    self.overflow = true;
+                    self.body.clear();
+                } else {
+                    self.body.push(byte);
+                }
+            }
+            Decision::Pending => {
+                self.body.push(byte);
+                self.decide(output);
+            }
+        }
+    }
+
+    fn decide(&mut self, output: &mut Vec<u8>) {
+        if PREFIXES.iter().any(|prefix| self.body.starts_with(prefix)) {
+            self.decision = Decision::Ours;
+        } else if !PREFIXES.iter().any(|prefix| prefix.starts_with(&self.body)) {
+            self.decision = Decision::Theirs;
+            output.extend_from_slice(b"\x1b]");
+            output.append(&mut self.body);
+        }
+    }
+
+    fn abandon_osc(&mut self, output: &mut Vec<u8>) {
+        match self.decision {
+            Decision::Theirs => {}
+            Decision::Pending => {
+                output.extend_from_slice(b"\x1b]");
+                output.append(&mut self.body);
+            }
+            Decision::Ours => self.body.clear(),
+        }
+    }
+
+    fn finish_osc(&mut self, terminator: &[u8], output: &mut Vec<u8>) {
+        self.state = State::Ground;
+        match self.decision {
+            Decision::Theirs => output.extend_from_slice(terminator),
+            Decision::Pending => {
+                output.extend_from_slice(b"\x1b]");
+                output.append(&mut self.body);
+                output.extend_from_slice(terminator);
+            }
+            Decision::Ours => {
+                let body = std::mem::take(&mut self.body);
+                if !self.overflow {
+                    self.handle(&body, output);
+                }
+            }
+        }
+    }
+
+    fn handle(&mut self, body: &[u8], output: &mut Vec<u8>) {
+        if let Some(image) = body.strip_prefix(b"1337;") {
+            let geometry = *self.geometry.lock().expect("geometry");
+            let mut store = self.images.lock().expect("images");
+            if let Some(bytes) = images::handle_osc(image, &geometry, &mut store) {
+                output.extend_from_slice(&bytes);
+            }
+            return;
+        }
+        let Ok(text) = std::str::from_utf8(body) else { return };
+        if let Some(marker) = text.strip_prefix("133;") {
+            self.semantic_prompt(marker, output);
+        } else if let Some(message) = text.strip_prefix("7770;") {
+            self.shell_integration(message);
+        } else if let Some(url) = text.strip_prefix("7;") {
+            if let Some(directory) = directory_from_url(url) {
+                self.events.push(ShellEvent::Directory(directory));
+            }
+        } else if let Some(message) = text.strip_prefix("9;") {
+            let numbered = message.split_once(';').is_some_and(|(code, _)| code.chars().all(|c| c.is_ascii_digit()));
+            if let Some(progress) = progress_report(message) {
+                self.events.push(ShellEvent::Progress(progress));
+            } else if !numbered && !message.is_empty() {
+                self.events.push(ShellEvent::Notify { title: None, body: visible_text(message, 400) });
+            }
+        } else if let Some(message) = text.strip_prefix("777;notify;") {
+            let (title, body) = message.split_once(';').unwrap_or((message, ""));
+            self.events.push(ShellEvent::Notify {
+                title: Some(visible_text(title, 120)).filter(|title| !title.is_empty()),
+                body: visible_text(body, 400),
+            });
+        }
+    }
+
+    fn semantic_prompt(&mut self, marker: &str, output: &mut Vec<u8>) {
+        let mut fields = marker.split(';');
+        match fields.next() {
+            Some("A") => {
+                self.block += 1;
+                let block = self.block;
+                output.extend_from_slice(format!("\x1b]8;id=brisa-block-{block};{BLOCK_URI}{block}\x07").as_bytes());
+            }
+            Some("B") => output.extend_from_slice(b"\x1b]8;;\x07"),
+            Some("C") => {
+                output.extend_from_slice(b"\x1b]8;;\x07");
+                self.events.push(ShellEvent::CommandStarted { block: self.block });
+            }
+            Some("D") => {
+                output.extend_from_slice(b"\x1b]8;;\x07");
+                if let Some(status) = fields.next().and_then(|status| status.parse().ok()) {
+                    self.events.push(ShellEvent::CommandFinished { block: self.block, status, seconds: None });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn shell_integration(&mut self, message: &str) {
+        let (kind, rest) = message.split_once(';').unwrap_or((message, ""));
+        match kind {
+            "prompt" => self.events.push(ShellEvent::AtPrompt),
+            "region" => self.events.push(ShellEvent::Region(rest == "1")),
+            "menu" => {
+                let mut fields = rest.split(';');
+                let token = fields.next().unwrap_or_default();
+                if !token.is_empty() && token.len() <= 8 && token.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                    self.events.push(ShellEvent::Menu {
+                        token: token.to_string(),
+                        items: fields.map(str::to_string).collect(),
+                    });
+                }
+            }
+            "command" => {
+                let Some((token, command)) = rest.split_once(';') else { return };
+                if self.authentic(token) && !command.is_empty() && !command.chars().any(is_hidden) {
+                    self.events.push(ShellEvent::CommandText { block: self.block, text: command.to_string() });
+                }
+            }
+            "end" => {
+                let mut fields = rest.split(';');
+                let status = fields.next().and_then(|status| status.parse().ok());
+                let seconds = fields.next().and_then(|seconds| seconds.parse().ok());
+                if let Some(status) = status {
+                    self.events.push(ShellEvent::CommandFinished { block: self.block, status, seconds });
+                }
+            }
+            "request" => {
+                let fields: Vec<&str> = rest.splitn(4, ';').collect();
+                if fields.len() != 4 || !self.authentic(fields[0]) {
+                    return;
+                }
+                let (Some(directory), Some(command)) = (base64_text(fields[2]), base64_text(fields[3])) else {
+                    return;
+                };
+                if directory.chars().any(is_hidden) || command.chars().any(is_hidden) {
+                    return;
+                }
+                self.events.push(ShellEvent::Request(Request {
+                    action: visible_text(fields[1], 32),
+                    directory,
+                    command,
+                }));
+            }
+            _ => {}
+        }
+    }
+
+    fn authentic(&self, token: &str) -> bool {
+        !self.token.is_empty()
+            && token.len() == self.token.len()
+            && token.bytes().zip(self.token.bytes()).fold(0, |difference, (a, b)| difference | (a ^ b)) == 0
+    }
+}
+
+pub type ShellSink = Box<dyn Fn(Vec<ShellEvent>) + Send>;
+
+pub struct FilteredReader {
+    pty: tty::Pty,
+    filter: ShellFilter,
+    raw: Vec<u8>,
+    pending: Vec<u8>,
+    offset: usize,
+    sink: ShellSink,
+}
+
+impl Read for FilteredReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.offset < self.pending.len() {
+                let count = buffer.len().min(self.pending.len() - self.offset);
+                buffer[..count].copy_from_slice(&self.pending[self.offset..self.offset + count]);
+                self.offset += count;
+                return Ok(count);
+            }
+            let got = self.pty.reader().read(&mut self.raw)?;
+            if got == 0 {
+                return Ok(0);
+            }
+            self.pending.clear();
+            self.offset = 0;
+            self.filter.feed(&self.raw[..got], &mut self.pending);
+            let events = self.filter.take_events();
+            if !events.is_empty() {
+                (self.sink)(events);
+            }
+        }
+    }
+}
+
+pub struct FilteredPty {
+    reader: FilteredReader,
+}
+
+impl FilteredPty {
+    pub fn new(pty: tty::Pty, filter: ShellFilter, sink: ShellSink) -> Self {
+        Self {
+            reader: FilteredReader {
+                pty,
+                filter,
+                raw: vec![0; 64 * 1024],
+                pending: Vec::new(),
+                offset: 0,
+                sink,
+            },
+        }
+    }
+}
+
+impl EventedReadWrite for FilteredPty {
+    type Reader = FilteredReader;
+    type Writer = <tty::Pty as EventedReadWrite>::Writer;
+
+    unsafe fn register(&mut self, poll: &Arc<Poller>, interest: Event, mode: PollMode) -> io::Result<()> {
+        unsafe { self.reader.pty.register(poll, interest, mode) }
+    }
+
+    fn reregister(&mut self, poll: &Arc<Poller>, interest: Event, mode: PollMode) -> io::Result<()> {
+        self.reader.pty.reregister(poll, interest, mode)
+    }
+
+    fn deregister(&mut self, poll: &Arc<Poller>) -> io::Result<()> {
+        self.reader.pty.deregister(poll)
+    }
+
+    fn reader(&mut self) -> &mut Self::Reader {
+        &mut self.reader
+    }
+
+    fn writer(&mut self) -> &mut Self::Writer {
+        self.reader.pty.writer()
+    }
+}
+
+impl EventedPty for FilteredPty {
+    fn next_child_event(&mut self) -> Option<ChildEvent> {
+        self.reader.pty.next_child_event()
+    }
+}
+
+impl OnResize for FilteredPty {
+    fn on_resize(&mut self, window_size: WindowSize) {
+        self.reader.pty.on_resize(window_size);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn filter(token: &str) -> ShellFilter {
+        let geometry = Geometry { columns: 80, lines: 24, cell_width: 10.0, cell_height: 20.0, scale: 1.0 };
+        ShellFilter::new(token.to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())))
+    }
+
+    fn run(filter: &mut ShellFilter, chunks: &[&[u8]]) -> Vec<u8> {
+        let mut output = Vec::new();
+        for chunk in chunks {
+            filter.feed(chunk, &mut output);
+        }
+        output
+    }
+
+    #[test]
+    fn plain_output_and_other_escapes_pass_through() {
+        let mut filter = filter("t");
+        let input: &[u8] = b"hi \x1b[31mred\x1b[0m \x1b]0;title\x07 \x1b]8;;https://x\x1b\\link\x1b]8;;\x1b\\";
+        assert_eq!(run(&mut filter, &[input]), input);
+        assert!(filter.take_events().is_empty());
+    }
+
+    #[test]
+    fn prompt_markers_become_block_links() {
+        let mut filter = filter("t");
+        let output = run(&mut filter, &[b"\x1b]133;A\x07$ \x1b]133;B\x07ls"]);
+        assert_eq!(output, b"\x1b]8;id=brisa-block-1;brisa:block/1\x07$ \x1b]8;;\x07ls");
+        assert_eq!(parse_block_uri("brisa:block/1"), Some(1));
+    }
+
+    #[test]
+    fn prompts_without_an_end_marker_close_at_command_start() {
+        let mut filter = filter("t");
+        let output = run(&mut filter, &[b"\x1b]133;A\x07> ls\r\n\x1b]133;C\x07out"]);
+        assert_eq!(output, b"\x1b]8;id=brisa-block-1;brisa:block/1\x07> ls\r\n\x1b]8;;\x07out");
+    }
+
+    #[test]
+    fn sequences_split_across_reads_are_reassembled() {
+        let mut filter = filter("t");
+        let output = run(&mut filter, &[b"a\x1b", b"]1", b"33;A", b"\x1b", b"\\b\x1b]", b"0;x\x07"]);
+        assert_eq!(output, b"a\x1b]8;id=brisa-block-1;brisa:block/1\x07b\x1b]0;x\x07");
+    }
+
+    #[test]
+    fn lifecycle_events_follow_the_current_block() {
+        let mut filter = filter("secret");
+        run(
+            &mut filter,
+            &[b"\x1b]133;A\x07\x1b]133;B\x07\x1b]7770;prompt\x07\x1b]7770;command;secret;make test\x07\x1b]133;C\x07out\x1b]133;D;2\x07\x1b]7770;end;2;14\x07"],
+        );
+        assert_eq!(
+            filter.take_events(),
+            vec![
+                ShellEvent::AtPrompt,
+                ShellEvent::CommandText { block: 1, text: "make test".into() },
+                ShellEvent::CommandStarted { block: 1 },
+                ShellEvent::CommandFinished { block: 1, status: 2, seconds: None },
+                ShellEvent::CommandFinished { block: 1, status: 2, seconds: Some(14) },
+            ]
+        );
+    }
+
+    #[test]
+    fn forged_commands_and_requests_are_dropped() {
+        let mut filter = filter("secret");
+        run(
+            &mut filter,
+            &[
+                b"\x1b]7770;command;guess;rm -rf ~\x07",
+                b"\x1b]7770;command;rm -rf ~\x07",
+                b"\x1b]7770;request;nope;run;Lw==;bHM=\x07",
+                b"\x1b]7770;command;secret;bad\x01text\x07",
+            ],
+        );
+        assert!(filter.take_events().is_empty());
+        let mut tokenless = super::tests::filter("");
+        run(&mut tokenless, &[b"\x1b]7770;command;;ls\x07"]);
+        assert!(tokenless.take_events().is_empty());
+    }
+
+    #[test]
+    fn authentic_requests_are_decoded() {
+        let mut filter = filter("secret");
+        run(&mut filter, &[b"\x1b]7770;request;secret;run;L3RtcA==;bHMgLWxh\x07"]);
+        assert_eq!(
+            filter.take_events(),
+            vec![ShellEvent::Request(Request {
+                action: "run".into(),
+                directory: "/tmp".into(),
+                command: "ls -la".into(),
+            })]
+        );
+    }
+
+    #[test]
+    fn oversized_markers_are_discarded() {
+        let mut filter = filter("t");
+        let mut input = b"\x1b]7770;start;".to_vec();
+        input.extend(std::iter::repeat_n(b'x', SMALL_LIMIT * 2));
+        input.extend_from_slice(b"\x07after");
+        assert_eq!(run(&mut filter, &[&input]), b"after");
+    }
+
+    #[test]
+    fn menus_regions_directories_and_notifications_become_events() {
+        let mut filter = filter("t");
+        let output = run(
+            &mut filter,
+            &[b"\x1b]7770;menu;ab12;dsrc/;fa%3Bb\x07\x1b]7770;region;1\x07\x1b]7;file://remote.example/etc\x07\x1b]7;file:///Users/me/my%20dir\x07\x1b]9;build done\x07\x1b]9;4;1;50\x07\x1b]777;notify;Tests;all green\x07"],
+        );
+        assert!(output.is_empty());
+        assert_eq!(
+            filter.take_events(),
+            vec![
+                ShellEvent::Menu { token: "ab12".into(), items: vec!["dsrc/".into(), "fa%3Bb".into()] },
+                ShellEvent::Region(true),
+                ShellEvent::Directory(PathBuf::from(if cfg!(windows) { "Users\\me\\my dir" } else { "/Users/me/my dir" })),
+                ShellEvent::Notify { title: None, body: "build done".into() },
+                ShellEvent::Progress(Some(Progress { error: false, paused: false, percent: Some(50) })),
+                ShellEvent::Notify { title: Some("Tests".into()), body: "all green".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn progress_reports_follow_conemu_states() {
+        assert_eq!(progress_report("4;0"), Some(None));
+        assert_eq!(progress_report("4;3"), Some(Some(Progress { error: false, paused: false, percent: None })));
+        assert_eq!(progress_report("4;2;150"), Some(Some(Progress { error: true, paused: false, percent: Some(100) })));
+        assert_eq!(progress_report("4;4;20"), Some(Some(Progress { error: false, paused: true, percent: Some(20) })));
+        assert_eq!(progress_report("4;x"), None);
+        assert_eq!(progress_report("build"), None);
+    }
+
+    #[test]
+    fn folder_reports_only_count_from_this_machine() {
+        assert_eq!(directory_from_url("file:///tmp"), Some(PathBuf::from(if cfg!(windows) { "tmp" } else { "/tmp" })));
+        assert!(directory_from_url("file://localhost/tmp").is_some());
+        assert!(directory_from_url("file://remote-server.example/tmp").is_none());
+        if let Some(name) = machine_name() {
+            assert!(directory_from_url(&format!("file://{name}/tmp")).is_some(), "{name}");
+            assert!(directory_from_url(&format!("file://{}.local/tmp", base_name(&name))).is_some());
+        }
+    }
+
+    #[test]
+    fn interrupted_commands_are_not_failures() {
+        assert!(is_failure(1));
+        assert!(!is_failure(0));
+        assert!(!is_failure(130));
+    }
+}

@@ -1,0 +1,570 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+const LATEST: &str = "https://api.github.com/repos/KevinArce98/brisa/releases/latest";
+const ALL: &str = "https://api.github.com/repos/KevinArce98/brisa/releases?per_page=30";
+pub const RELEASES_PAGE: &str = "https://github.com/KevinArce98/brisa/releases/latest";
+const DOWNLOAD_PREFIX: &str = "https://github.com/KevinArce98/brisa/releases/download/";
+const PAGE_PREFIX: &str = "https://github.com/KevinArce98/brisa/";
+#[cfg(target_os = "macos")]
+const BUNDLE_IDENTIFIER: &str = "kevinarce98.brisa.terminal";
+const CHECK_INTERVAL: u64 = 24 * 60 * 60;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asset {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+    pub version: String,
+    pub page: String,
+    pub asset: Option<Asset>,
+    pub prerelease: bool,
+}
+
+pub fn valid_version(version: &str) -> bool {
+    let (core, prerelease) = match version.split_once('-') {
+        Some((core, prerelease)) => (core, Some(prerelease)),
+        None => (version, None),
+    };
+    !core.is_empty()
+        && version.len() <= 32
+        && core.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && core.split('.').all(|part| !part.is_empty())
+        && prerelease.is_none_or(|text| !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'))
+}
+
+pub fn is_prerelease(version: &str) -> bool {
+    version.contains('-')
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Staged {
+    pub path: PathBuf,
+    pub destination: PathBuf,
+}
+
+pub fn about_credits(spanish: bool) -> String {
+    let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+    [
+        pick("Terminal ligera para macOS, Windows y Linux. Gratis.", "Lightweight terminal for macOS, Windows and Linux. Free."),
+        String::new(),
+        pick("Hecha con", "Made with"),
+        "alacritty_terminal, wgpu, winit, glyphon".to_string(),
+        "zsh-autosuggestions, zsh-syntax-highlighting".to_string(),
+        pick("DM Mono (fuente)", "DM Mono (font)"),
+        String::new(),
+        pick("Licencias completas en resources/licenses", "Full licenses in resources/licenses"),
+    ]
+    .join("\n")
+}
+
+pub fn current_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+pub fn asset_name(version: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("Brisa-{version}.dmg")
+    } else if cfg!(windows) {
+        format!("Brisa-{version}-windows-{}.zip", std::env::consts::ARCH)
+    } else {
+        format!("Brisa-{version}-linux-{}.tar.gz", std::env::consts::ARCH)
+    }
+}
+
+pub fn parse_release(json: &Value) -> Option<Release> {
+    let tag = json.get("tag_name")?.as_str()?;
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    if !valid_version(version) || json.get("draft").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let page = json
+        .get("html_url")
+        .and_then(Value::as_str)
+        .filter(|url| url.starts_with(PAGE_PREFIX))
+        .unwrap_or(RELEASES_PAGE)
+        .to_string();
+    let wanted = asset_name(version);
+    let asset = json
+        .get("assets")
+        .and_then(Value::as_array)
+        .and_then(|assets| assets.iter().find(|asset| asset.get("name").and_then(Value::as_str) == Some(wanted.as_str())))
+        .and_then(|asset| {
+            let url = asset.get("browser_download_url")?.as_str()?;
+            if !url.starts_with(DOWNLOAD_PREFIX) {
+                return None;
+            }
+            let digest = asset.get("digest")?.as_str()?.strip_prefix("sha256:")?.to_ascii_lowercase();
+            if digest.len() != 64 || !digest.chars().all(|c| c.is_ascii_hexdigit()) {
+                return None;
+            }
+            Some(Asset { url: url.to_string(), sha256: digest, size: asset.get("size").and_then(Value::as_u64).unwrap_or(0) })
+        });
+    let prerelease = json.get("prerelease").and_then(Value::as_bool).unwrap_or(false) || is_prerelease(version);
+    Some(Release { version: version.to_string(), page, asset, prerelease })
+}
+
+pub fn is_newer(candidate: &str, current: &str) -> bool {
+    let split = |version: &str| -> (Vec<u64>, Option<String>) {
+        let (core, prerelease) = match version.split_once('-') {
+            Some((core, prerelease)) => (core.to_string(), Some(prerelease.to_string())),
+            None => (version.to_string(), None),
+        };
+        let numbers = core
+            .split('.')
+            .map(|part| part.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0))
+            .collect();
+        (numbers, prerelease)
+    };
+    let ((a, a_pre), (b, b_pre)) = (split(candidate), split(current));
+    for index in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(index).copied().unwrap_or(0), b.get(index).copied().unwrap_or(0));
+        if x != y {
+            return x > y;
+        }
+    }
+    match (a_pre, b_pre) {
+        (None, Some(_)) => true,
+        (Some(_), None) | (None, None) => false,
+        (Some(x), Some(y)) => {
+            let parts = |text: &str| -> Vec<(u64, String)> {
+                text.split('.').map(|part| (part.parse().unwrap_or(u64::MAX), part.to_string())).collect()
+            };
+            parts(&x) > parts(&y)
+        }
+    }
+}
+
+fn curl() -> &'static str {
+    if cfg!(windows) { "curl.exe" } else { "curl" }
+}
+
+fn user_agent() -> String {
+    format!("User-Agent: Brisa/{}", current_version())
+}
+
+pub fn newest(releases: &Value) -> Option<Release> {
+    releases
+        .as_array()?
+        .iter()
+        .filter_map(parse_release)
+        .reduce(|best, candidate| if is_newer(&candidate.version, &best.version) { candidate } else { best })
+}
+
+pub fn fetch_latest(beta: bool) -> Result<Release, String> {
+    let output = Command::new(curl())
+        .args(["-fsSL", "--proto", "=https", "--max-time", "20", "-H", "Accept: application/vnd.github+json"])
+        .args(["-H", &user_agent(), if beta { ALL } else { LATEST }])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("curl: {error}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    let json: Value = serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
+    let release = if beta { newest(&json) } else { parse_release(&json) };
+    release.ok_or_else(|| "unexpected release format".to_string())
+}
+
+pub fn sha256_file(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut chunk = vec![0u8; 1 << 20];
+    loop {
+        let read = file.read(&mut chunk)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&chunk[..read]);
+    }
+    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+pub fn download(asset: &Asset, destination: &Path, progress: impl Fn(f32)) -> Result<(), String> {
+    let mut child = Command::new(curl())
+        .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "900", "-H", &user_agent()])
+        .arg("-o")
+        .arg(destination)
+        .arg(&asset.url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("curl: {error}"))?;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            break status;
+        }
+        if asset.size > 0 {
+            let written = std::fs::metadata(destination).map(|metadata| metadata.len()).unwrap_or(0);
+            progress((written as f32 / asset.size as f32).min(1.0));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    if !status.success() {
+        return Err("download failed".to_string());
+    }
+    let digest = sha256_file(destination).map_err(|error| error.to_string())?;
+    if digest != asset.sha256 {
+        return Err("the download does not match the published SHA-256".to_string());
+    }
+    progress(1.0);
+    Ok(())
+}
+
+pub fn install_location() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?.canonicalize().ok()?;
+    if cfg!(target_os = "macos") {
+        let app = executable.parent()?.parent()?.parent()?.to_path_buf();
+        return (app.extension().and_then(|extension| extension.to_str()) == Some("app")).then_some(app);
+    }
+    let directory = executable.parent()?.to_path_buf();
+    directory.join("resources").join("zsh").is_dir().then_some(directory)
+}
+
+fn writable(directory: &Path) -> bool {
+    let probe = directory.join(format!(".brisa-write-test-{}", std::process::id()));
+    let ok = std::fs::write(&probe, b"").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    ok
+}
+
+fn run(program: &str, arguments: &[&std::ffi::OsStr]) -> Option<std::process::Output> {
+    Command::new(program).args(arguments).stdin(Stdio::null()).output().ok()
+}
+
+#[cfg(target_os = "macos")]
+fn team_identifier(app: &Path) -> Option<String> {
+    let output = run("/usr/bin/codesign", &["-dv".as_ref(), "--verbose=2".as_ref(), app.as_os_str()])?;
+    String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix("TeamIdentifier="))
+        .map(str::trim)
+        .filter(|team| !team.is_empty() && *team != "not set")
+        .map(str::to_string)
+}
+
+pub fn can_install_in_place() -> bool {
+    let Some(location) = install_location() else { return false };
+    let Some(parent) = location.parent() else { return false };
+    #[cfg(target_os = "macos")]
+    if team_identifier(&location).is_none() {
+        return false;
+    }
+    writable(parent)
+}
+
+fn staging_path(destination: &Path) -> Option<PathBuf> {
+    let name = if cfg!(target_os = "macos") { ".Brisa-update.app" } else { ".Brisa-update" };
+    Some(destination.parent()?.join(name))
+}
+
+pub fn clean_stale_staging() {
+    if let Some(staging) = install_location().and_then(|location| staging_path(&location)) {
+        let _ = std::fs::remove_dir_all(staging);
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn stage(release: &Release, archive: &Path, work: &Path) -> Result<Staged, String> {
+    let destination = install_location().ok_or("Brisa is not running from an app bundle")?;
+    let team = team_identifier(&destination).ok_or("this copy of Brisa is not signed with a Developer ID")?;
+    let staging = staging_path(&destination).ok_or("no folder for the update")?;
+    let mount = work.join("mount");
+    std::fs::create_dir_all(&mount).map_err(|error| error.to_string())?;
+    let attached = run(
+        "/usr/bin/hdiutil",
+        &["attach".as_ref(), "-nobrowse".as_ref(), "-readonly".as_ref(), "-noverify".as_ref(), "-mountpoint".as_ref(), mount.as_os_str(), archive.as_os_str()],
+    );
+    if !attached.is_some_and(|output| output.status.success()) {
+        return Err("cannot open the disk image".to_string());
+    }
+    let result = (|| {
+        let candidate = mount.join("Brisa.app");
+        let plist = candidate.join("Contents/Info.plist");
+        let read = |key: &str| {
+            run("/usr/libexec/PlistBuddy", &["-c".as_ref(), format!("Print :{key}").as_ref(), plist.as_os_str()])
+                .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        };
+        if read("CFBundleShortVersionString").as_deref() != Some(release.version.as_str())
+            || read("CFBundleIdentifier").as_deref() != Some(BUNDLE_IDENTIFIER)
+        {
+            return Err("the disk image does not contain the expected version of Brisa".to_string());
+        }
+        let _ = std::fs::remove_dir_all(&staging);
+        let copied = run("/usr/bin/ditto", &[candidate.as_os_str(), staging.as_os_str()]);
+        if !copied.is_some_and(|output| output.status.success()) {
+            return Err("cannot copy the new version next to the current one".to_string());
+        }
+        let requirement = format!("=anchor apple generic and certificate leaf[subject.OU] = \"{team}\"");
+        let verified = run(
+            "/usr/bin/codesign",
+            &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), "-R".as_ref(), requirement.as_ref(), staging.as_os_str()],
+        );
+        if !verified.is_some_and(|output| output.status.success()) {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err("the new version is not signed by the same developer".to_string());
+        }
+        Ok(Staged { path: staging.clone(), destination: destination.clone() })
+    })();
+    let _ = run("/usr/bin/hdiutil", &["detach".as_ref(), mount.as_os_str(), "-quiet".as_ref(), "-force".as_ref()]);
+    result
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn stage(_release: &Release, archive: &Path, _work: &Path) -> Result<Staged, String> {
+    let destination = install_location().ok_or("Brisa is not running from its install folder")?;
+    let staging = staging_path(&destination).ok_or("no folder for the update")?;
+    let extract = destination.parent().ok_or("no parent folder")?.join(".Brisa-update-extract");
+    let _ = std::fs::remove_dir_all(&extract);
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&extract).map_err(|error| error.to_string())?;
+    let extracted = run("tar", &["-xf".as_ref(), archive.as_os_str(), "-C".as_ref(), extract.as_os_str()]);
+    if !extracted.is_some_and(|output| output.status.success()) {
+        let _ = std::fs::remove_dir_all(&extract);
+        return Err("cannot extract the update".to_string());
+    }
+    let candidate = extract.join("Brisa");
+    let executable = if cfg!(windows) { "brisa.exe" } else { "brisa" };
+    if !candidate.join(executable).is_file() || !candidate.join("resources/zsh").is_dir() {
+        let _ = std::fs::remove_dir_all(&extract);
+        return Err("the archive does not contain Brisa".to_string());
+    }
+    std::fs::rename(&candidate, &staging).map_err(|error| error.to_string())?;
+    let _ = std::fs::remove_dir_all(&extract);
+    Ok(Staged { path: staging, destination })
+}
+
+#[cfg(unix)]
+pub fn install_on_exit(staged: &Staged, relaunch: bool) {
+    let script = r#"pid=$1; new=$2; destination=$3; relaunch=$4; launcher=$5
+while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+old="${destination%/*}/.Brisa-old-$$"
+if mv "$destination" "$old"; then
+  if mv "$new" "$destination"; then rm -rf "$old"; else mv "$old" "$destination"; fi
+fi
+if [ "$relaunch" = 1 ]; then
+  if [ "$launcher" = open ]; then open "$destination"; else nohup "$destination/brisa" >/dev/null 2>&1 & fi
+fi
+exit 0"#;
+    let launcher = if cfg!(target_os = "macos") { "open" } else { "exec" };
+    let _ = Command::new("/bin/sh")
+        .args(["-c", script, "brisa-update", &std::process::id().to_string()])
+        .arg(&staged.path)
+        .arg(&staged.destination)
+        .args([if relaunch { "1" } else { "0" }, launcher])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
+#[cfg(windows)]
+pub fn install_on_exit(staged: &Staged, relaunch: bool) {
+    let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; $old = '{dest}.old'; \
+         Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue; \
+         Move-Item -LiteralPath '{dest}' -Destination $old; \
+         try {{ Move-Item -LiteralPath '{new}' -Destination '{dest}'; Remove-Item -LiteralPath $old -Recurse -Force }} \
+         catch {{ Move-Item -LiteralPath $old -Destination '{dest}' }}; \
+         if ({relaunch}) {{ Start-Process -FilePath '{dest}\\brisa.exe' }}",
+        pid = std::process::id(),
+        dest = quote(&staged.destination),
+        new = quote(&staged.path),
+        relaunch = if relaunch { "$true" } else { "$false" },
+    );
+    let _ = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
+pub fn open_url(url: &str) {
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = Command::new("open");
+        command.arg(url);
+        command
+    } else if cfg!(windows) {
+        let mut command = Command::new("explorer.exe");
+        command.arg(url);
+        command
+    } else {
+        let mut command = Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    let _ = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Memory {
+    #[serde(default)]
+    pub last_check: u64,
+    #[serde(default)]
+    pub skipped: Option<String>,
+}
+
+fn memory_path() -> Option<PathBuf> {
+    crate::session::data_directory().map(|directory| directory.join("updates.json"))
+}
+
+impl Memory {
+    pub fn load() -> Self {
+        memory_path()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn store(&self) {
+        let Some(path) = memory_path() else { return };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(text) = serde_json::to_string(self) {
+            let _ = std::fs::write(path, text);
+        }
+    }
+
+    pub fn due(&self) -> bool {
+        now().saturating_sub(self.last_check) >= CHECK_INTERVAL
+    }
+
+    pub fn checked(&mut self) {
+        self.last_check = now();
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs()).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release_json(tag: &str, name: &str, url: &str, digest: &str) -> Value {
+        serde_json::json!({
+            "tag_name": tag,
+            "html_url": "https://github.com/KevinArce98/brisa/releases/tag/v0.8.0",
+            "assets": [{"name": name, "browser_download_url": url, "digest": digest, "size": 1234}]
+        })
+    }
+
+    #[test]
+    fn versions_compare_numerically() {
+        assert!(is_newer("0.10.0", "0.9.9"));
+        assert!(is_newer("0.7.0", "0.6.0"));
+        assert!(is_newer("1.0", "0.99.99"));
+        assert!(!is_newer("0.6.0", "0.6.0"));
+        assert!(!is_newer("0.6", "0.6.0"));
+        assert!(is_newer("1.0.0", "1.0.0-beta.1"));
+        assert!(!is_newer("1.0.0-beta.1", "1.0.0"));
+        assert!(is_newer("1.0.0-beta.2", "1.0.0-beta.1"));
+        assert!(is_newer("1.0.0-beta.10", "1.0.0-beta.9"));
+        assert!(is_newer("1.0.0-rc.1", "1.0.0-beta.3"));
+        assert!(is_newer("1.0.0-beta.1", "0.6.0"));
+    }
+
+    #[test]
+    fn releases_need_the_platform_asset_and_a_digest() {
+        let name = asset_name("0.8.0");
+        let url = format!("{DOWNLOAD_PREFIX}v0.8.0/{name}");
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let release = parse_release(&release_json("v0.8.0", &name, &url, &digest)).unwrap();
+        assert_eq!(release.version, "0.8.0");
+        assert_eq!(release.asset.as_ref().map(|asset| asset.size), Some(1234));
+
+        let elsewhere = parse_release(&release_json("v0.8.0", &name, "https://example.com/x", &digest)).unwrap();
+        assert!(elsewhere.asset.is_none());
+        let no_digest = parse_release(&release_json("v0.8.0", &name, &url, "md5:abc")).unwrap();
+        assert!(no_digest.asset.is_none());
+        let beta_name = asset_name("1.0.0-beta.2");
+        let beta = parse_release(&release_json("v1.0.0-beta.2", &beta_name, &format!("{DOWNLOAD_PREFIX}v1.0.0-beta.2/{beta_name}"), &digest)).unwrap();
+        assert!(beta.prerelease);
+        assert!(beta.asset.is_some());
+        assert!(parse_release(&release_json("v1.0; rm -rf", &name, &url, &digest)).is_none());
+        assert!(parse_release(&release_json("v1.0.0-", &name, &url, &digest)).is_none());
+        assert!(parse_release(&release_json("v1..0", &name, &url, &digest)).is_none());
+    }
+
+    #[test]
+    fn the_beta_channel_picks_the_newest_published_release() {
+        let release = |tag: &str, prerelease: bool, draft: bool| {
+            serde_json::json!({"tag_name": tag, "prerelease": prerelease, "draft": draft, "html_url": RELEASES_PAGE, "assets": []})
+        };
+        let list = serde_json::json!([
+            release("v1.0.0-beta.2", true, false),
+            release("v1.0.0-beta.10", true, false),
+            release("v1.0.0-beta.11", true, true),
+            release("v0.6.0", false, false),
+        ]);
+        assert_eq!(newest(&list).map(|release| release.version), Some("1.0.0-beta.10".to_string()));
+        let list = serde_json::json!([release("v1.0.0", false, false), release("v1.0.0-rc.1", true, false)]);
+        let picked = newest(&list).unwrap();
+        assert_eq!(picked.version, "1.0.0");
+        assert!(!picked.prerelease);
+        assert!(valid_version("1.0.0-beta.1"));
+        assert!(!valid_version("1.0.0-beta 1"));
+    }
+
+    #[test]
+    fn asset_names_match_the_published_files() {
+        let name = asset_name("1.2.3");
+        if cfg!(target_os = "macos") {
+            assert_eq!(name, "Brisa-1.2.3.dmg");
+        } else {
+            assert!(name.starts_with("Brisa-1.2.3-"));
+        }
+    }
+
+    #[test]
+    fn hashes_files() {
+        let directory = std::env::temp_dir().join(format!("brisa-hash-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("data");
+        std::fs::write(&file, b"abc").unwrap();
+        assert_eq!(sha256_file(&file).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod network {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn downloads_and_verifies_the_published_release() {
+        let release = fetch_latest(false).expect("latest release");
+        let mut name = asset_name(&release.version);
+        let mut asset = release.asset.clone();
+        if asset.is_none() {
+            name = format!("Brisa-{}.dmg", release.version);
+            asset = Some(Asset {
+                url: format!("{DOWNLOAD_PREFIX}v{}/{name}", release.version),
+                sha256: std::env::var("BRISA_TEST_SHA256").expect("BRISA_TEST_SHA256"),
+                size: 0,
+            });
+        }
+        let asset = asset.unwrap();
+        let destination = std::env::temp_dir().join(&name);
+        let progress = std::sync::atomic::AtomicU32::new(0);
+        download(&asset, &destination, |fraction| progress.store((fraction * 100.0) as u32, std::sync::atomic::Ordering::Relaxed)).unwrap();
+        assert_eq!(progress.load(std::sync::atomic::Ordering::Relaxed), 100);
+        println!("{}", destination.display());
+    }
+}

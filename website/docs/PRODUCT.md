@@ -16,7 +16,7 @@ Developers on macOS who live in the terminal and want one that works well from t
 
 ## Product Purpose
 
-Brisa is a lightweight terminal for macOS, written in Swift on top of SwiftTerm. It ships with what is normally installed separately: Warp-style line editing, history suggestions, syntax highlighting, a git-aware prompt and history search. The website exists to explain Brisa and get the visitor to download it.
+Brisa is a lightweight terminal for macOS, Windows and Linux, written in Rust on top of alacritty_terminal. It ships with what is normally installed separately: Warp-style line editing, history suggestions, syntax highlighting, a git-aware prompt and history search. The website exists to explain Brisa and get the visitor to download it.
 
 ## Positioning
 
@@ -31,7 +31,7 @@ Everything is built in and nothing leaks out: Brisa installs nothing on the syst
 
 ## Capabilities and Constraints
 
-Confirmed in `README.md` and `terminal/Sources`:
+Confirmed in `README.md` and `terminal/src`:
 
 - Tabs, windows and split panes (Cmd+D, Cmd+Shift+D), restored on relaunch.
 - Command-line editing: Cmd/Option + arrows, Shift selection, Cmd+C/X/Z, click to move the cursor.
@@ -49,8 +49,8 @@ Distribution: free and open source under GPL-3.0 (`LICENSE`). Source at https://
 ## Brand Commitments
 
 - Name: Brisa ("breeze").
-- App icon: `terminal/Resources/Brisa.icns`. Two wind streaks, a prompt chevron and a mint cursor block on a navy-to-teal ground.
-- Default palette (theme Bruma) from `terminal/Sources/Brisa/Config.swift`: background `#12161b`, foreground `#d6dde6`, cursor `#8fd0ea`, selection `#26384a`, plus its 16 ANSI colors. The owner asked the site to use the app's palette.
+- App icon: `terminal/resources/Brisa.icns`. Two wind streaks, a prompt chevron and a mint cursor block on a navy-to-teal ground.
+- Default palette (theme Bruma) from `terminal/src/config.rs`: background `#12161b`, foreground `#d6dde6`, cursor `#8fd0ea`, selection `#26384a`, plus its 16 ANSI colors. The owner asked the site to use the app's palette.
 - Typeface bundled with the app: DM Mono.
 - The app's own interface is in Spanish and English.
 
