@@ -14,10 +14,11 @@ pub enum Toggle {
     CompletionMenu,
     AlwaysShowTabBar,
     QuickTerminalAutohide,
+    BetaUpdates,
 }
 
 impl Toggle {
-    pub const ALL: [Toggle; 8] = [
+    pub const ALL: [Toggle; 9] = [
         Toggle::FollowSystemAppearance,
         Toggle::CopyOnSelect,
         Toggle::ClipboardRead,
@@ -26,6 +27,7 @@ impl Toggle {
         Toggle::CompletionMenu,
         Toggle::AlwaysShowTabBar,
         Toggle::QuickTerminalAutohide,
+        Toggle::BetaUpdates,
     ];
 
     pub fn key(self) -> &'static str {
@@ -38,6 +40,7 @@ impl Toggle {
             Toggle::CompletionMenu => "completion_menu",
             Toggle::AlwaysShowTabBar => "always_show_tab_bar",
             Toggle::QuickTerminalAutohide => "quick_terminal_autohide",
+            Toggle::BetaUpdates => "beta_updates",
         }
     }
 
@@ -59,6 +62,8 @@ impl Toggle {
             (Toggle::AlwaysShowTabBar, false) => "Show the tab bar with a single tab",
             (Toggle::QuickTerminalAutohide, true) => "Ocultar terminal rápida al perder el foco",
             (Toggle::QuickTerminalAutohide, false) => "Hide quick terminal when it loses focus",
+            (Toggle::BetaUpdates, true) => "Recibir versiones beta",
+            (Toggle::BetaUpdates, false) => "Receive beta versions",
         }
     }
 }

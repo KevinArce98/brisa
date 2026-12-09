@@ -212,6 +212,7 @@ pub struct Config {
     pub restore_session: bool,
     pub restore_scrollback: bool,
     pub check_for_updates: bool,
+    pub beta_updates: Option<bool>,
 }
 
 impl Default for Config {
@@ -259,6 +260,7 @@ impl Default for Config {
             restore_session: true,
             restore_scrollback: true,
             check_for_updates: true,
+            beta_updates: None,
         }
     }
 }
@@ -496,6 +498,7 @@ impl Config {
         if let Some(value) = flag("check_for_updates") {
             config.check_for_updates = value;
         }
+        config.beta_updates = flag("beta_updates");
         if let Some(value) = flag("program_notifications") {
             config.program_notifications = value;
         }
@@ -626,6 +629,10 @@ impl Config {
         let temporary = path.with_extension("json.tmp");
         std::fs::write(&temporary, text + "\n")?;
         std::fs::rename(&temporary, &path)
+    }
+
+    pub fn wants_beta(&self) -> bool {
+        self.beta_updates.unwrap_or_else(|| crate::update::is_prerelease(crate::update::current_version()))
     }
 
     pub fn tabs_on_side(&self) -> bool {
@@ -770,6 +777,14 @@ mod tests {
             ]
         );
         assert!(Config::problems(&serde_json::json!({"bell": "visual", "shell": "/bin/sh"}), true).is_empty() || cfg!(windows));
+    }
+
+    #[test]
+    fn beta_updates_follow_the_running_version_until_chosen() {
+        let running_beta = crate::update::is_prerelease(crate::update::current_version());
+        assert_eq!(Config::from_json(&serde_json::json!({})).wants_beta(), running_beta);
+        assert!(Config::from_json(&serde_json::json!({"beta_updates": true})).wants_beta());
+        assert!(!Config::from_json(&serde_json::json!({"beta_updates": false})).wants_beta());
     }
 
     #[test]

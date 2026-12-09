@@ -39,6 +39,8 @@ La app está firmada con Developer ID y notarizada por Apple, así que abre sin 
 
 Desde la 0.5.2, Brisa se actualiza sola. Brisa > Buscar actualizaciones ofrece **Descargar e instalar**: Brisa descarga el DMG nuevo, comprueba que su SHA-256 coincide con el que publica GitHub y que la app está firmada por el mismo desarrollador, y la instala al reiniciar. Si una comprobación falla, la app instalada no cambia. Brisa también busca una vez al día; se desactiva con `check_for_updates`.
 
+Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en Ajustes > Comportamiento (o `"beta_updates": true`) y Brisa también ofrece los releases marcados como prerelease, como `1.0.0-beta.2`, y después la versión final cuando salga. Una versión beta lo trae activado hasta que lo apagues.
+
 ## Funciones
 
 ### Línea de comando (zsh)
@@ -156,6 +158,8 @@ BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh   # terminal/dist/Brisa.app (Apple 
 ```
 
 Primero sube `version` en `terminal/Cargo.toml`. Sube los archivos al release `v<versión>` con estos nombres exactos: `Brisa-<versión>.dmg`, `Brisa-<versión>-windows-x86_64.zip` y `Brisa-<versión>-linux-x86_64.tar.gz`. El actualizador integrado busca el archivo de su plataforma y lo compara con el SHA-256 que publica GitHub; en macOS además comprueba que la app nueva esté firmada por el mismo desarrollador. Brisa 0.6 y posteriores se actualizan solas desde el DMG, siempre que conserve el nombre `Brisa.app` y el identificador `kevinarce98.brisa.terminal`. Después actualiza `version` y `sizeMB` en `website/src/config.ts`.
+
+Para una beta, usa una versión como `1.0.0-beta.1`, etiquétala `v1.0.0-beta.1` y marca el release de GitHub como prerelease. El último release de GitHub ignora los prereleases, así que solo la reciben quienes tienen activadas las betas (y nunca Brisa 0.6).
 
 ## Contribuir
 

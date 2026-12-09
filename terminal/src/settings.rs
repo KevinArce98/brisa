@@ -41,6 +41,7 @@ pub enum Key {
     NotifyAfter,
     ProgramNotifications,
     CheckUpdates,
+    BetaUpdates,
     Scrollback,
     SnippetName(usize),
     SnippetCommand(usize),
@@ -393,6 +394,12 @@ pub fn pages(config: &Config, spanish: bool, families: &[String], keymap: &Keyma
             pick(spanish, "Buscar versiones nuevas una vez al día", "Check for new versions once a day"),
             config.check_for_updates,
         ),
+        toggle(Key::BetaUpdates, pick(spanish, "Recibir versiones beta", "Receive beta versions"), config.wants_beta()),
+        Line::Note(pick(
+            spanish,
+            "Las betas traen funciones antes, pero pueden tener errores.",
+            "Betas get features sooner, but they may have bugs.",
+        )),
         Line::Heading(pick(spanish, "Historial de pantalla", "Scrollback")),
         number(
             Key::Scrollback,
@@ -676,6 +683,11 @@ pub fn apply(config: &mut Config, key: &Key, change: Change, families: &[String]
         Key::CheckUpdates => {
             config.check_for_updates = flag.unwrap_or(true);
             (Effect::Saved, saved(vec![("check_for_updates", config.check_for_updates.into())]))
+        }
+        Key::BetaUpdates => {
+            let value = flag.unwrap_or(false);
+            config.beta_updates = Some(value);
+            (Effect::Saved, saved(vec![("beta_updates", value.into())]))
         }
         Key::Scrollback => {
             config.scrollback = value.unwrap_or(10_000.0).clamp(1000.0, 100_000.0) as usize;

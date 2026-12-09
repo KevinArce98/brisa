@@ -1,6 +1,6 @@
 [package]
 name = "brisa"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 edition = "2024"
 description = "Brisa terminal for macOS, Windows and Linux"
 license = "GPL-3.0-only"

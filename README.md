@@ -41,6 +41,8 @@ The app is signed with a Developer ID and notarized by Apple, so it opens withou
 
 From 0.5.2 on, Brisa updates itself. Brisa > Check for Updates offers **Download and Install**: Brisa downloads the new DMG, checks its SHA-256 against the one GitHub publishes and checks that the app is signed by the same developer, then installs it when it restarts. If a check fails, the installed app stays as it is. Brisa also checks once a day; turn that off with `check_for_updates`.
 
+Beta versions get new features sooner. Turn on **Receive beta versions** in Settings > Behavior (or `"beta_updates": true`) and Brisa also offers releases marked as pre-releases, such as `1.0.0-beta.2`, then the final release when it ships. A beta build has this on until you turn it off.
+
 ## Features
 
 ### Command line (zsh)
@@ -158,6 +160,8 @@ BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh   # terminal/dist/Brisa.app (Apple 
 ```
 
 Bump `version` in `terminal/Cargo.toml` first. Upload the files to the `v<version>` release with these exact names: `Brisa-<version>.dmg`, `Brisa-<version>-windows-x86_64.zip` and `Brisa-<version>-linux-x86_64.tar.gz`. The in-app updater looks for the file of its platform and checks it against the SHA-256 that GitHub publishes; on macOS it also checks that the new app is signed by the same developer. Brisa 0.6 and later update themselves from the DMG, as long as it keeps the name `Brisa.app` and the identifier `kevinarce98.brisa.terminal`. Then bump `version` and `sizeMB` in `website/src/config.ts`.
+
+For a beta, use a version such as `1.0.0-beta.1`, tag it `v1.0.0-beta.1` and mark the GitHub release as a pre-release. GitHub's latest release ignores pre-releases, so only people with beta versions turned on (and Brisa 0.6 never) get it.
 
 ## Contributing
 

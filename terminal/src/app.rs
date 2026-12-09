@@ -667,8 +667,9 @@ impl App {
             self.banner_hidden = false;
         }
         let proxy = self.proxy.clone();
+        let beta = self.config.wants_beta();
         std::thread::spawn(move || {
-            let result = update::fetch_latest();
+            let result = update::fetch_latest(beta);
             let _ = proxy.send_event(UserEvent::Update(UpdateEvent::Checked { result, manual }));
         });
         self.redraw_all();
@@ -776,11 +777,12 @@ impl App {
                 } else {
                     (BannerButton::Download, pick("Descargar", "Download"))
                 };
+                let channel = if release.prerelease { " (beta)" } else { "" };
                 Banner {
                     text: if spanish {
-                        format!("Brisa {} está disponible", release.version)
+                        format!("Brisa {}{channel} está disponible", release.version)
                     } else {
-                        format!("Brisa {} is available", release.version)
+                        format!("Brisa {}{channel} is available", release.version)
                     },
                     buttons: vec![action, (BannerButton::Skip, pick("Omitir", "Skip")), close],
                 }
@@ -2293,6 +2295,7 @@ impl App {
             Toggle::CompletionMenu => self.config.completion_menu,
             Toggle::AlwaysShowTabBar => self.config.always_show_tab_bar,
             Toggle::QuickTerminalAutohide => self.config.quick_terminal_autohide,
+            Toggle::BetaUpdates => self.config.wants_beta(),
         }
     }
 
@@ -2337,6 +2340,7 @@ impl App {
                     Toggle::CompletionMenu => self.config.completion_menu = value,
                     Toggle::AlwaysShowTabBar => self.config.always_show_tab_bar = value,
                     Toggle::QuickTerminalAutohide => self.config.quick_terminal_autohide = value,
+                    Toggle::BetaUpdates => self.config.beta_updates = Some(value),
                 }
                 if let Err(error) = self.store_config(|root| {
                     root.insert(toggle.key().to_string(), value.into());

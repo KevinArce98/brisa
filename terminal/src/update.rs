@@ -7,6 +7,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 const LATEST: &str = "https://api.github.com/repos/KevinArce98/brisa/releases/latest";
+const ALL: &str = "https://api.github.com/repos/KevinArce98/brisa/releases?per_page=30";
 pub const RELEASES_PAGE: &str = "https://github.com/KevinArce98/brisa/releases/latest";
 const DOWNLOAD_PREFIX: &str = "https://github.com/KevinArce98/brisa/releases/download/";
 const PAGE_PREFIX: &str = "https://github.com/KevinArce98/brisa/";
@@ -26,6 +27,23 @@ pub struct Release {
     pub version: String,
     pub page: String,
     pub asset: Option<Asset>,
+    pub prerelease: bool,
+}
+
+pub fn valid_version(version: &str) -> bool {
+    let (core, prerelease) = match version.split_once('-') {
+        Some((core, prerelease)) => (core, Some(prerelease)),
+        None => (version, None),
+    };
+    !core.is_empty()
+        && version.len() <= 32
+        && core.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && core.split('.').all(|part| !part.is_empty())
+        && prerelease.is_none_or(|text| !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'))
+}
+
+pub fn is_prerelease(version: &str) -> bool {
+    version.contains('-')
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,7 +84,7 @@ pub fn asset_name(version: &str) -> String {
 pub fn parse_release(json: &Value) -> Option<Release> {
     let tag = json.get("tag_name")?.as_str()?;
     let version = tag.strip_prefix('v').unwrap_or(tag);
-    if version.is_empty() || version.len() > 20 || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
+    if !valid_version(version) || json.get("draft").and_then(Value::as_bool) == Some(true) {
         return None;
     }
     let page = json
@@ -91,7 +109,8 @@ pub fn parse_release(json: &Value) -> Option<Release> {
             }
             Some(Asset { url: url.to_string(), sha256: digest, size: asset.get("size").and_then(Value::as_u64).unwrap_or(0) })
         });
-    Some(Release { version: version.to_string(), page, asset })
+    let prerelease = json.get("prerelease").and_then(Value::as_bool).unwrap_or(false) || is_prerelease(version);
+    Some(Release { version: version.to_string(), page, asset, prerelease })
 }
 
 pub fn is_newer(candidate: &str, current: &str) -> bool {
@@ -133,10 +152,18 @@ fn user_agent() -> String {
     format!("User-Agent: Brisa/{}", current_version())
 }
 
-pub fn fetch_latest() -> Result<Release, String> {
+pub fn newest(releases: &Value) -> Option<Release> {
+    releases
+        .as_array()?
+        .iter()
+        .filter_map(parse_release)
+        .reduce(|best, candidate| if is_newer(&candidate.version, &best.version) { candidate } else { best })
+}
+
+pub fn fetch_latest(beta: bool) -> Result<Release, String> {
     let output = Command::new(curl())
         .args(["-fsSL", "--proto", "=https", "--max-time", "20", "-H", "Accept: application/vnd.github+json"])
-        .args(["-H", &user_agent(), LATEST])
+        .args(["-H", &user_agent(), if beta { ALL } else { LATEST }])
         .stdin(Stdio::null())
         .output()
         .map_err(|error| format!("curl: {error}"))?;
@@ -144,7 +171,8 @@ pub fn fetch_latest() -> Result<Release, String> {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
     let json: Value = serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
-    parse_release(&json).ok_or_else(|| "unexpected release format".to_string())
+    let release = if beta { newest(&json) } else { parse_release(&json) };
+    release.ok_or_else(|| "unexpected release format".to_string())
 }
 
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
@@ -464,7 +492,33 @@ mod tests {
         assert!(elsewhere.asset.is_none());
         let no_digest = parse_release(&release_json("v0.8.0", &name, &url, "md5:abc")).unwrap();
         assert!(no_digest.asset.is_none());
-        assert!(parse_release(&release_json("v0.8.0-beta", &name, &url, &digest)).is_none());
+        let beta_name = asset_name("1.0.0-beta.2");
+        let beta = parse_release(&release_json("v1.0.0-beta.2", &beta_name, &format!("{DOWNLOAD_PREFIX}v1.0.0-beta.2/{beta_name}"), &digest)).unwrap();
+        assert!(beta.prerelease);
+        assert!(beta.asset.is_some());
+        assert!(parse_release(&release_json("v1.0; rm -rf", &name, &url, &digest)).is_none());
+        assert!(parse_release(&release_json("v1.0.0-", &name, &url, &digest)).is_none());
+        assert!(parse_release(&release_json("v1..0", &name, &url, &digest)).is_none());
+    }
+
+    #[test]
+    fn the_beta_channel_picks_the_newest_published_release() {
+        let release = |tag: &str, prerelease: bool, draft: bool| {
+            serde_json::json!({"tag_name": tag, "prerelease": prerelease, "draft": draft, "html_url": RELEASES_PAGE, "assets": []})
+        };
+        let list = serde_json::json!([
+            release("v1.0.0-beta.2", true, false),
+            release("v1.0.0-beta.10", true, false),
+            release("v1.0.0-beta.11", true, true),
+            release("v0.6.0", false, false),
+        ]);
+        assert_eq!(newest(&list).map(|release| release.version), Some("1.0.0-beta.10".to_string()));
+        let list = serde_json::json!([release("v1.0.0", false, false), release("v1.0.0-rc.1", true, false)]);
+        let picked = newest(&list).unwrap();
+        assert_eq!(picked.version, "1.0.0");
+        assert!(!picked.prerelease);
+        assert!(valid_version("1.0.0-beta.1"));
+        assert!(!valid_version("1.0.0-beta 1"));
     }
 
     #[test]
@@ -495,7 +549,7 @@ mod network {
     #[test]
     #[ignore]
     fn downloads_and_verifies_the_published_release() {
-        let release = fetch_latest().expect("latest release");
+        let release = fetch_latest(false).expect("latest release");
         let mut name = asset_name(&release.version);
         let mut asset = release.asset.clone();
         if asset.is_none() {
