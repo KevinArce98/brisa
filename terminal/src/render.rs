@@ -12,7 +12,7 @@ use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 use crate::config::Rgb;
-use crate::frame::{CellMetrics, Frame, Rect, Row};
+use crate::frame::{CellMetrics, Frame, Rect, Row, Segment};
 use crate::images::{ImageStore, StoredImage};
 use crate::layout::{self, PaneId};
 
@@ -25,6 +25,7 @@ const EMBEDDED_FONTS: [&[u8]; 4] = [
 
 const FALLBACK_FAMILY: &str = "DM Mono";
 const LINE_HEIGHT: f32 = 1.3;
+const FONT_SIZE_PER_BOLD_PIXEL: f32 = 14.0;
 
 pub struct Fonts {
     pub system: FontSystem,
@@ -32,6 +33,25 @@ pub struct Fonts {
     pub family: String,
     measured: HashMap<(String, u32), CellMetrics>,
     families: OnceCell<Vec<String>>,
+    bold_faces: HashMap<String, bool>,
+}
+
+fn has_bold_face(db: &fontdb::Database, family: &str) -> bool {
+    let wght = ttf_parser::Tag::from_bytes(b"wght");
+    let bold = Weight::BOLD.0 as f32;
+    db.faces().filter(|face| face.families.iter().any(|(name, _)| name == family)).any(|face| {
+        face.weight == Weight::BOLD
+            || db
+                .with_face_data(face.id, |data, index| {
+                    let Ok(parsed) = ttf_parser::Face::parse(data, index) else { return false };
+                    parsed.variation_axes().into_iter().any(|axis| axis.tag == wght && axis.min_value <= bold && bold <= axis.max_value)
+                })
+                .unwrap_or(false)
+    })
+}
+
+fn bold_offset(cell: CellMetrics) -> f32 {
+    (cell.font_size / FONT_SIZE_PER_BOLD_PIXEL).round().max(1.0)
 }
 
 fn monospaced(db: &fontdb::Database, face: &fontdb::FaceInfo) -> bool {
@@ -55,7 +75,30 @@ impl Fonts {
             system.db_mut().load_font_data(data.to_vec());
         }
         let family = Self::resolve(&system, requested);
-        Self { system, swash: SwashCache::new(), family, measured: HashMap::new(), families: OnceCell::new() }
+        Self {
+            system,
+            swash: SwashCache::new(),
+            family,
+            measured: HashMap::new(),
+            families: OnceCell::new(),
+            bold_faces: HashMap::new(),
+        }
+    }
+
+    pub fn lacks_bold(&mut self) -> bool {
+        if let Some(has) = self.bold_faces.get(&self.family) {
+            return !has;
+        }
+        let has = has_bold_face(self.system.db(), &self.family);
+        self.bold_faces.insert(self.family.clone(), has);
+        !has
+    }
+
+    fn drawn_by_family(&self, buffer: &Buffer) -> bool {
+        let db = self.system.db();
+        buffer.layout_runs().flat_map(|run| run.glyphs.iter()).all(|glyph| {
+            db.face(glyph.font_id).is_some_and(|face| face.families.iter().any(|(name, _)| *name == self.family))
+        })
     }
 
     fn available(system: &FontSystem, wanted: &str) -> bool {
@@ -428,9 +471,19 @@ impl Gpu {
     }
 }
 
+struct ShapedText {
+    text: Buffer,
+    overstrike: Option<Buffer>,
+}
+
+struct ShapedLabel {
+    text: Buffer,
+    overstrike: bool,
+}
+
 struct RowCache {
     row: Row,
-    buffers: Vec<Buffer>,
+    segments: Vec<ShapedText>,
 }
 
 struct PaneCache {
@@ -509,7 +562,7 @@ pub struct WindowRenderer {
     rects: wgpu::Buffer,
     rect_capacity: usize,
     panes: HashMap<PaneId, PaneCache>,
-    labels: HashMap<LabelKey, Buffer>,
+    labels: HashMap<LabelKey, ShapedLabel>,
     textures: HashMap<(PaneId, u64), wgpu::BindGroup>,
     image_instances: wgpu::Buffer,
     image_capacity: usize,
@@ -539,30 +592,40 @@ fn bounds(rect: layout::Rect) -> TextBounds {
     }
 }
 
-fn shape_row(fonts: &mut Fonts, row: &Row, cell: CellMetrics) -> Vec<Buffer> {
-    let metrics = Metrics::new(cell.font_size, cell.height);
+fn shape_segment(fonts: &mut Fonts, segment: &Segment, cell: CellMetrics, synthetic_bold: bool, only_bold: bool) -> Buffer {
+    let mut buffer = Buffer::new(&mut fonts.system, Metrics::new(cell.font_size, cell.height));
+    buffer.set_size(None, Some(cell.height));
+    let base = fonts.attrs();
+    let spans = segment.spans.iter().map(|span| {
+        let alpha = if only_bold && !span.bold { 0 } else { u8::MAX };
+        let attrs = base
+            .clone()
+            .color(TextColor::rgba(span.color.r, span.color.g, span.color.b, alpha))
+            .weight(if span.bold && !synthetic_bold { Weight::BOLD } else { Weight::NORMAL })
+            .style(if span.italic { Style::Italic } else { Style::Normal });
+        (span.text.as_str(), attrs)
+    });
+    buffer.set_rich_text(spans, &base, Shaping::Advanced, None);
+    buffer.shape_until_scroll(&mut fonts.system, false);
+    buffer
+}
+
+fn shape_row(fonts: &mut Fonts, row: &Row, cell: CellMetrics) -> Vec<ShapedText> {
+    let synthetic_bold = fonts.lacks_bold();
     row.segments
         .iter()
         .map(|segment| {
-            let mut buffer = Buffer::new(&mut fonts.system, metrics);
-            buffer.set_size(None, Some(cell.height));
-            let base = fonts.attrs();
-            let spans = segment.spans.iter().map(|span| {
-                let attrs = base
-                    .clone()
-                    .color(TextColor::rgb(span.color.r, span.color.g, span.color.b))
-                    .weight(if span.bold { Weight::BOLD } else { Weight::NORMAL })
-                    .style(if span.italic { Style::Italic } else { Style::Normal });
-                (span.text.as_str(), attrs)
-            });
-            buffer.set_rich_text(spans, &base, Shaping::Advanced, None);
-            buffer.shape_until_scroll(&mut fonts.system, false);
-            buffer
+            let text = shape_segment(fonts, segment, cell, synthetic_bold, false);
+            let overstrike = (synthetic_bold && segment.spans.iter().any(|span| span.bold))
+                .then(|| shape_segment(fonts, segment, cell, true, true))
+                .filter(|buffer| fonts.drawn_by_family(buffer));
+            ShapedText { text, overstrike }
         })
         .collect()
 }
 
-fn shape_label(fonts: &mut Fonts, label: &Label, cell: CellMetrics) -> Buffer {
+fn shape_label(fonts: &mut Fonts, label: &Label, cell: CellMetrics) -> ShapedLabel {
+    let synthetic_bold = fonts.lacks_bold();
     let mut buffer = Buffer::new(&mut fonts.system, Metrics::new(cell.font_size, cell.height));
     buffer.set_wrap(Wrap::None);
     buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
@@ -570,10 +633,15 @@ fn shape_label(fonts: &mut Fonts, label: &Label, cell: CellMetrics) -> Buffer {
     let attrs = fonts
         .attrs()
         .color(TextColor::rgb(label.color.r, label.color.g, label.color.b))
-        .weight(if label.bold { Weight::BOLD } else { Weight::NORMAL });
+        .weight(if label.bold && !synthetic_bold { Weight::BOLD } else { Weight::NORMAL });
     buffer.set_text(&label.text, &attrs, Shaping::Advanced, None);
     buffer.shape_until_scroll(&mut fonts.system, false);
-    buffer
+    let overstrike = label.bold && synthetic_bold && fonts.drawn_by_family(&buffer);
+    ShapedLabel { text: buffer, overstrike }
+}
+
+fn text_area(buffer: &Buffer, left: f32, top: f32, bounds: TextBounds, default_color: TextColor) -> TextArea<'_> {
+    TextArea { buffer, left, top, scale: 1.0, bounds, default_color, custom_glyphs: &[] }
 }
 
 impl WindowRenderer {
@@ -749,7 +817,7 @@ impl WindowRenderer {
                 if cache.rows.get(index).is_some_and(|cached| &cached.row == row) {
                     continue;
                 }
-                let entry = RowCache { row: row.clone(), buffers: shape_row(fonts, row, cell) };
+                let entry = RowCache { row: row.clone(), segments: shape_row(fonts, row, cell) };
                 if index < cache.rows.len() {
                     cache.rows[index] = entry;
                 } else {
@@ -766,8 +834,8 @@ impl WindowRenderer {
         for label in labels() {
             let key = LabelKey::of(label, cell, &fonts.family);
             if !self.labels.contains_key(&key) {
-                let buffer = shape_label(fonts, label, cell);
-                self.labels.insert(key, buffer);
+                let shaped = shape_label(fonts, label, cell);
+                self.labels.insert(key, shaped);
             }
         }
     }
@@ -863,43 +931,36 @@ impl WindowRenderer {
             let Some(cache) = self.panes.get(&pane.id) else { continue };
             let (left, top) = pane.frame.text_origin;
             let pane_cell = pane.cell;
+            let pane_bounds = bounds(pane.clip);
+            let pane_offset = bold_offset(pane_cell);
             for (line, (row, cached)) in pane.frame.rows.iter().zip(&cache.rows).enumerate() {
-                for (segment, buffer) in row.segments.iter().zip(&cached.buffers) {
-                    areas.push(TextArea {
-                        buffer,
-                        left: left + segment.column as f32 * pane_cell.width,
-                        top: top + line as f32 * pane_cell.height,
-                        scale: 1.0,
-                        bounds: bounds(pane.clip),
-                        default_color,
-                        custom_glyphs: &[],
-                    });
+                for (segment, shaped) in row.segments.iter().zip(&cached.segments) {
+                    let x = left + segment.column as f32 * pane_cell.width;
+                    let y = top + line as f32 * pane_cell.height;
+                    areas.push(text_area(&shaped.text, x, y, pane_bounds, default_color));
+                    if let Some(overstrike) = &shaped.overstrike {
+                        areas.push(text_area(overstrike, x + pane_offset, y, pane_bounds, default_color));
+                    }
                 }
             }
         }
         let family = fonts.family.clone();
-        let label_area = |label: &Label, clip: Option<layout::Rect>| -> Option<TextArea<'_>> {
-            let buffer = self.labels.get(&LabelKey::of(label, cell, &family))?;
+        let label_offset = bold_offset(cell);
+        let label_areas = |label: &Label, clip: Option<layout::Rect>| -> Vec<TextArea<'_>> {
+            let Some(shaped) = self.labels.get(&LabelKey::of(label, cell, &family)) else { return Vec::new() };
             let area = layout::Rect::new(label.x, label.y, label.width, cell.height);
-            let area = match clip {
-                Some(clip) => area.intersection(&clip)?,
-                None => area,
-            };
-            Some(TextArea {
-                buffer,
-                left: label.x,
-                top: label.y,
-                scale: 1.0,
-                bounds: bounds(area),
-                default_color,
-                custom_glyphs: &[],
-            })
+            let Some(area) = clip.map_or(Some(area), |clip| area.intersection(&clip)) else { return Vec::new() };
+            let mut drawn = vec![text_area(&shaped.text, label.x, label.y, bounds(area), default_color)];
+            if shaped.overstrike {
+                drawn.push(text_area(&shaped.text, label.x + label_offset, label.y, bounds(area), default_color));
+            }
+            drawn
         };
         for layer in [&scene.chrome, &scene.body] {
-            areas.extend(layer.labels.iter().filter_map(|label| label_area(label, layer.clip)));
+            areas.extend(layer.labels.iter().flat_map(|label| label_areas(label, layer.clip)));
         }
         let overlay_areas: Vec<TextArea> =
-            scene.overlay.labels.iter().filter_map(|label| label_area(label, scene.overlay.clip)).collect();
+            scene.overlay.labels.iter().flat_map(|label| label_areas(label, scene.overlay.clip)).collect();
         if let Err(error) = self.text.prepare(
             &gpu.device,
             &gpu.queue,
@@ -1042,5 +1103,52 @@ mod tests {
             assert!(fonts.has_family("Monaco"));
             assert_eq!(Fonts::new("Monaco").family, "Monaco");
         }
+    }
+
+    fn prompt_row() -> Row {
+        let span = |text: &str, bold| crate::frame::Span { text: text.to_string(), color: Rgb::new(200, 90, 90), bold, italic: false };
+        Row { segments: vec![Segment { column: 0, cells: 11, ascii: true, spans: vec![span("claud", true), span(" plain", false)] }] }
+    }
+
+    fn glyphs(buffer: &Buffer) -> Vec<glyphon::LayoutGlyph> {
+        buffer.layout_runs().flat_map(|run| run.glyphs.iter().cloned()).collect()
+    }
+
+    #[test]
+    fn families_with_a_bold_face_draw_bold_once() {
+        let mut fonts = Fonts::new("DM Mono");
+        let cell = fonts.measure(14.0);
+        assert!(!fonts.lacks_bold());
+        let shaped = shape_row(&mut fonts, &prompt_row(), cell);
+        assert!(shaped[0].overstrike.is_none());
+        assert!(fonts.drawn_by_family(&shaped[0].text));
+        let weights: Vec<Weight> =
+            glyphs(&shaped[0].text).iter().map(|glyph| fonts.system.db().face(glyph.font_id).unwrap().weight).collect();
+        assert_eq!(weights.first(), Some(&Weight::BOLD));
+        assert_eq!(weights.last(), Some(&Weight::NORMAL));
+    }
+
+    #[test]
+    fn families_without_a_bold_face_keep_their_glyphs_and_draw_bold_twice() {
+        if !std::path::Path::new("/System/Library/Fonts/Monaco.ttf").is_file() {
+            return;
+        }
+        let mut fonts = Fonts::new("Monaco");
+        let cell = fonts.measure(14.0);
+        assert!(fonts.lacks_bold());
+        let shaped = shape_row(&mut fonts, &prompt_row(), cell);
+        assert!(fonts.drawn_by_family(&shaped[0].text));
+        let overstrike = shaped[0].overstrike.as_ref().expect("bold spans get a second pass");
+        assert!(fonts.drawn_by_family(overstrike));
+        let text = glyphs(&shaped[0].text);
+        let second = glyphs(overstrike);
+        assert_eq!(text.iter().map(|glyph| glyph.x).collect::<Vec<_>>(), second.iter().map(|glyph| glyph.x).collect::<Vec<_>>());
+        let alphas: Vec<u8> = second.iter().map(|glyph| glyph.color_opt.map_or(u8::MAX, |color| color.a())).collect();
+        assert!(alphas[..5].iter().all(|alpha| *alpha == u8::MAX));
+        assert!(alphas[5..].iter().all(|alpha| *alpha == 0));
+
+        let label = |text: &str| Label { x: 0.0, y: 0.0, width: 400.0, text: text.to_string(), color: Rgb::new(255, 255, 255), bold: true };
+        assert!(shape_label(&mut fonts, &label("brisa"), cell).overstrike);
+        assert!(!shape_label(&mut fonts, &label("brisa 🙂"), cell).overstrike);
     }
 }
