@@ -55,17 +55,15 @@ fn bold_offset(cell: CellMetrics) -> f32 {
 }
 
 fn monospaced(db: &fontdb::Database, face: &fontdb::FaceInfo) -> bool {
-    face.monospaced
-        || db
-            .with_face_data(face.id, |data, index| {
-                let Ok(parsed) = ttf_parser::Face::parse(data, index) else { return false };
-                let advances: Vec<u16> = ['i', 'M', 'W', '.', '0']
-                    .into_iter()
-                    .filter_map(|character| parsed.glyph_index(character).and_then(|glyph| parsed.glyph_hor_advance(glyph)))
-                    .collect();
-                advances.len() == 5 && advances[0] > 0 && advances.iter().all(|advance| *advance == advances[0])
-            })
-            .unwrap_or(false)
+    db.with_face_data(face.id, |data, index| {
+        let Ok(parsed) = ttf_parser::Face::parse(data, index) else { return false };
+        let advances: Vec<u16> = ['i', 'M', 'W', '.', '0']
+            .into_iter()
+            .filter_map(|character| parsed.glyph_index(character).and_then(|glyph| parsed.glyph_hor_advance(glyph)))
+            .collect();
+        advances.len() == 5 && advances[0] > 0 && advances.iter().all(|advance| *advance == advances[0])
+    })
+    .unwrap_or(false)
 }
 
 impl Fonts {
@@ -103,7 +101,8 @@ impl Fonts {
 
     fn available(system: &FontSystem, wanted: &str) -> bool {
         let db = system.db();
-        db.faces().any(|face| face.families.iter().any(|(name, _)| name == wanted) && monospaced(db, face))
+        let mut faces = db.faces().filter(|face| face.families.iter().any(|(name, _)| name == wanted)).peekable();
+        faces.peek().is_some() && faces.all(|face| monospaced(db, face))
     }
 
     pub fn has_family(&self, wanted: &str) -> bool {
@@ -128,15 +127,16 @@ impl Fonts {
     pub fn families(&self) -> Vec<String> {
         self.families
             .get_or_init(|| {
-                let db = self.system.db();
-                let mut names: Vec<String> = db
+                let mut names: Vec<String> = self
+                    .system
+                    .db()
                     .faces()
-                    .filter_map(|face| face.families.first().map(|(name, _)| (name, face)))
-                    .filter(|(name, face)| !name.starts_with('.') && monospaced(db, face))
-                    .map(|(name, _)| name.clone())
+                    .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
+                    .filter(|name| !name.starts_with('.'))
                     .collect();
                 names.sort_by_key(|name| name.to_lowercase());
                 names.dedup();
+                names.retain(|name| Self::available(&self.system, name));
                 names
             })
             .clone()
@@ -1106,6 +1106,64 @@ mod tests {
             assert!(families.iter().any(|name| name == "Monaco"));
             assert!(fonts.has_family("Monaco"));
             assert_eq!(Fonts::new("Monaco").family, "Monaco");
+        }
+    }
+
+    fn add_face(fonts: &mut Fonts, family: &str, source: fontdb::Source, index: u32) {
+        let template = dm_mono(fonts);
+        fonts.system.db_mut().push_face_info(fontdb::FaceInfo {
+            source,
+            index,
+            families: vec![(family.to_string(), fontdb::Language::English_UnitedStates)],
+            post_script_name: family.replace(' ', ""),
+            monospaced: true,
+            ..template
+        });
+    }
+
+    fn dm_mono(fonts: &Fonts) -> fontdb::FaceInfo {
+        fonts.system.db().faces().find(|face| face.post_script_name == "DMMono-Regular").unwrap().clone()
+    }
+
+    #[test]
+    fn faces_without_readable_glyphs_do_not_count_even_with_the_fixed_pitch_flag() {
+        let mut fonts = Fonts::new("DM Mono");
+        add_face(&mut fonts, "Bitmap Only", fontdb::Source::Binary(std::sync::Arc::new(vec![0u8; 64])), 0);
+        assert!(!fonts.has_family("Bitmap Only"));
+        assert!(!fonts.families().iter().any(|name| name == "Bitmap Only"));
+        assert!(fonts.families().iter().any(|name| name == "DM Mono"));
+    }
+
+    #[test]
+    fn families_with_a_proportional_face_are_not_offered() {
+        let mut fonts = Fonts::new("DM Mono");
+        let proportional = fonts
+            .system
+            .db()
+            .faces()
+            .find(|face| face.families.iter().any(|(name, _)| ["Helvetica", "Arial", "DejaVu Sans", "Segoe UI"].contains(&name.as_str())))
+            .cloned();
+        let Some(proportional) = proportional else { return };
+        let mono = dm_mono(&fonts);
+        add_face(&mut fonts, "Mixed Mono", mono.source, mono.index);
+        assert!(fonts.has_family("Mixed Mono"));
+        add_face(&mut fonts, "Mixed Mono", proportional.source, proportional.index);
+        assert!(!fonts.has_family("Mixed Mono"));
+        assert!(!fonts.families().iter().any(|name| name == "Mixed Mono"));
+    }
+
+    #[test]
+    fn system_families_that_draw_with_another_face_fall_back() {
+        let fonts = Fonts::new("");
+        let present = |postscript: &str| fonts.system.db().faces().any(|face| face.post_script_name == postscript);
+        let families = fonts.families();
+        if present("Osaka") && present("Osaka-Mono") {
+            assert!(!families.iter().any(|name| name == "Osaka"));
+            assert_eq!(Fonts::new("Osaka").family, FALLBACK_FAMILY);
+        }
+        if present("GB18030Bitmap") {
+            assert!(!families.iter().any(|name| name == "GB18030 Bitmap"));
+            assert_eq!(Fonts::new("GB18030 Bitmap").family, FALLBACK_FAMILY);
         }
     }
 
