@@ -561,6 +561,7 @@ dependencies = [
  "wgpu",
  "windows",
  "winit",
+ "x11rb",
  "zbus 6.6.0",
 ]
 

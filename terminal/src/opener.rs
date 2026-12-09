@@ -27,13 +27,15 @@ pub fn file_url_path(url: &str) -> Option<PathBuf> {
     let mut bytes = Vec::with_capacity(path.len());
     let raw = path.as_bytes();
     let mut index = 0;
+    let hex = |byte: u8| (byte as char).to_digit(16);
     while index < raw.len() {
-        if raw[index] == b'%' && index + 2 < raw.len() {
-            if let Ok(value) = u8::from_str_radix(&path[index + 1..index + 3], 16) {
-                bytes.push(value);
-                index += 3;
-                continue;
-            }
+        if raw[index] == b'%'
+            && index + 2 < raw.len()
+            && let (Some(high), Some(low)) = (hex(raw[index + 1]), hex(raw[index + 2]))
+        {
+            bytes.push((high * 16 + low) as u8);
+            index += 3;
+            continue;
         }
         bytes.push(raw[index]);
         index += 1;
@@ -80,6 +82,19 @@ pub fn reveal(path: &Path) {
         command
     };
     let _ = quiet(command).spawn();
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn query_component(text: &str) -> String {
+    let mut encoded = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -134,7 +149,7 @@ fn launch_editor(editor: &str, path: &Path, line: u32, column: Option<u32>) -> b
         "zed" => vec!["open".to_string(), format!("zed://file{encoded}{position}")],
         "subl" => vec![
             "open".to_string(),
-            format!("subl://open?url=file://{encoded}&line={line}&column={}", column.unwrap_or(1)),
+            format!("subl://open?url={}&line={line}&column={}", query_component(&format!("file://{encoded}")), column.unwrap_or(1)),
         ],
         "xcode" if Path::new("/Applications/Xcode.app").exists() => {
             vec!["/usr/bin/xed".to_string(), "--line".to_string(), line.to_string(), path.to_string_lossy().into_owned()]
@@ -158,13 +173,7 @@ fn launch_editor(editor: &str, path: &Path, line: u32, column: Option<u32>) -> b
         arguments.push("-g".to_string());
     }
     arguments.push(location);
-    let mut process = if cfg!(windows) && program.extension().is_some_and(|extension| extension != "exe") {
-        let mut process = Command::new("cmd");
-        process.arg("/C").arg(&program);
-        process
-    } else {
-        Command::new(&program)
-    };
+    let mut process = Command::new(&program);
     process.args(&arguments);
     quiet(process).spawn().is_ok()
 }
@@ -204,6 +213,8 @@ mod tests {
         assert_eq!(file_url_path("file:///Users/me/my%20file.txt"), Some(PathBuf::from("/Users/me/my file.txt")));
         assert_eq!(file_url_path("file://host/tmp/a"), Some(PathBuf::from("/tmp/a")));
         assert_eq!(file_url_path("https://x"), None);
+        assert_eq!(file_url_path("file:///tmp/%€"), Some(PathBuf::from("/tmp/%€")));
+        assert_eq!(file_url_path("file:///tmp/%e2%82%ac"), Some(PathBuf::from("/tmp/€")));
         if cfg!(windows) {
             assert_eq!(file_url_path("file:///C:/Users/me/my%20file.txt"), Some(PathBuf::from("C:/Users/me/my file.txt")));
         }
@@ -221,6 +232,7 @@ mod tests {
     #[test]
     fn paths_are_percent_encoded_for_editor_urls() {
         assert_eq!(percent_encode_path("/tmp/my file#1.rs"), "/tmp/my%20file%231.rs");
+        assert_eq!(query_component("file:///tmp/a&b%20c.rs"), "file%3A%2F%2F%2Ftmp%2Fa%26b%2520c.rs");
         assert_eq!(editor_order("auto").len(), 5);
         assert_eq!(editor_order("zed"), vec!["zed"]);
         assert!(editor_order("vim").is_empty());

@@ -77,3 +77,36 @@ pub fn work_area(at_pointer: bool) -> Option<(f64, f64, f64, f64)> {
 pub fn work_area(_at_pointer: bool) -> Option<(f64, f64, f64, f64)> {
     None
 }
+
+#[cfg(target_os = "macos")]
+pub fn pointer_position() -> Option<(f64, f64)> {
+    None
+}
+
+#[cfg(windows)]
+pub fn pointer_position() -> Option<(f64, f64)> {
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetCursorPos(point: *mut Point) -> i32;
+    }
+    let mut point = Point { x: 0, y: 0 };
+    (unsafe { GetCursorPos(&mut point) } != 0).then_some((point.x as f64, point.y as f64))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn pointer_position() -> Option<(f64, f64)> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::ConnectionExt;
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return None;
+    }
+    let (connection, screen) = x11rb::connect(None).ok()?;
+    let root = connection.setup().roots.get(screen)?.root;
+    let pointer = connection.query_pointer(root).ok()?.reply().ok()?;
+    Some((pointer.root_x as f64, pointer.root_y as f64))
+}

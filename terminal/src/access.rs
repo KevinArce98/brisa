@@ -5,6 +5,8 @@ use crate::layout::{PaneId, Rect};
 pub const ROOT: NodeId = NodeId(1);
 const TABS: NodeId = NodeId(2);
 const ANNOUNCEMENT: NodeId = NodeId(3);
+const DIALOG: NodeId = NodeId(4);
+const BUTTON_BASE: u64 = 10;
 const TAB_BASE: u64 = 100;
 const PANE_BASE: u64 = 1_000_000;
 
@@ -21,12 +23,20 @@ pub struct PaneEntry {
     pub focused: bool,
 }
 
+pub struct DialogEntry {
+    pub title: String,
+    pub message: String,
+    pub buttons: Vec<(String, Option<Rect>)>,
+    pub default: usize,
+}
+
 pub struct Snapshot {
     pub title: String,
     pub spanish: bool,
     pub tabs: Vec<TabEntry>,
     pub panes: Vec<PaneEntry>,
     pub announcement: String,
+    pub dialog: Option<DialogEntry>,
 }
 
 pub fn tab_node(index: usize) -> NodeId {
@@ -35,6 +45,14 @@ pub fn tab_node(index: usize) -> NodeId {
 
 pub fn pane_node(pane: PaneId) -> NodeId {
     NodeId(PANE_BASE + pane)
+}
+
+pub fn button_node(index: usize) -> NodeId {
+    NodeId(BUTTON_BASE + index as u64)
+}
+
+pub fn button_of(node: NodeId) -> Option<usize> {
+    (BUTTON_BASE..TAB_BASE).contains(&node.0).then(|| (node.0 - BUTTON_BASE) as usize)
 }
 
 pub fn tab_of(node: NodeId) -> Option<usize> {
@@ -91,6 +109,28 @@ pub fn tree(snapshot: &Snapshot) -> TreeUpdate {
         children.push(pane_node(pane.id));
         nodes.push((pane_node(pane.id), node));
     }
+    if let Some(dialog) = &snapshot.dialog {
+        let mut button_ids = Vec::new();
+        for (index, (label, area)) in dialog.buttons.iter().enumerate().take((TAB_BASE - BUTTON_BASE) as usize) {
+            let mut node = Node::new(Role::Button);
+            node.set_label(label.clone());
+            node.add_action(Action::Click);
+            node.add_action(Action::Focus);
+            if let Some(area) = area {
+                node.set_bounds(bounds(*area));
+            }
+            button_ids.push(button_node(index));
+            nodes.push((button_node(index), node));
+        }
+        let mut node = Node::new(Role::AlertDialog);
+        node.set_label(dialog.title.clone());
+        node.set_description(dialog.message.clone());
+        node.set_modal();
+        node.set_children(button_ids.clone());
+        nodes.push((DIALOG, node));
+        children.push(DIALOG);
+        focus = button_ids.get(dialog.default).or(button_ids.first()).copied().unwrap_or(DIALOG);
+    }
     let mut announcement = Node::new(Role::Status);
     announcement.set_live(Live::Polite);
     announcement.set_value(snapshot.announcement.clone());
@@ -131,11 +171,28 @@ mod tests {
             ],
             panes: vec![PaneEntry { id: 7, area: Rect::new(0.0, 10.0, 100.0, 50.0), text: "$ ls".to_string(), focused: true }],
             announcement: String::new(),
+            dialog: None,
         };
         let update = tree(&snapshot);
         assert_eq!(update.focus, pane_node(7));
         assert_eq!(update.nodes[0].0, ROOT);
         assert_eq!(update.nodes.len(), 6);
+        let snapshot = Snapshot {
+            dialog: Some(DialogEntry {
+                title: "Paste?".to_string(),
+                message: "sudo rm".to_string(),
+                buttons: vec![("Cancel".to_string(), None), ("Paste".to_string(), Some(Rect::new(0.0, 0.0, 10.0, 10.0)))],
+                default: 1,
+            }),
+            ..snapshot
+        };
+        let update = tree(&snapshot);
+        assert_eq!(update.focus, button_node(1));
+        assert_eq!(button_of(button_node(1)), Some(1));
+        assert_eq!(tab_of(button_node(1)), None);
+        let dialog = update.nodes.iter().find(|(id, _)| *id == DIALOG).map(|(_, node)| node).unwrap();
+        assert_eq!(dialog.role(), Role::AlertDialog);
+        assert_eq!(dialog.children(), &[button_node(0), button_node(1)]);
         assert_eq!(tab_of(tab_node(1)), Some(1));
         assert_eq!(pane_of(pane_node(7)), Some(7));
         assert_eq!(pane_of(tab_node(1)), None);

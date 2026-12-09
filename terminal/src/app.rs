@@ -2377,12 +2377,12 @@ impl App {
             }
             Command::Folder(directory) => {
                 if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
-                    pane.run_command(&format!("cd {}", sources::shell_quote(&directory.to_string_lossy())));
+                    pane.run_command(&format!("cd {}", sources::shell_quote(&directory.to_string_lossy(), pane.session.kind)));
                 }
             }
             Command::Ssh(host) => {
                 let directory = self.windows.get(&id).and_then(|window| window.focused_pane()?.directory.clone());
-                self.new_tab(id, directory, Some(format!("ssh {}", sources::shell_quote(&host))));
+                self.new_tab(id, directory, Some(format!("ssh {}", sources::shell_quote(&host, crate::shell::kind(&self.config)))));
             }
             Command::History(command) => {
                 if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
@@ -2684,7 +2684,28 @@ impl App {
                 Some(crate::access::PaneEntry { id: pane_id, area, text, focused: Some(pane_id) == focused })
             })
             .collect();
-        Some(crate::access::Snapshot { title: window.title(), spanish: self.spanish(), tabs, panes, announcement: window.announcement.clone() })
+        let dialog = window.dialog.as_ref().map(|(dialog, _)| crate::access::DialogEntry {
+            title: dialog.title.clone(),
+            message: dialog.message.iter().chain(&dialog.preview).cloned().collect::<Vec<_>>().join("\n"),
+            buttons: dialog
+                .buttons
+                .iter()
+                .enumerate()
+                .map(|(index, label)| {
+                    let area = window.dialog_buttons.iter().find(|(_, button)| *button == index).map(|(area, _)| *area);
+                    (label.clone(), area)
+                })
+                .collect(),
+            default: dialog.default,
+        });
+        Some(crate::access::Snapshot {
+            title: window.title(),
+            spanish: self.spanish(),
+            tabs,
+            panes,
+            announcement: window.announcement.clone(),
+            dialog,
+        })
     }
 
     fn push_access(&mut self, id: WindowId) {
@@ -2954,6 +2975,7 @@ impl App {
         window.popup = None;
         window.palette = None;
         window.dialog = Some((dialog, purpose));
+        window.access_dirty = true;
         window.window.request_redraw();
     }
 
@@ -3014,7 +3036,8 @@ impl App {
 
     fn dialog_choice(&mut self, event_loop: &ActiveEventLoop, id: WindowId, choice: usize) {
         let Some((dialog, purpose)) = self.windows.get_mut(&id).and_then(|window| window.dialog.take()) else { return };
-        if let Some(window) = self.windows.get(&id) {
+        if let Some(window) = self.windows.get_mut(&id) {
+            window.access_dirty = true;
             window.window.request_redraw();
         }
         if choice == dialog.cancel {
@@ -3692,7 +3715,18 @@ impl App {
         let area = titlebar::work_area(self.config.quick_terminal_screen == "mouse")
             .map(|(x, y, width, height)| quick::Frame { x, y, width, height })
             .or_else(|| {
-                let monitor = event_loop.primary_monitor().or_else(|| event_loop.available_monitors().next())?;
+                let monitor = (self.config.quick_terminal_screen == "mouse")
+                    .then(titlebar::pointer_position)
+                    .flatten()
+                    .and_then(|(x, y)| {
+                        event_loop.available_monitors().find(|monitor| {
+                            let (position, size) = (monitor.position(), monitor.size());
+                            let (left, top) = (position.x as f64, position.y as f64);
+                            x >= left && x < left + size.width as f64 && y >= top && y < top + size.height as f64
+                        })
+                    })
+                    .or_else(|| event_loop.primary_monitor())
+                    .or_else(|| event_loop.available_monitors().next())?;
                 let scale = monitor.scale_factor();
                 let position = monitor.position().to_logical::<f64>(scale);
                 let size = monitor.size().to_logical::<f64>(scale);
@@ -4184,7 +4218,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
         self.rebuild_menu();
         #[cfg(not(target_os = "macos"))]
-        {
+        if crate::instance::owner() {
             crate::instance::listen(self.proxy.clone());
             crate::instance::register(self.spanish());
         }
@@ -4224,7 +4258,11 @@ impl ApplicationHandler<UserEvent> for App {
                 accesskit_winit::WindowEvent::InitialTreeRequested => self.push_access(event.window_id),
                 accesskit_winit::WindowEvent::ActionRequested(request) => {
                     let id = event.window_id;
-                    if let Some(index) = crate::access::tab_of(request.target_node) {
+                    if let Some(choice) = crate::access::button_of(request.target_node) {
+                        if request.action == accesskit::Action::Click {
+                            self.dialog_choice(event_loop, id, choice);
+                        }
+                    } else if let Some(index) = crate::access::tab_of(request.target_node) {
                         self.select_tab(id, index);
                     } else if let Some(pane) = crate::access::pane_of(request.target_node) {
                         self.focus_pane(id, pane);

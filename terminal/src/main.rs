@@ -57,6 +57,14 @@ fn main() {
         if instance::forward(&arguments) {
             return;
         }
+        if !instance::claim() {
+            for _ in 0..50 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if instance::forward(&arguments) {
+                    return;
+                }
+            }
+        }
     }
     let event_loop = match EventLoop::<UserEvent>::with_user_event().build() {
         Ok(event_loop) => event_loop,

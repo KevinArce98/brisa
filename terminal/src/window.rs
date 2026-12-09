@@ -707,7 +707,7 @@ pub fn search_bar(window: &BrisaWindow, pane: &Pane, focused: bool, layer: &mut 
     let edge = if search.editing && focused { theme.cursor } else { shade(theme, 0.3) };
     layer.rects.push(rounded(Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0), edge, 1.0, (8.0 * scale).round() + border));
     layer.rects.push(rounded(Rect::new(x, y, width, height), shade(theme, 0.08), 1.0, (8.0 * scale).round()));
-    let count = if search.query.is_empty() { String::new() } else { format!("{}/{}", search.index, search.total) };
+    let count = if search.query.is_empty() { String::new() } else { search.count_label() };
     let count_width = count.chars().count() as f32 * cell.width;
     let text_x = x + inset * 1.5;
     let text_width = (width - inset * 4.0 - count_width - cell.width).max(cell.width);

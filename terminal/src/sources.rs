@@ -3,6 +3,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::shell::ShellKind;
+
 const HISTORY_TAIL: u64 = 300_000;
 const HISTORY_LIMIT: usize = 300;
 const FOLDER_LIMIT: usize = 40;
@@ -99,8 +101,11 @@ fn unmetafy(bytes: &[u8]) -> Vec<u8> {
     result
 }
 
-pub fn parse_history(bytes: &[u8]) -> Vec<String> {
-    let text = String::from_utf8_lossy(&unmetafy(bytes)).into_owned();
+pub fn parse_zsh_history(bytes: &[u8]) -> Vec<String> {
+    parse_history(&String::from_utf8_lossy(&unmetafy(bytes)))
+}
+
+pub fn parse_history(text: &str) -> Vec<String> {
     let mut commands = Vec::new();
     let mut seen = HashSet::new();
     for line in text.split('\n').rev() {
@@ -152,9 +157,12 @@ pub fn history() -> Vec<String> {
             .filter_map(|line| line.strip_prefix("- cmd: "))
             .map(|command| format!("{command}\n"))
             .collect();
-        return parse_history(commands.as_bytes());
+        return parse_history(&commands);
     }
-    parse_history(&bytes)
+    if file.ends_with(".zsh_history") {
+        return parse_zsh_history(&bytes);
+    }
+    parse_history(&String::from_utf8_lossy(&bytes))
 }
 
 pub fn parse_folders(text: &str, now: u64) -> Vec<PathBuf> {
@@ -183,11 +191,21 @@ pub fn recent_folders() -> Vec<PathBuf> {
     parse_folders(&text, now).into_iter().filter(|directory| directory.is_dir()).collect()
 }
 
-pub fn shell_quote(text: &str) -> String {
-    if cfg!(windows) {
-        format!("\"{}\"", text.replace('"', "\\\""))
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
+pub fn shell_quote(text: &str, kind: ShellKind) -> String {
+    match kind {
+        ShellKind::PowerShell => {
+            let mut quoted = String::from("'");
+            for character in text.chars() {
+                if matches!(character, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+                    quoted.push(character);
+                }
+                quoted.push(character);
+            }
+            quoted.push('\'');
+            quoted
+        }
+        ShellKind::Cmd => format!("\"{}\"", text.replace('"', "")),
+        _ => format!("'{}'", text.replace('\'', "'\\''")),
     }
 }
 
@@ -221,7 +239,12 @@ mod tests {
         bytes.extend_from_slice(b": 1700000002:0;echo caf\xc3");
         bytes.extend_from_slice(&[0x83, 0xa9 ^ 32]);
         bytes.extend_from_slice(b"\n: 1700000003:0;ls -la\nmulti \\\n");
-        assert_eq!(parse_history(&bytes), vec!["ls -la", "echo café", "git status"]);
+        assert_eq!(parse_zsh_history(&bytes), vec!["ls -la", "echo café", "git status"]);
+    }
+
+    #[test]
+    fn other_histories_keep_plain_utf8() {
+        assert_eq!(parse_history("echo ă\ngit status\n"), vec!["git status", "echo ă"]);
     }
 
     #[test]
@@ -231,9 +254,10 @@ mod tests {
     }
 
     #[test]
-    fn quoting_survives_single_quotes() {
-        if !cfg!(windows) {
-            assert_eq!(shell_quote("it's here"), "'it'\\''s here'");
-        }
+    fn quoting_follows_the_shell() {
+        assert_eq!(shell_quote("it's here", ShellKind::Zsh), "'it'\\''s here'");
+        assert_eq!(shell_quote("C:\\a $(calc) it's", ShellKind::PowerShell), "'C:\\a $(calc) it''s'");
+        assert_eq!(shell_quote("it\u{2019}s", ShellKind::PowerShell), "'it\u{2019}\u{2019}s'");
+        assert_eq!(shell_quote("C:\\My Files", ShellKind::Cmd), "\"C:\\My Files\"");
     }
 }

@@ -38,31 +38,31 @@ impl Search {
         self.regex = if self.query.is_empty() { None } else { RegexSearch::new(&escape(&self.query)).ok() };
     }
 
-    fn all_matches<T>(&mut self, term: &Term<T>) -> Vec<Match> {
-        let Some(regex) = self.regex.as_mut() else { return Vec::new() };
-        let grid = term.grid();
-        let start = Point::new(grid.topmost_line(), Column(0));
-        let end = Point::new(grid.bottommost_line(), grid.last_column());
-        RegexIter::new(start, end, Direction::Right, term, regex).take(COUNT_LIMIT).collect()
+    pub fn count_label(&self) -> String {
+        let shown = |value: usize| if value > COUNT_LIMIT { format!("{COUNT_LIMIT}+") } else { value.to_string() };
+        format!("{}/{}", shown(self.index), shown(self.total))
     }
 
     fn recount<T>(&mut self, term: &Term<T>) {
-        let matches = self.all_matches(term);
-        self.total = matches.len();
-        self.index = self
-            .current
-            .as_ref()
-            .and_then(|current| matches.iter().position(|candidate| candidate.start() == current.start()))
-            .map_or(0, |position| position + 1);
+        let Some(regex) = self.regex.as_mut() else {
+            (self.index, self.total) = (0, 0);
+            return;
+        };
+        let grid = term.grid();
+        let top = Point::new(grid.topmost_line(), Column(0));
+        let end = Point::new(grid.bottommost_line(), grid.last_column());
+        let mut count = |until: Point| RegexIter::new(top, until, Direction::Right, term, regex).take(COUNT_LIMIT + 1).count();
+        self.total = count(end);
+        self.index = self.current.as_ref().map_or(0, |current| count(*current.end()));
     }
 
     pub fn set_query<T>(&mut self, term: &Term<T>, query: String) {
         self.query = query;
         self.rebuild();
-        let matches = self.all_matches(term);
-        let bottom = Line(term.screen_lines() as i32 - 1 - term.grid().display_offset() as i32);
-        self.current = matches.iter().rev().find(|candidate| candidate.start().line <= bottom).or(matches.last()).cloned();
-        self.total = matches.len();
+        self.current = self.regex.as_mut().and_then(|regex| {
+            let bottom = Line(term.screen_lines() as i32 - 1 - term.grid().display_offset() as i32);
+            term.search_next(regex, Point::new(bottom, term.grid().last_column()), Direction::Left, Side::Right, None)
+        });
         self.recount(term);
     }
 
@@ -157,6 +157,20 @@ mod tests {
         assert_eq!(search.total, 1);
         search.set_query(&term, "foo.".into());
         assert_eq!(search.total, 1);
+    }
+
+    #[test]
+    fn huge_match_counts_still_start_at_the_bottom() {
+        let mut term = Term::new(Config::default(), &Size(20, 1200), VoidListener);
+        let mut processor: Processor = Processor::new();
+        processor.advance(&mut term, "a a a a a a a a a a\r\n".repeat(1199).as_bytes());
+        processor.advance(&mut term, b"a last");
+        let mut search = Search::new();
+        search.set_query(&term, "last".into());
+        assert_eq!(search.count_label(), "1/1");
+        search.set_query(&term, "a".into());
+        assert_eq!(search.current.as_ref().map(|found| found.start().line), Some(Line(1199)));
+        assert_eq!(search.count_label(), "9999+/9999+");
     }
 
     #[test]

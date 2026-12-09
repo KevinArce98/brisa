@@ -28,7 +28,7 @@ The app's interface is in Spanish and English.
 ## Requirements
 
 - macOS 13 or later, Apple Silicon or Intel
-- zsh, the default macOS shell, for every feature. bash and fish also work: they get command blocks, folder tracking and the `brisa` command, but not the suggestions, highlighting, prompt, `z` or the line-editing shortcuts.
+- zsh, the default macOS shell, for every feature. bash and fish also work: they get command blocks, folder tracking and the `brisa` command, but not the suggestions, highlighting, prompt, `z` or the line-editing shortcuts. On Windows, PowerShell gets the `brisa` command.
 
 ## Install
 

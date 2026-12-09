@@ -51,3 +51,4 @@ windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", 
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 zbus = "6"
+x11rb = "0.13"

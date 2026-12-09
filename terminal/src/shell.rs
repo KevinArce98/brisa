@@ -10,22 +10,27 @@ pub enum ShellKind {
     Zsh,
     Bash,
     Fish,
+    PowerShell,
+    Cmd,
     Other,
 }
 
 impl ShellKind {
     pub fn of(program: &str) -> Self {
         let file = program.rsplit(['/', '\\']).next().unwrap_or(program);
-        let name = file.trim_start_matches('-');
-        let name = name.strip_suffix(".exe").unwrap_or(name);
-        match name {
+        let name = file.trim_start_matches('-').to_ascii_lowercase();
+        match name.strip_suffix(".exe").unwrap_or(&name) {
             "zsh" => Self::Zsh,
             "bash" => Self::Bash,
             "fish" => Self::Fish,
+            "pwsh" | "powershell" => Self::PowerShell,
+            "cmd" => Self::Cmd,
             _ => Self::Other,
         }
     }
 }
+
+const POWERSHELL_INTEGRATION: &str = "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch {}";
 
 pub fn resources_directory() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("BRISA_RESOURCES") {
@@ -101,6 +106,13 @@ pub fn launch(config: &Config, working_directory: Option<PathBuf>, token: &str) 
     let resources = resources_directory();
     if let Some(bin) = resources.as_deref().map(|resources| resources.join("bin")).filter(|bin| bin.join("brisa").is_file()) {
         env.insert("BRISA_BIN".to_string(), bin.to_string_lossy().into_owned());
+        if matches!(kind, ShellKind::Cmd | ShellKind::Other) {
+            let mut paths: Vec<PathBuf> = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
+            paths.push(bin);
+            if let Ok(path) = std::env::join_paths(paths) {
+                env.insert("PATH".to_string(), path.to_string_lossy().into_owned());
+            }
+        }
     }
     match (kind, resources.as_deref()) {
         (ShellKind::Zsh, Some(resources)) if resources.join("zsh/.zshenv").is_file() => {
@@ -124,6 +136,16 @@ pub fn launch(config: &Config, working_directory: Option<PathBuf>, token: &str) 
                 "--init-command".to_string(),
                 "source \"$BRISA_FISH\"".to_string(),
             ]);
+        }
+        (ShellKind::PowerShell, Some(resources)) if resources.join("shell/brisa.ps1").is_file() => {
+            env.insert("BRISA_POWERSHELL".to_string(), resources.join("shell/brisa.ps1").to_string_lossy().into_owned());
+            if let Ok(application) = std::env::current_exe() {
+                env.insert("BRISA_APP".to_string(), application.to_string_lossy().into_owned());
+            }
+            if let Some(requests) = crate::session::data_directory().map(|directory| directory.join("requests")) {
+                env.insert("BRISA_REQUESTS_DIR".to_string(), requests.to_string_lossy().into_owned());
+            }
+            args.extend(["-NoExit".to_string(), "-Command".to_string(), POWERSHELL_INTEGRATION.to_string()]);
         }
         (ShellKind::Zsh | ShellKind::Bash, _) => args.push("-l".to_string()),
         (ShellKind::Fish, _) => args.push("--login".to_string()),
@@ -155,7 +177,9 @@ mod tests {
         assert_eq!(ShellKind::of("-zsh"), ShellKind::Zsh);
         assert_eq!(ShellKind::of("/opt/homebrew/bin/fish"), ShellKind::Fish);
         assert_eq!(ShellKind::of("C:\\Program Files\\Git\\bin\\bash.exe"), ShellKind::Bash);
-        assert_eq!(ShellKind::of("pwsh.exe"), ShellKind::Other);
+        assert_eq!(ShellKind::of("pwsh.exe"), ShellKind::PowerShell);
+        assert_eq!(ShellKind::of("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\PowerShell.exe"), ShellKind::PowerShell);
+        assert_eq!(ShellKind::of("cmd.exe"), ShellKind::Cmd);
     }
 
     #[test]
@@ -177,5 +201,34 @@ mod tests {
         assert_eq!(options.env.get("TERM_PROGRAM").map(String::as_str), Some("Brisa"));
         assert_eq!(options.env.get("BRISA_TOKEN").map(String::as_str), Some("token"));
         assert!(Path::new(options.env.get("BRISA_BIN").expect("BRISA_BIN")).join("brisa").is_file());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn powershell_helper_writes_a_trusted_request() {
+        let folder = std::env::temp_dir().join(format!("brisa-powershell-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/shell/brisa.ps1");
+        let commands = format!(
+            "{POWERSHELL_INTEGRATION}; Set-Location -LiteralPath $env:TEMP; brisa ssh 'a$(calc)'; brisa split sideways; brisa run git status"
+        );
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &commands])
+            .env("BRISA_POWERSHELL", &script)
+            .env("BRISA_REQUESTS_DIR", &folder)
+            .env("BRISA_APP", r"C:\Windows\System32\whoami.exe")
+            .output()
+            .unwrap();
+        let names: Vec<String> = std::fs::read_dir(&folder)
+            .map(|entries| entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
+        assert_eq!(names.len(), 1, "{}", String::from_utf8_lossy(&output.stderr));
+        let outcome = crate::requests::from_url(&format!("brisa://request/{}", names[0]), &folder);
+        let crate::requests::Outcome::Open(request) = outcome else { panic!("{outcome:?}") };
+        assert_eq!(request.action, "run");
+        assert_eq!(request.command.as_deref(), Some("git status"));
+        assert!(request.trusted);
+        assert_eq!(request.directory, std::env::temp_dir().canonicalize().ok());
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

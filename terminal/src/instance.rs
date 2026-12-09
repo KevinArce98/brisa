@@ -1,6 +1,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use winit::event_loop::EventLoopProxy;
@@ -8,6 +9,9 @@ use winit::event_loop::EventLoopProxy;
 use crate::terminal::UserEvent;
 
 const NEW_WINDOW: &str = "brisa://new-window";
+const MESSAGE_LIMIT: usize = 64 * 1024;
+
+static LOCK: OnceLock<std::fs::File> = OnceLock::new();
 
 fn record() -> Option<PathBuf> {
     crate::session::data_directory().map(|directory| directory.join("instance"))
@@ -62,6 +66,23 @@ pub fn forward(arguments: &[String]) -> bool {
     reply.trim() == "ok"
 }
 
+pub fn claim() -> bool {
+    let Some(path) = crate::session::data_directory().map(|directory| directory.join("instance.lock")) else { return true };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let Ok(file) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path) else { return true };
+    if file.try_lock().is_err() {
+        return false;
+    }
+    let _ = LOCK.set(file);
+    true
+}
+
+pub fn owner() -> bool {
+    LOCK.get().is_some()
+}
+
 fn random_token() -> String {
     let mut bytes = [0u8; 16];
     let _ = getrandom::fill(&mut bytes);
@@ -93,22 +114,7 @@ pub fn listen(proxy: EventLoopProxy<UserEvent>) {
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-            let mut reader = BufReader::new(&stream);
-            let mut message = String::new();
-            loop {
-                let mut line = String::new();
-                match reader.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) if line == "\n" => {
-                        message.push_str(&line);
-                        break;
-                    }
-                    Ok(_) => message.push_str(&line),
-                }
-                if message.len() > 64 * 1024 {
-                    break;
-                }
-            }
+            let Some(message) = read_message(&stream) else { continue };
             let Some(items) = decode(&message, &token) else { continue };
             let _ = (&stream).write_all(b"ok\n");
             if proxy.send_event(UserEvent::Open(items)).is_err() {
@@ -118,7 +124,27 @@ pub fn listen(proxy: EventLoopProxy<UserEvent>) {
     });
 }
 
+fn read_message(stream: impl Read) -> Option<String> {
+    let mut reader = BufReader::new(stream.take(MESSAGE_LIMIT as u64 + 1));
+    let mut message = String::new();
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) if line == "\n" => {
+                message.push_str(&line);
+                break;
+            }
+            Ok(_) => message.push_str(&line),
+        }
+    }
+    (message.len() <= MESSAGE_LIMIT).then_some(message)
+}
+
 pub fn forget() {
+    if !owner() {
+        return;
+    }
     if let Some(path) = record() {
         let _ = std::fs::remove_file(path);
     }
@@ -187,6 +213,14 @@ pub fn register(spanish: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_messages_are_refused_while_reading() {
+        let fits = format!("token\n{}\n\n", "a".repeat(100));
+        assert_eq!(read_message(fits.as_bytes()), Some(fits.clone()));
+        let endless = "a".repeat(MESSAGE_LIMIT * 4);
+        assert_eq!(read_message(endless.as_bytes()), None);
+    }
 
     #[test]
     fn arguments_become_absolute_items() {

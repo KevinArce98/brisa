@@ -94,13 +94,34 @@ mod platform {
 
 #[cfg(not(target_os = "macos"))]
 mod platform {
-    pub fn prepare(_clicked: Box<dyn Fn(u64) + Send + Sync>) {}
+    use std::sync::OnceLock;
 
-    pub fn show(title: &str, body: &str, _pane: Option<u64>) {
+    use notify_rust::{Notification, NotificationResponse};
+
+    static CLICKED: OnceLock<Box<dyn Fn(u64) + Send + Sync>> = OnceLock::new();
+
+    pub fn prepare(clicked: Box<dyn Fn(u64) + Send + Sync>) {
+        let _ = CLICKED.set(clicked);
+    }
+
+    pub fn show(title: &str, body: &str, pane: Option<u64>) {
         let title = title.to_string();
         let body = body.to_string();
         std::thread::spawn(move || {
-            let _ = notify_rust::Notification::new().appname("Brisa").summary(&title).body(&body).show();
+            let mut notification = Notification::new();
+            notification.appname("Brisa").summary(&title).body(&body);
+            if cfg!(unix) && pane.is_some() {
+                notification.action("default", "Brisa");
+            }
+            let Ok(handle) = notification.show() else { return };
+            let Some(pane) = pane else { return };
+            let _ = handle.wait_for_response(|response: &NotificationResponse| {
+                if matches!(response, NotificationResponse::Default)
+                    && let Some(clicked) = CLICKED.get()
+                {
+                    clicked(pane);
+                }
+            });
         });
     }
 }
