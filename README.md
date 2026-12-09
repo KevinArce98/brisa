@@ -28,14 +28,29 @@ The app's interface is in Spanish and English.
 ## Requirements
 
 - macOS 13 or later, Apple Silicon or Intel
+- Windows, 64-bit (x86_64), in beta
+- Linux, x86_64, with glibc 2.35 or later (Ubuntu 22.04 or later, for example), in beta
 - zsh, the default macOS shell, for every feature. bash and fish also work: they get command blocks, folder tracking and the `brisa` command, but not the suggestions, highlighting, prompt, `z` or the line-editing shortcuts. On Windows, PowerShell gets the `brisa` command.
 
 ## Install
+
+### macOS
 
 1. Download `Brisa-<version>.dmg` from [Releases](https://github.com/KevinArce98/brisa/releases/latest).
 2. Open it and drag Brisa to Applications.
 
 The app is signed with a Developer ID and notarized by Apple, so it opens without warnings.
+
+### Windows and Linux (beta)
+
+The Windows and Linux versions are in pre-releases for now, starting with [1.0.0-beta.1](https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.1). Open the newest release marked **Pre-release** on [Releases](https://github.com/KevinArce98/brisa/releases) and download:
+
+- Windows: `Brisa-<version>-windows-x86_64.zip`. Extract it and run `Brisa\brisa.exe`. It is not code-signed, so SmartScreen may ask before it opens.
+- Linux: `Brisa-<version>-linux-x86_64.tar.gz`. Extract it and run `Brisa/brisa`.
+
+Keep the `resources` folder next to the executable: it holds the shell integration and the `brisa` command.
+
+To try the 1.0 beta on macOS, download the DMG from the same pre-release.
 
 ### Updates
 
