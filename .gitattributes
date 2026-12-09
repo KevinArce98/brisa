@@ -1,0 +1,4 @@
+terminal/resources/zsh/** text eol=lf
+terminal/resources/shell/** text eol=lf
+terminal/resources/bin/** text eol=lf
+*.sh text eol=lf
