@@ -28,6 +28,18 @@ impl ShellKind {
             _ => Self::Other,
         }
     }
+
+    /// Keys that empty the shell's input line before Brisa types a command.
+    /// Only readline-style shells understand Ctrl+E/Ctrl+U; PSReadLine on Windows
+    /// would insert them as literal ^E^U, so PowerShell gets Escape (RevertLine)
+    /// and shells Brisa does not know get nothing.
+    pub fn clear_line(self) -> &'static str {
+        match self {
+            Self::Bash => "\x01\x0b",
+            Self::Zsh | Self::Fish => "\x05\x15",
+            Self::PowerShell | Self::Cmd | Self::Other => "",
+        }
+    }
 }
 
 const POWERSHELL_INTEGRATION: &str = "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch {}";

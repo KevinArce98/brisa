@@ -137,11 +137,11 @@ impl Pane {
     }
 
     pub fn run_command(&self, command: &str) -> bool {
-        let integrated = matches!(self.session.kind, ShellKind::Zsh | ShellKind::Bash | ShellKind::Fish);
+        let integrated = matches!(self.session.kind, ShellKind::Zsh | ShellKind::Bash | ShellKind::Fish | ShellKind::PowerShell);
         if command.chars().any(char::is_control) || (integrated && !self.shell.at_prompt) {
             return false;
         }
-        let clear: &str = if self.session.kind == ShellKind::Bash { "\x01\x0b" } else { "\x15" };
+        let clear = self.session.kind.clear_line();
         self.session.term.lock().scroll_display(alacritty_terminal::grid::Scroll::Bottom);
         self.session.write(format!("{clear}{command}\r").into_bytes());
         true

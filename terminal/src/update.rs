@@ -15,6 +15,19 @@ const PAGE_PREFIX: &str = "https://github.com/KevinArce98/brisa/";
 const BUNDLE_IDENTIFIER: &str = "kevinarce98.brisa.terminal";
 const CHECK_INTERVAL: u64 = 24 * 60 * 60;
 
+/// A command that never opens a console window: Brisa is a GUI program on
+/// Windows, so every console tool it starts would otherwise flash one.
+fn console_free(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asset {
     pub url: String,
@@ -161,7 +174,7 @@ pub fn newest(releases: &Value) -> Option<Release> {
 }
 
 pub fn fetch_latest(beta: bool) -> Result<Release, String> {
-    let output = Command::new(curl())
+    let output = console_free(curl())
         .args(["-fsSL", "--proto", "=https", "--max-time", "20", "-H", "Accept: application/vnd.github+json"])
         .args(["-H", &user_agent(), if beta { ALL } else { LATEST }])
         .stdin(Stdio::null())
@@ -191,7 +204,7 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 }
 
 pub fn download(asset: &Asset, destination: &Path, progress: impl Fn(f32)) -> Result<(), String> {
-    let mut child = Command::new(curl())
+    let mut child = console_free(curl())
         .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "900", "-H", &user_agent()])
         .arg("-o")
         .arg(destination)
@@ -240,7 +253,7 @@ fn writable(directory: &Path) -> bool {
 }
 
 fn run(program: &str, arguments: &[&std::ffi::OsStr]) -> Option<std::process::Output> {
-    Command::new(program).args(arguments).stdin(Stdio::null()).output().ok()
+    console_free(program).args(arguments).stdin(Stdio::null()).output().ok()
 }
 
 #[cfg(target_os = "macos")]
@@ -384,7 +397,7 @@ pub fn install_on_exit(staged: &Staged, relaunch: bool) {
         new = quote(&staged.path),
         relaunch = if relaunch { "$true" } else { "$false" },
     );
-    let _ = Command::new("powershell.exe")
+    let _ = console_free("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
