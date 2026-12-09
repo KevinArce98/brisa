@@ -10,7 +10,7 @@ use crate::input::MouseButton;
 use crate::layout::{PaneId, Rect};
 use crate::menu::Menu;
 use crate::search::Search;
-use crate::shell::ShellKind;
+use crate::shell::{EditorRequest, LineEditor, ShellKind};
 use crate::terminal::{GridSize, Session};
 
 #[derive(Default)]
@@ -115,11 +115,61 @@ impl Pane {
         if !keep_token {
             self.menu_token = None;
         }
-        self.session.write(format!("\x1b[7775~{answer};").into_bytes());
+        let prefix = self.line_editor().and_then(|editor| editor.sequence(EditorRequest::Answer)).unwrap_or("\x1b[7775~");
+        self.session.write(format!("{prefix}{answer};").into_bytes());
+    }
+
+    pub fn line_editor(&self) -> Option<LineEditor> {
+        if self.session.zsh {
+            Some(LineEditor::Zsh)
+        } else if self.shell.powershell_editor && self.session.kind == ShellKind::PowerShell {
+            Some(LineEditor::PowerShell)
+        } else {
+            None
+        }
+    }
+
+    /// Asks the line editor for a menu (completions or history) and waits
+    /// for it to come back with the same token.
+    pub fn request_menu(&mut self, request: EditorRequest, token: String) -> bool {
+        let Some(prefix) = self.line_editor().and_then(|editor| editor.sequence(request)) else { return false };
+        if token.is_empty() || !self.shell_input_ready() {
+            return false;
+        }
+        self.session.write(format!("{prefix}{token};").into_bytes());
+        self.menu_token = Some(token);
+        true
+    }
+
+    /// Whether Brisa draws history suggestions here: PowerShell whose
+    /// PSReadLine predicts nothing itself (zsh has zsh-autosuggestions).
+    pub fn suggests(&self) -> bool {
+        self.shell.suggest && self.line_editor() == Some(LineEditor::PowerShell) && self.menu.is_none() && self.shell_input_ready()
+    }
+
+    /// The suggestion to draw after the cursor: its row, column and text.
+    pub fn suggestion(&self, history: &[String]) -> Option<(usize, usize, String)> {
+        if !self.suggests() {
+            return None;
+        }
+        let term = self.session.term.lock();
+        let typed = blocks::typed_input(&term)?;
+        let rest = blocks::suggestion_for(&typed, history)?;
+        let point = term.grid().cursor.point;
+        Some((point.line.0.max(0) as usize, point.column.0, rest))
+    }
+
+    pub fn copy_editor_selection(&self) -> bool {
+        let Some(sequence) = self.line_editor().and_then(|editor| editor.sequence(EditorRequest::Copy)) else { return false };
+        if !self.region_active || !self.shell.at_prompt {
+            return false;
+        }
+        self.session.write(sequence.as_bytes().to_vec());
+        true
     }
 
     pub fn shell_input_ready(&self) -> bool {
-        if !self.session.zsh || !self.shell.at_prompt {
+        if self.line_editor().is_none() || !self.shell.at_prompt {
             return false;
         }
         let term = self.session.term.lock();
@@ -131,7 +181,8 @@ impl Pane {
         if !self.shell_input_ready() {
             return false;
         }
-        let Some(sequence) = blocks::edit_sequence(&self.session.term.lock(), mode, anchor, target) else { return false };
+        let Some(prefix) = self.line_editor().and_then(|editor| editor.sequence(EditorRequest::Edit)) else { return false };
+        let Some(sequence) = blocks::edit_sequence(&self.session.term.lock(), prefix, mode, anchor, target) else { return false };
         self.session.write(sequence.into_bytes());
         true
     }

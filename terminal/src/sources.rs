@@ -142,7 +142,12 @@ fn history_files() -> Vec<PathBuf> {
 
 pub fn history() -> Vec<String> {
     let Some(file) = history_files().into_iter().find(|file| file.is_file()) else { return Vec::new() };
-    let Ok(mut handle) = std::fs::File::open(&file) else { return Vec::new() };
+    history_from(&file)
+}
+
+/// Recent commands in a history file, newest first.
+pub fn history_from(file: &std::path::Path) -> Vec<String> {
+    let Ok(mut handle) = std::fs::File::open(file) else { return Vec::new() };
     let size = handle.metadata().map(|metadata| metadata.len()).unwrap_or(0);
     if size > HISTORY_TAIL && handle.seek(SeekFrom::Start(size - HISTORY_TAIL)).is_err() {
         return Vec::new();
@@ -181,11 +186,16 @@ pub fn parse_folders(text: &str, now: u64) -> Vec<PathBuf> {
     entries.into_iter().take(FOLDER_LIMIT).map(|(_, directory)| PathBuf::from(directory)).collect()
 }
 
-pub fn recent_folders() -> Vec<PathBuf> {
-    let data_home = std::env::var_os("XDG_DATA_HOME")
+/// The folders the shell integrations record for `z`, also offered by the palette.
+pub fn dirs_file() -> Option<PathBuf> {
+    std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|home| home.join(".local/share")));
-    let Some(file) = data_home.map(|home| home.join("brisa/dirs")) else { return Vec::new() };
+        .or_else(|| dirs::home_dir().map(|home| home.join(".local/share")))
+        .map(|home| home.join("brisa/dirs"))
+}
+
+pub fn recent_folders() -> Vec<PathBuf> {
+    let Some(file) = dirs_file() else { return Vec::new() };
     let Ok(text) = std::fs::read_to_string(file) else { return Vec::new() };
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs()).unwrap_or(0);
     parse_folders(&text, now).into_iter().filter(|directory| directory.is_dir()).collect()

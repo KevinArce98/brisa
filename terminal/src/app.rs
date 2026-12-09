@@ -30,6 +30,7 @@ use crate::search::Search;
 use crate::session::{self, LayoutNode, Restored, SessionWindow};
 use crate::settings::{self, SettingsWindow};
 use crate::form;
+use crate::shell::EditorRequest;
 use crate::shell_stream::{Request, ShellEvent, is_failure};
 use crate::sources;
 use crate::tabbar::{self, TabHit};
@@ -135,6 +136,9 @@ pub struct App {
     relaunch: bool,
     memory: update::Memory,
     session_due: Option<Instant>,
+    /// Shell history for the suggestions Brisa draws in PowerShell, read on
+    /// first use and again after each command.
+    suggestion_history: Option<(Option<PathBuf>, Vec<String>)>,
     keymap: Keymap,
     started: Instant,
     access_due: Instant,
@@ -179,6 +183,7 @@ impl App {
             relaunch: false,
             memory: update::Memory::load(),
             session_due: None,
+            suggestion_history: None,
             keymap: Keymap::from_json(config_keys.as_ref()).0,
             secure_input: crate::secure::SecureInput::default(),
             started: Instant::now(),
@@ -1071,9 +1076,7 @@ impl App {
                 let text = self.selection_text(id);
                 if !self.copy_text(text) {
                     if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
-                        if pane.region_active && pane.shell.at_prompt {
-                            pane.session.write(&b"\x1b[33~"[..]);
-                        }
+                        pane.copy_editor_selection();
                     }
                 }
             }
@@ -1557,11 +1560,20 @@ impl App {
         let meta = input::alt_is_meta(&window.modifiers, option_as_meta);
         let Some(pane) = window.focused_pane_mut() else { return };
         let tab_key = matches!(event.logical_key, Key::Named(NamedKey::Tab)) && chord == Chord::default();
-        if tab_key && completion_menu && !broadcast && pane.menu.is_none() && pane.shell_input_ready() {
-            let token = random_text(8);
-            if !token.is_empty() {
-                pane.session.write(format!("\x1b[7774~{token};").into_bytes());
-                pane.menu_token = Some(token);
+        if tab_key && completion_menu && !broadcast && pane.menu.is_none() && pane.request_menu(EditorRequest::Menu, random_text(8)) {
+            return;
+        }
+        // zsh binds its own history search; PSReadLine's is replaced by Brisa's menu.
+        let history_key =
+            input::key_name(&event) == Some(input::KeyName::Char("r".to_string())) && chord == Chord { ctrl: true, ..Chord::default() };
+        if history_key && !broadcast && pane.menu.is_none() && pane.request_menu(EditorRequest::History, random_text(8)) {
+            return;
+        }
+        let accept_key = matches!(event.logical_key, Key::Named(NamedKey::ArrowRight | NamedKey::End)) && chord == Chord::default();
+        if accept_key && !broadcast {
+            let history = self.suggestion_history.as_ref().filter(|(file, _)| *file == pane.shell.history_file);
+            if let Some((_, _, rest)) = history.and_then(|(_, history)| pane.suggestion(history)) {
+                pane.session.write(rest.into_bytes());
                 return;
             }
         }
@@ -2132,6 +2144,28 @@ impl App {
             window::menu_overlay(window, pane, pane.menu.as_ref()?, frame, &mut overlay)
         });
         window.menu_geometry = menu_geometry;
+        let suggestion = focused_id.and_then(|focused| {
+            let pane = window.panes.get(&focused).filter(|pane| pane.suggests())?;
+            let file = pane.shell.history_file.clone();
+            if self.suggestion_history.as_ref().is_none_or(|(loaded, _)| *loaded != file) {
+                let history = file.as_deref().map(sources::history_from).unwrap_or_else(sources::history);
+                self.suggestion_history = Some((file, history));
+            }
+            let (line, column, text) = pane.suggestion(&self.suggestion_history.as_ref()?.1)?;
+            let (_, _, frame) = frames.iter().find(|(pane_id, _, _)| *pane_id == focused)?;
+            let room = pane.session.size.columns.saturating_sub(column);
+            Some((frame.text_origin, pane.cell, line, column, text.chars().take(room).collect::<String>(), room))
+        });
+        if let Some(((left, top), metrics, line, column, text, room)) = suggestion {
+            overlay.labels.push(crate::render::Label {
+                x: left + column as f32 * metrics.width,
+                y: top + line as f32 * metrics.height,
+                width: room as f32 * metrics.width,
+                text,
+                color: theme.foreground.mix(theme.background, 0.55),
+                bold: false,
+            });
+        }
         for (pane_id, _) in &placements {
             if let Some(pane) = window.panes.get(pane_id) {
                 window::search_bar(window, pane, Some(*pane_id) == focused_id, &mut overlay);
@@ -3819,6 +3853,10 @@ impl App {
             window.window.set_window_level(WindowLevel::AlwaysOnTop);
             #[cfg(target_os = "macos")]
             crate::macos::configure_quick(&window.window);
+            // A title bar and invisible resize borders would push it past the
+            // screen edge and over the taskbar; the hotkey shows and hides it.
+            #[cfg(windows)]
+            window.window.set_decorations(false);
         }
         if self.new_tab(id, dirs::home_dir(), None).is_none() {
             self.windows.remove(&id);
@@ -4088,6 +4126,7 @@ impl App {
         let mut requests = Vec::new();
         let mut notifications = Vec::new();
         let mut directory_changed = false;
+        let mut history_changed = false;
         let mut announcement = None;
         {
             let Some(window) = self.windows.get_mut(&window_id) else { return };
@@ -4144,6 +4183,7 @@ impl App {
                             pane.send_pending_command();
                         }
                         if let Some((block, status)) = finished {
+                            history_changed = true;
                             pane.progress = None;
                             if is_failure(status) && !visible {
                                 pane.failed_unseen = true;
@@ -4186,6 +4226,9 @@ impl App {
         }
         if directory_changed {
             self.auto_profile(window_id, pane_id);
+        }
+        if history_changed {
+            self.suggestion_history = None;
         }
         self.update_dock_progress();
         for (title, body) in notifications {
@@ -4409,6 +4452,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 self.update_link_hover(id);
             }
+            // winit replays keys still held when a window gains focus, such as
+            // the quick terminal's own hotkey; they were not typed here.
+            WindowEvent::KeyboardInput { is_synthetic: true, .. } => {}
             WindowEvent::KeyboardInput { event, .. } => self.keyboard(event_loop, id, event),
             WindowEvent::Ime(ime) => {
                 let text = {

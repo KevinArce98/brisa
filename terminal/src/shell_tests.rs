@@ -209,7 +209,7 @@ impl Harness {
     }
 
     fn edit(&self, mode: char, from: (usize, usize), to: (usize, usize)) {
-        let sequence = blocks::edit_sequence(&self.term.lock(), mode, (from.1, from.0), (to.1, to.0)).expect("input start");
+        let sequence = blocks::edit_sequence(&self.term.lock(), "\x1b[7773~", mode, (from.1, from.0), (to.1, to.0)).expect("input start");
         self.write(&sequence);
     }
 

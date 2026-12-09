@@ -30,7 +30,7 @@ The app's interface is in Spanish and English.
 - macOS 13 or later, Apple Silicon or Intel
 - Windows, 64-bit (x86_64), in beta
 - Linux, x86_64, with glibc 2.35 or later (Ubuntu 22.04 or later, for example), in beta
-- zsh, the default macOS shell, for every feature. bash and fish also work: they get command blocks, folder tracking and the `brisa` command, but not the suggestions, highlighting, prompt, `z` or the line-editing shortcuts. On Windows, PowerShell gets the `brisa` command.
+- zsh, the default macOS shell, for every feature. On Windows, PowerShell gets the suggestions, the completion menu, history search, click to move the cursor, the prompt, `z`, `imgcat` and the `brisa` command; its own PSReadLine colors the syntax. bash and fish also work: they get command blocks, folder tracking and the `brisa` command, but not the suggestions, highlighting, prompt, `z` or the line-editing shortcuts. Pick the shell in Settings > Behavior.
 
 ## Install
 

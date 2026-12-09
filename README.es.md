@@ -28,7 +28,7 @@ Terminal ligera para macOS, Windows y Linux, escrita en Rust sobre [alacritty_te
 - macOS 13 o superior, Apple Silicon o Intel
 - Windows de 64 bits (x86_64), en beta
 - Linux x86_64 con glibc 2.35 o superior (por ejemplo, Ubuntu 22.04 o superior), en beta
-- zsh, el shell por defecto de macOS, para todas las funciones. bash y fish también funcionan: tienen bloques por comando, seguimiento de carpeta y el comando `brisa`, pero no las sugerencias, el resaltado, el prompt, `z` ni los atajos de edición. En Windows, PowerShell tiene el comando `brisa`.
+- zsh, el shell por defecto de macOS, para todas las funciones. En Windows, PowerShell tiene las sugerencias, el menú de completado, la búsqueda de historial, el clic para mover el cursor, el prompt, `z`, `imgcat` y el comando `brisa`; su propio PSReadLine resalta la sintaxis. bash y fish también funcionan: tienen bloques por comando, seguimiento de carpeta y el comando `brisa`, pero no las sugerencias, el resaltado, el prompt, `z` ni los atajos de edición. El shell se elige en Ajustes > Comportamiento.
 
 ## Instalación
 

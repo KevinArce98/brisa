@@ -71,6 +71,23 @@ function global:brisa {
     & $application "brisa://request/$name"
 }
 
+# Messages for the helpers below, in Brisa's language.
+$global:__brisaMessages = if ($env:BRISA_LANGUAGE -eq 'es') {
+    @{
+        detached = 'HEAD suelto'
+        noMatches = 'z: sin coincidencias para:'
+        imgcatUsage = 'uso: imgcat archivo.png [más archivos]'
+        imgcatUnreadable = 'imgcat: no se puede leer'
+    }
+} else {
+    @{
+        detached = 'detached HEAD'
+        noMatches = 'z: no matches for:'
+        imgcatUsage = 'usage: imgcat file.png [more files]'
+        imgcatUnreadable = 'imgcat: cannot read'
+    }
+}
+
 # Semantic prompt markers, so Brisa can tell prompts, commands and their output
 # apart (blocks, prompt navigation, rerun, exit status, notifications) and know
 # the current folder (tab titles, new tabs and splits in the same place).
@@ -86,6 +103,20 @@ function global:__brisaClean([string]$text, [int]$limit) {
     $clean
 }
 
+# Percent-encodes a menu field. Everything outside printable ASCII is sent as
+# UTF-8 bytes, because Windows PowerShell writes to the console in its code page.
+function global:__brisaEncode([string]$text) {
+    $builder = New-Object System.Text.StringBuilder
+    foreach ($byte in [System.Text.Encoding]::UTF8.GetBytes($text)) {
+        if ($byte -lt 0x20 -or $byte -ge 0x7f -or $byte -eq 0x25 -or $byte -eq 0x3b) {
+            [void]$builder.AppendFormat('%{0:X2}', $byte)
+        } else {
+            [void]$builder.Append([char]$byte)
+        }
+    }
+    $builder.ToString()
+}
+
 function global:__brisaDirectory {
     if ($PWD.Provider.Name -ne 'FileSystem') { return '' }
     $path = $PWD.ProviderPath -replace '\\', '/'
@@ -95,24 +126,426 @@ function global:__brisaDirectory {
     __brisaOsc "7;file://$env:COMPUTERNAME$path"
 }
 
+# Folders visited, for `z`: "visits|last visit|path" lines, like the zsh helper.
+$global:__brisaDirsFile = if ($env:BRISA_DIRS_FILE) {
+    $env:BRISA_DIRS_FILE
+} elseif ($env:BRISA_REQUESTS_DIR) {
+    Join-Path (Split-Path -Parent $env:BRISA_REQUESTS_DIR) 'dirs'
+} else {
+    Join-Path $env:APPDATA 'Brisa\dirs'
+}
+$global:__brisaLastDirectory = $null
+
+function global:__brisaRecordDirectory {
+    if ($PWD.Provider.Name -ne 'FileSystem') { return }
+    $here = $PWD.ProviderPath
+    if ($here -eq $global:__brisaLastDirectory) { return }
+    $global:__brisaLastDirectory = $here
+    if ($here -eq $HOME -or $here -match '[\x00-\x1f|]' -or $here -eq [IO.Path]::GetPathRoot($here)) { return }
+    try {
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $lines = New-Object System.Collections.Generic.List[string]
+        $found = $false
+        if (Test-Path -LiteralPath $global:__brisaDirsFile) {
+            foreach ($entry in [IO.File]::ReadAllLines($global:__brisaDirsFile)) {
+                $fields = $entry -split '\|', 3
+                if ($fields.Count -ne 3 -or $fields[0] -notmatch '^\d+$' -or $fields[1] -notmatch '^\d+$') { continue }
+                if ($fields[2] -eq $here) {
+                    $lines.Add("$([int64]$fields[0] + 1)|$now|$here")
+                    $found = $true
+                } else {
+                    $lines.Add($entry)
+                }
+            }
+        }
+        if (-not $found) { $lines.Add("1|$now|$here") }
+        $kept = if ($lines.Count -gt 400) { $lines.GetRange($lines.Count - 400, 400) } else { $lines }
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $global:__brisaDirsFile))
+        $temporary = "$global:__brisaDirsFile.$PID.tmp"
+        [IO.File]::WriteAllLines($temporary, [string[]]$kept, (New-Object System.Text.UTF8Encoding $false))
+        Move-Item -LiteralPath $temporary -Destination $global:__brisaDirsFile -Force
+    } catch {}
+}
+
+function global:__brisaJump {
+    if ($args.Count -eq 0) { Set-Location ~; return }
+    if ($args.Count -eq 1 -and (Test-Path -LiteralPath $args[0] -PathType Container)) { Set-Location -LiteralPath $args[0]; return }
+    $words = @($args | ForEach-Object { [string]$_ })
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $best = $null
+    $bestScore = 0.0
+    $entries = if (Test-Path -LiteralPath $global:__brisaDirsFile) { [IO.File]::ReadAllLines($global:__brisaDirsFile) } else { @() }
+    foreach ($entry in $entries) {
+        $fields = $entry -split '\|', 3
+        if ($fields.Count -ne 3 -or $fields[0] -notmatch '^\d+$' -or $fields[1] -notmatch '^\d+$') { continue }
+        $directory = $fields[2]
+        if ($directory -eq $PWD.ProviderPath -or -not (Test-Path -LiteralPath $directory -PathType Container)) { continue }
+        $matched = $true
+        foreach ($word in $words) {
+            if ($directory.IndexOf($word, [StringComparison]::OrdinalIgnoreCase) -lt 0) { $matched = $false; break }
+        }
+        if (-not $matched) { continue }
+        $age = $now - [int64]$fields[1]
+        $weight = if ($age -lt 3600) { 4.0 } elseif ($age -lt 86400) { 2.0 } elseif ($age -lt 604800) { 1.0 } else { 0.5 }
+        $score = [double]$fields[0] * $weight
+        if ((Split-Path -Leaf $directory).IndexOf($words[-1], [StringComparison]::OrdinalIgnoreCase) -ge 0) { $score *= 2 }
+        if ($score -gt $bestScore) { $bestScore = $score; $best = $directory }
+    }
+    if ($best) {
+        Set-Location -LiteralPath $best
+    } else {
+        [Console]::Error.WriteLine("$($global:__brisaMessages.noMatches) $($words -join ' ')")
+    }
+}
+
+if (-not (Get-Command z -ErrorAction SilentlyContinue)) {
+    function global:z { __brisaJump @args }
+}
+
+# Shows images in the terminal, like `imgcat` in zsh.
+if (-not (Get-Command imgcat -ErrorAction SilentlyContinue)) {
+    function global:imgcat {
+        if ($args.Count -eq 0) {
+            [Console]::Error.WriteLine($global:__brisaMessages.imgcatUsage)
+            return
+        }
+        foreach ($file in $args) {
+            $path = $null
+            try { $path = (Resolve-Path -LiteralPath ([string]$file) -ErrorAction Stop).ProviderPath } catch {}
+            if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) {
+                [Console]::Error.WriteLine("$($global:__brisaMessages.imgcatUnreadable) $file")
+                continue
+            }
+            $bytes = [IO.File]::ReadAllBytes($path)
+            # ConPTY does not know the image takes rows, so its cursor would stay
+            # put while Brisa's moves below the image. Brisa keeps its cursor too,
+            # and both move down the same rows with newlines.
+            $rows = [Math]::Max(1, [Console]::WindowHeight - 3)
+            try {
+                Add-Type -AssemblyName System.Drawing
+                $image = [System.Drawing.Image]::FromFile($path)
+                $rows = [Math]::Min($rows, [Math]::Max(1, [int][Math]::Ceiling($image.Height / 17)))
+                $image.Dispose()
+            } catch {}
+            $arguments = "inline=1;preserveAspectRatio=1;height=$rows;doNotMoveCursor=1;size=$($bytes.Length)"
+            [Console]::Write((__brisaOsc ("1337;File=$($arguments):" + [Convert]::ToBase64String($bytes))) + ("`n" * $rows))
+        }
+    }
+}
+
+# Brisa's own prompt, like the zsh one: the folder, the git branch and its
+# changes, and how long the last command took. Only when the prompt is still
+# PowerShell's default one, so custom prompts (oh-my-posh, Starship...) stay.
 $global:__brisaOriginalPrompt = $function:prompt
+$global:__brisaGit = $null
+if ($env:BRISA_PROMPT -ne '0' -and "$global:__brisaOriginalPrompt" -match 'PS \$\(\$executionContext\.SessionState\.Path\.CurrentLocation\)') {
+    $global:__brisaGit = [bool](Get-Command git -CommandType Application -ErrorAction SilentlyContinue)
+    $global:__brisaOriginalPrompt = $null
+}
+$global:__brisaSeconds = 0
+
+function global:__brisaGitSummary {
+    if (-not $global:__brisaGit -or $PWD.Provider.Name -ne 'FileSystem') { return '' }
+    $saved = $env:GIT_OPTIONAL_LOCKS
+    $env:GIT_OPTIONAL_LOCKS = '0'
+    try { $lines = @(& git status --porcelain=v1 --branch 2>$null) } catch { $lines = @() } finally { $env:GIT_OPTIONAL_LOCKS = $saved }
+    if ($lines.Count -eq 0 -or -not $lines[0].StartsWith('## ')) { return '' }
+    $escape = [char]27
+    $header = $lines[0].Substring(3)
+    $branch = $header -replace '^No commits yet on ', ''
+    $branch = ($branch -split '\.\.\.', 2)[0]
+    $branch = ($branch -split ' \[', 2)[0]
+    if ($branch -eq 'HEAD (no branch)') { $branch = $global:__brisaMessages.detached }
+    $staged = $false
+    $modified = $false
+    $untracked = $false
+    foreach ($entry in ($lines | Select-Object -Skip 1)) {
+        if ($entry.StartsWith('??')) { $untracked = $true; continue }
+        if ($entry.Length -ge 2) {
+            if ($entry[0] -ne ' ') { $staged = $true }
+            if ($entry[1] -ne ' ') { $modified = $true }
+        }
+    }
+    $marks = ''
+    if ($header -match 'ahead (\d+)') { $marks += " $escape[37m↑$($Matches[1])$escape[0m" }
+    if ($header -match 'behind (\d+)') { $marks += " $escape[37m↓$($Matches[1])$escape[0m" }
+    if ($staged) { $marks += " $escape[34m+$escape[0m" }
+    if ($modified) { $marks += " $escape[33m●$escape[0m" }
+    if ($untracked) { $marks += " $escape[90m?$escape[0m" }
+    "$escape[32m$branch$escape[0m$marks"
+}
+
+function global:__brisaPrompt([bool]$succeeded) {
+    $escape = [char]27
+    $location = if ($PWD.Provider.Name -eq 'FileSystem') { $PWD.ProviderPath } else { "$PWD" }
+    if ($location -eq $HOME -or $location.StartsWith("$HOME\")) { $location = '~' + $location.Substring($HOME.Length) }
+    $parent = ''
+    $folder = $location
+    $cut = $location.TrimEnd('\').LastIndexOf('\')
+    if ($cut -ge 0 -and $cut -lt $location.TrimEnd('\').Length - 1) {
+        $parent = $location.Substring(0, $cut + 1)
+        $folder = $location.Substring($cut + 1)
+    }
+    $divider = " $escape[90m│$escape[0m "
+    $line = "$escape[90m╭$escape[0m $escape[90m$parent$escape[0m$escape[1;36m$folder$escape[0m"
+    $git = __brisaGitSummary
+    if ($git) { $line += $divider + $git }
+    $seconds = $global:__brisaSeconds
+    if ($seconds -ge 3600) {
+        $line += "$divider$escape[90m$([int][Math]::Floor($seconds / 3600))h$([int][Math]::Floor($seconds % 3600 / 60))m$escape[0m"
+    } elseif ($seconds -ge 60) {
+        $line += "$divider$escape[90m$([int][Math]::Floor($seconds / 60))m$($seconds % 60)s$escape[0m"
+    } elseif ($seconds -ge 2) {
+        $line += "$divider$escape[90m$($seconds)s$escape[0m"
+    }
+    $arrow = if ($succeeded) { '32' } else { '31' }
+    "$line`n$escape[90m╰$escape[0m $escape[1;$($arrow)m❯$escape[0m "
+}
+
 function global:prompt {
     $succeeded = $?
     $code = $global:LASTEXITCODE
     $marks = ''
+    $global:__brisaSeconds = 0
     if ($null -ne $global:__brisaStarted) {
         $status = if ($succeeded) { 0 } elseif ($code -is [int] -and $code -ne 0) { $code } else { 1 }
         $seconds = [int]((Get-Date) - $global:__brisaStarted).TotalSeconds
+        $global:__brisaSeconds = $seconds
         $marks = (__brisaOsc "133;D;$status") + (__brisaOsc "7770;end;$status;$seconds")
         $global:__brisaStarted = $null
     }
-    $text = if ($global:__brisaOriginalPrompt) { & $global:__brisaOriginalPrompt } else { "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) " }
+    __brisaRecordDirectory
+    $text = if ($null -ne $global:__brisaGit) {
+        __brisaPrompt $succeeded
+    } elseif ($global:__brisaOriginalPrompt) {
+        & $global:__brisaOriginalPrompt
+    } else {
+        "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) "
+    }
     $global:LASTEXITCODE = $code
-    $marks + (__brisaDirectory) + (__brisaOsc '133;A') + ($text -join '') + (__brisaOsc '133;B') + (__brisaOsc '7770;prompt')
+    $editor = ''
+    if ($global:__brisaEditor -and $env:BRISA_TOKEN) {
+        $suggest = if ($global:__brisaSuggest) { 'suggest' } else { '' }
+        $history = try { __brisaEncode (Get-PSReadLineOption).HistorySavePath } catch { '' }
+        $editor = __brisaOsc "7770;editor;$env:BRISA_TOKEN;powershell;$suggest;$history"
+    }
+    $marks + (__brisaDirectory) + $editor + (__brisaOsc '133;A') + ($text -join '') + (__brisaOsc '133;B') + (__brisaOsc '7770;prompt')
+}
+
+# Requests from Brisa arrive as Ctrl+Alt+Shift+F12 followed by a letter and
+# its fields, the only way through ConPTY to PSReadLine; see LineEditor in
+# src/shell.rs. They give PowerShell the completion menu, history search and
+# mouse editing that zsh has.
+$global:__brisaEditor = $false
+$global:__brisaSuggest = $false
+$global:__brisaReadLine = $null
+
+function global:__brisaReadChar([int]$milliseconds) {
+    $deadline = [DateTime]::UtcNow.AddMilliseconds($milliseconds)
+    while (-not [Console]::KeyAvailable) {
+        if ([DateTime]::UtcNow -gt $deadline) { return $null }
+        Start-Sleep -Milliseconds 2
+    }
+    [Console]::ReadKey($true)
+}
+
+function global:__brisaReadField([int]$milliseconds = 300) {
+    $text = ''
+    while ($true) {
+        $key = __brisaReadChar $milliseconds
+        if ($null -eq $key) { return $null }
+        if ($key.KeyChar -eq ';') { return $text }
+        if ($text.Length -ge 8 -or "$($key.KeyChar)" -cnotmatch '^[-0-9a-z]$') { return $null }
+        $text += $key.KeyChar
+    }
+}
+
+function global:__brisaAwaitAnswer {
+    $deadline = [DateTime]::UtcNow.AddMinutes(10)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $key = __brisaReadChar 1000
+        if ($null -eq $key -or $key.Key -ne 'F12') { continue }
+        $kind = __brisaReadChar 300
+        if ($null -eq $kind -or $kind.KeyChar -ne 'a') { return $null }
+        return (__brisaReadField)
+    }
+    $null
+}
+
+function global:__brisaSingleton {
+    $global:__brisaReadLine.GetField('_singleton', [Reflection.BindingFlags]'NonPublic,Static').GetValue($null)
+}
+
+function global:__brisaSelectionCount([int]$value = -1) {
+    try {
+        $field = $global:__brisaReadLine.GetField('_visualSelectionCommandCount', [Reflection.BindingFlags]'NonPublic,Instance')
+        $singleton = __brisaSingleton
+        if ($value -ge 0) { $field.SetValue($singleton, $value) }
+        [int]$field.GetValue($singleton)
+    } catch { 0 }
+}
+
+function global:__brisaMark {
+    try { [int]$global:__brisaReadLine.GetField('_mark', [Reflection.BindingFlags]'NonPublic,Instance').GetValue((__brisaSingleton)) } catch { 0 }
+}
+
+# Selects from mark to cursor. PSReadLine keeps a selection only while its
+# count of selection commands changes, so the count is moved past its old value.
+function global:__brisaSelect([int]$mark, [int]$cursor) {
+    $before = __brisaSelectionCount
+    [void](__brisaSelectionCount 0)
+    [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($mark)
+    if ($cursor -eq $mark) { return }
+    if ($cursor -gt $mark) {
+        [Microsoft.PowerShell.PSConsoleReadLine]::SelectForwardChar()
+    } else {
+        [Microsoft.PowerShell.PSConsoleReadLine]::SelectBackwardChar()
+    }
+    [void](__brisaSelectionCount ($before + 2))
+    [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor)
+}
+
+function global:__brisaPlace([int]$cursor) {
+    [void](__brisaSelectionCount 0)
+    [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor)
+}
+
+function global:__brisaPublish([string]$token, $labels) {
+    $items = foreach ($label in $labels) { __brisaEncode $label }
+    [Console]::Write((__brisaOsc ("7770;menu;$token;" + (@($items) -join ';'))))
+}
+
+function global:__brisaComplete([string]$token) {
+    $drilled = $false
+    while ($true) {
+        $buffer = $null
+        $cursor = 0
+        [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$buffer, [ref]$cursor)
+        $completion = $null
+        try { $completion = TabExpansion2 -inputScript $buffer -cursorColumn $cursor } catch {}
+        $found = if ($completion) { @($completion.CompletionMatches | Select-Object -First 400) } else { @() }
+        if ($found.Count -lt 2) {
+            if ($found.Count -eq 1) { [Microsoft.PowerShell.PSConsoleReadLine]::TabCompleteNext() }
+            return
+        }
+        $labels = foreach ($match in $found) {
+            switch ("$($match.ResultType)") {
+                'ProviderContainer' { 'd' + $match.ListItemText + [IO.Path]::DirectorySeparatorChar }
+                'ProviderItem' { 'f' + $match.ListItemText }
+                'ParameterName' { 'o' + $match.CompletionText + ' -- ' + "$($match.ToolTip)".Trim() }
+                default { 'c' + $match.ListItemText }
+            }
+        }
+        __brisaPublish $token $labels
+        $answer = __brisaAwaitAnswer
+        if ($answer -notmatch '^(d?)(\d+)$') { return }
+        $drill = $Matches[1] -eq 'd'
+        $index = [int]$Matches[2]
+        if ($index -ge $found.Count) { return }
+        $choice = $found[$index]
+        $text = $choice.CompletionText
+        $directory = "$($choice.ResultType)" -eq 'ProviderContainer'
+        if ($drill -and $directory) {
+            $separator = [IO.Path]::DirectorySeparatorChar
+            if ($text -match "^(.*?)(['`"])$" -and -not $Matches[1].EndsWith($separator)) {
+                $text = $Matches[1] + $separator + $Matches[2]
+            } elseif (-not $text.EndsWith($separator)) {
+                $text += $separator
+            }
+        }
+        [Microsoft.PowerShell.PSConsoleReadLine]::Replace($completion.ReplacementIndex, $completion.ReplacementLength, $text)
+        if ($text -match "['`"]$" -and $drill -and $directory) {
+            [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($completion.ReplacementIndex + $text.Length - 1)
+        }
+        if (-not ($drill -and $directory)) { return }
+        $drilled = $true
+    }
+}
+
+function global:__brisaHistorySearch([string]$token) {
+    $buffer = $null
+    $cursor = 0
+    [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$buffer, [ref]$cursor)
+    $words = @("$buffer" -split '\s+' | Where-Object { $_ })
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+    $entries = New-Object System.Collections.Generic.List[string]
+    $history = [Microsoft.PowerShell.PSConsoleReadLine]::GetHistoryItems()
+    for ($index = $history.Count - 1; $index -ge 0 -and $entries.Count -lt 400; $index--) {
+        $line = $history[$index].CommandLine
+        if (-not "$line".Trim() -or -not $seen.Add($line)) { continue }
+        $matched = $true
+        foreach ($word in $words) {
+            if ($line.IndexOf($word, [StringComparison]::OrdinalIgnoreCase) -lt 0) { $matched = $false; break }
+        }
+        if ($matched) { $entries.Add($line) }
+    }
+    __brisaPublish $token ($entries | ForEach-Object { 'c' + ($_ -replace '\r?\n', ' ↵ ') })
+    $answer = __brisaAwaitAnswer
+    if ($answer -match '^d?(\d+)$' -and [int]$Matches[1] -lt $entries.Count) {
+        [Microsoft.PowerShell.PSConsoleReadLine]::Replace(0, $buffer.Length, $entries[[int]$Matches[1]])
+    }
+}
+
+function global:__brisaReportRegion {
+    [Console]::Write((__brisaOsc ('7770;region;' + $(if ((__brisaSelectionCount) -gt 0) { 1 } else { 0 }))))
+}
+
+# A click or drag on the command line: p places the cursor, r selects a range,
+# l selects the line and e extends the selection, as in mouse-editing.zsh.
+function global:__brisaMouseEdit {
+    $mode = __brisaReadField
+    $fields = @()
+    while ($fields.Count -lt 5) {
+        $field = __brisaReadField
+        if ($field -notmatch '^-?\d+$') { return }
+        $fields += [int]$field
+    }
+    $buffer = $null
+    $cursor = 0
+    [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$buffer, [ref]$cursor)
+    if ($buffer.Contains("`n") -or $buffer.Length -gt 20000) {
+        __brisaReportRegion
+        return
+    }
+    $width = [Math]::Max(1, [Console]::BufferWidth)
+    $inputStart = if ($fields[0] -lt $width) { $fields[0] } else { 0 }
+    $anchor = $fields[1] * $width + $fields[2]
+    $target = $fields[3] * $width + $fields[4]
+    if ($fields[1] -eq 0 -and $anchor -lt $inputStart) { $anchor = $inputStart }
+    if ($fields[3] -eq 0 -and $target -lt $inputStart) { $target = $inputStart }
+    $length = $buffer.Length
+    $before = { param($position) [Math]::Min($length, [Math]::Max(0, $position - $inputStart)) }
+    $after = { param($position) [Math]::Min($length, [Math]::Max(0, $position - $inputStart + 1)) }
+    switch ($mode) {
+        'p' { if ($fields[3] -ge 0) { __brisaPlace (& $before $target) } }
+        'r' {
+            if ($fields[1] -lt 0 -or $fields[3] -lt 0) {
+                __brisaPlace $cursor
+            } else {
+                $first = & $before ([Math]::Min($anchor, $target))
+                $last = & $after ([Math]::Max($anchor, $target) - 1)
+                if ($first -lt $last) {
+                    if ($target -lt $anchor) { __brisaSelect $last $first } else { __brisaSelect $first $last }
+                } else {
+                    __brisaPlace $first
+                }
+            }
+        }
+        'l' { if ($fields[3] -ge 0 -and $length -gt 0) { __brisaSelect 0 $length } }
+        'e' {
+            if ($fields[3] -ge 0) {
+                $start = if ((__brisaSelectionCount) -gt 0) { __brisaMark } else { $cursor }
+                $end = & $before $target
+                if ($end -ne $start) { __brisaSelect $start $end }
+            }
+        }
+    }
+    __brisaReportRegion
 }
 
 try {
     if (-not (Get-Module PSReadLine)) { Import-Module PSReadLine -ErrorAction Stop }
+    $global:__brisaReadLine = [Microsoft.PowerShell.PSConsoleReadLine]
     $global:__brisaHistoryHandler = (Get-PSReadLineOption).AddToHistoryHandler
     Set-PSReadLineOption -AddToHistoryHandler {
         param([string]$line)
@@ -134,4 +567,25 @@ try {
         if ($global:__brisaHistoryHandler) { return (& $global:__brisaHistoryHandler $line) }
         return $true
     }
+    if ($null -ne $global:__brisaGit) { Set-PSReadLineOption -ExtraPromptLineCount 1 }
+
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F12' -BriefDescription 'BrisaRequest' -ScriptBlock {
+        $kind = __brisaReadChar 300
+        if ($null -eq $kind) { return }
+        switch ($kind.KeyChar) {
+            'm' { $token = __brisaReadField; if ($token) { __brisaComplete $token } }
+            'h' { $token = __brisaReadField; if ($token) { __brisaHistorySearch $token } }
+            'e' { __brisaMouseEdit }
+            'c' {
+                $count = __brisaSelectionCount
+                [Microsoft.PowerShell.PSConsoleReadLine]::Copy()
+                if ($count -gt 0) { [void](__brisaSelectionCount ($count + 1)) }
+            }
+            'a' { [void](__brisaReadField) }
+        }
+    }
+    $global:__brisaEditor = $true
+    # PSReadLine 2.1 and later predict from history themselves.
+    $options = Get-PSReadLineOption
+    $global:__brisaSuggest = -not ($options.PSObject.Properties['PredictionSource'] -and "$($options.PredictionSource)" -ne 'None')
 } catch {}
