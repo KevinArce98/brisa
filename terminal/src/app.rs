@@ -22,6 +22,7 @@ use crate::frame::{self, CellMetrics, FrameInput};
 use crate::input::{self, Action, Chord, MouseButton};
 use crate::layout::{Axis, PaneId};
 use crate::menu::{self, Menu, MenuOutcome};
+use crate::menus;
 use crate::notify;
 use crate::palette::{self, Command, Item, Outcome as PaletteOutcome, Palette, Toggle};
 use crate::pane::{self, Pane};
@@ -1614,6 +1615,7 @@ impl App {
             (WinitButton::Left, TabHit::Close(index)) => self.request_close(event_loop, id, Closing::Tab(index)),
             (WinitButton::Middle, TabHit::Tab(index) | TabHit::Close(index)) => self.request_close(event_loop, id, Closing::Tab(index)),
             (WinitButton::Left, TabHit::NewTab) => self.perform(event_loop, id, Action::NewTab),
+            (WinitButton::Left, TabHit::Menu) => self.open_window_menu(id),
             _ => {}
         }
     }
@@ -1654,11 +1656,11 @@ impl App {
             if !pressed {
                 return;
             }
-            let hit = window.popup_geometry.as_ref().map(|geometry| (geometry.rect.contains(x, y), window::popup_hit(geometry, x, y)));
+            let hit = window.popup_geometry.as_ref().map(|geometry| (window::popup_contains(geometry, x, y), window::popup_hit(geometry, x, y)));
             window.window.request_redraw();
             match hit {
-                Some((_, Some((index, swatch)))) => {
-                    let outcome = window.popup.as_ref().map(|popup| popup.activate(index, swatch));
+                Some((_, Some((depth, index, swatch)))) => {
+                    let outcome = window.popup.as_mut().map(|popup| popup.press(depth, index, swatch));
                     if let Some(PopupOutcome::Run(command)) = outcome {
                         window.popup = None;
                         self.run_popup_command(event_loop, id, command);
@@ -1964,6 +1966,10 @@ impl App {
             window.tab_drag = Some(drag);
         }
         if window.popup.is_some() || window.dialog.is_some() {
+            let hit = window.popup_geometry.as_ref().and_then(|geometry| window::popup_hit(geometry, x, y));
+            if let (Some(popup), Some((depth, index, swatch))) = (window.popup.as_mut(), hit) {
+                popup.point(depth, index, swatch);
+            }
             window.window.set_cursor(CursorIcon::Default);
             window.window.request_redraw();
             return;
@@ -2290,7 +2296,7 @@ impl App {
         for theme in &self.config.themes {
             items.push(Item { title: format!("{}: {}", pick("Tema", "Theme"), theme.name), detail: String::new(), command: Command::Theme(theme.name.clone()) });
         }
-        for toggle in Toggle::ALL {
+        for toggle in Toggle::ALL.into_iter().filter(|toggle| !(crate::menus::IN_WINDOW && *toggle == Toggle::AlwaysShowTabBar)) {
             let on = self.toggle_value(toggle);
             items.push(Item {
                 title: format!("{}: {}", pick("Alternar", "Toggle"), toggle.label(spanish)),
@@ -3118,21 +3124,71 @@ impl App {
         window.window.request_redraw();
     }
 
-    fn tab_menu(&self, id: WindowId, index: usize) -> Vec<Entry<PopupCommand>> {
-        let spanish = self.spanish();
-        let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+    fn open_window_menu(&mut self, id: WindowId) {
+        let entries = self.window_menu(id);
+        let Some(window) = self.windows.get_mut(&id) else { return };
+        let Some(button) = window.tab_bar().and_then(|bar| bar.menu) else { return };
+        let gap = (4.0 * window.scale()).round();
+        let top = if window.tabs_on_side { button.y - gap } else { button.bottom() + gap };
+        window.palette = None;
+        window.link = None;
+        window.popup = Some(Popup::new(entries, button.x, top).for_button());
+        window.window.set_cursor(CursorIcon::Default);
+        window.window.request_redraw();
+    }
+
+    fn window_menu(&self, id: WindowId) -> Vec<Entry<PopupCommand>> {
         let Some(window) = self.windows.get(&id) else { return Vec::new() };
+        let broadcast = window.active_tab().is_some_and(|tab| tab.broadcast);
+        menus::sections(self.spanish(), self.config.secure_keyboard_entry, broadcast)
+            .into_iter()
+            .map(|section| {
+                let entries = section.items.into_iter().filter_map(|item| self.window_menu_entry(window, item)).collect();
+                Entry::submenu(section.title, entries)
+            })
+            .collect()
+    }
+
+    fn window_menu_entry(&self, window: &BrisaWindow, item: menus::Item) -> Option<Entry<PopupCommand>> {
+        let shortcut = |action: &Action| self.keymap.label_for(action);
+        Some(match item {
+            menus::Item::Action { name, label, checked } => {
+                let action = keymap::action_named(&name)?;
+                let missing_tab = matches!(action, Action::SelectTab(number) if number != 9 && number > window.tabs.len());
+                let label = if checked == Some(true) { format!("✓ {label}") } else { label };
+                Entry::item(label, shortcut(&action), PopupCommand::Action(action)).disabled(missing_tab)
+            }
+            menus::Item::TabColors(label) => Entry::submenu(label, self.tab_color_entries(window, window.active)),
+            menus::Item::Native(menus::Native::About, label) => Entry::item(label, shortcut(&Action::About), PopupCommand::Action(Action::About)),
+            menus::Item::Native(menus::Native::Minimize, label) => Entry::item(label, "", PopupCommand::Minimize),
+            menus::Item::Native(menus::Native::Maximize, label) => Entry::item(label, "", PopupCommand::Maximize),
+            menus::Item::Native(..) => return None,
+            menus::Item::Separator => Entry::Separator,
+        })
+    }
+
+    fn tab_color_entries(&self, window: &BrisaWindow, index: usize) -> Vec<Entry<PopupCommand>> {
+        let no_color = if self.spanish() { "Sin color" } else { "No Color" };
         let current = window.tabs.get(index).and_then(|tab| tab.color.clone());
         let colors = window::TAB_COLORS
             .iter()
             .filter_map(|(name, ..)| Some((window::tab_color(name, &window.theme)?, PopupCommand::TabColor(index, Some(name.to_string())))))
             .collect();
         let selected = window::TAB_COLORS.iter().position(|(name, ..)| current.as_deref() == Some(*name));
-        let count = window.tabs.len();
         vec![
-            Entry::item(pick("Renombrar…", "Rename…"), "", PopupCommand::RenameTab(index)),
             Entry::Swatches { colors, selected },
-            Entry::item(pick("Sin color", "No Color"), "", PopupCommand::TabColor(index, None)).disabled(current.is_none()),
+            Entry::item(no_color, "", PopupCommand::TabColor(index, None)).disabled(current.is_none()),
+        ]
+    }
+
+    fn tab_menu(&self, id: WindowId, index: usize) -> Vec<Entry<PopupCommand>> {
+        let spanish = self.spanish();
+        let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+        let Some(window) = self.windows.get(&id) else { return Vec::new() };
+        let count = window.tabs.len();
+        let mut entries = vec![Entry::item(pick("Renombrar…", "Rename…"), "", PopupCommand::RenameTab(index))];
+        entries.extend(self.tab_color_entries(window, index));
+        entries.extend([
             Entry::Separator,
             Entry::item(pick("Mover a la izquierda", "Move Left"), "", PopupCommand::MoveTab(index, -1)).disabled(index == 0),
             Entry::item(pick("Mover a la derecha", "Move Right"), "", PopupCommand::MoveTab(index, 1)).disabled(index + 1 >= count),
@@ -3140,7 +3196,8 @@ impl App {
             Entry::item(pick("Cerrar pestaña", "Close Tab"), "", PopupCommand::CloseTab(index)),
             Entry::item(pick("Cerrar las demás pestañas", "Close Other Tabs"), "", PopupCommand::CloseOtherTabs(index))
                 .disabled(count < 2),
-        ]
+        ]);
+        entries
     }
 
     fn pane_menu(&self, id: WindowId, pane_id: PaneId) -> Vec<Entry<PopupCommand>> {
@@ -3278,6 +3335,16 @@ impl App {
                 }
             }
             PopupCommand::Settings => self.open_settings(event_loop),
+            PopupCommand::Minimize => {
+                if let Some(window) = self.windows.get(&id) {
+                    window.window.set_minimized(true);
+                }
+            }
+            PopupCommand::Maximize => {
+                if let Some(window) = self.windows.get(&id) {
+                    window.window.set_maximized(!window.window.is_maximized());
+                }
+            }
         }
         if let Some(window) = self.windows.get(&id) {
             window.window.request_redraw();
@@ -3513,10 +3580,10 @@ impl App {
         let (x, y) = settings.cursor;
         settings.window.request_redraw();
         if settings.popup.is_some() {
-            let hit = settings.popup_geometry.as_ref().map(|geometry| (geometry.rect.contains(x, y), window::popup_hit(geometry, x, y)));
+            let hit = settings.popup_geometry.as_ref().map(|geometry| (window::popup_contains(geometry, x, y), window::popup_hit(geometry, x, y)));
             match hit {
-                Some((_, Some((index, swatch)))) => {
-                    let outcome = settings.popup.as_ref().map(|popup| popup.activate(index, swatch));
+                Some((_, Some((depth, index, swatch)))) => {
+                    let outcome = settings.popup.as_mut().map(|popup| popup.press(depth, index, swatch));
                     if let Some(PopupOutcome::Run((key, option))) = outcome {
                         settings.popup = None;
                         self.apply_setting(event_loop, key, form::Change::Index(option));

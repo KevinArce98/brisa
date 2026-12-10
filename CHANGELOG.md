@@ -9,6 +9,7 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 - PowerShell on Windows gets what zsh has: gray suggestions from history (Right or End accepts them), the Tab completion menu, history search in a menu with Ctrl+R, clicking to move the cursor and double-clicking to select a word, Brisa's prompt with the git branch and the last command's duration when the prompt is still PowerShell's default one, `z` to jump to frequent folders and `imgcat`. PowerShell 7 and newer PSReadLine versions keep their own suggestions.
 - Pick the shell for new tabs in Settings > Behavior: Windows PowerShell, PowerShell 7, Command Prompt, Git Bash or WSL on Windows, and the shells in `/etc/shells` on macOS and Linux.
 - New Tab, Command Palette and Settings in the right-click menu on Windows and Linux, which have no menu bar.
+- On Windows and Linux, a menu button at the end of the tab bar opens Brisa's menus (Brisa, Shell, Edit, View and Window), with the same items and shortcuts as the macOS menu bar. Submenus open on hover or with the arrow keys. The tab bar now always shows on these systems, because it holds the button.
 
 ### Fixed
 

@@ -15,6 +15,7 @@ mod layout;
 mod menu;
 #[cfg(target_os = "macos")]
 mod menubar;
+mod menus;
 mod notify;
 mod palette;
 mod links;
