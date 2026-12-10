@@ -2,12 +2,13 @@ use muda::accelerator::{Key, KeyAccelerator, Modifiers, NamedKey};
 use muda::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
 use crate::keymap::Keymap;
+use crate::menus::{self, Item, Native};
 use crate::window::TAB_COLORS;
 
 pub struct MenuBar {
     _menu: Menu,
-    secure: CheckMenuItem,
-    broadcast: CheckMenuItem,
+    secure: Option<CheckMenuItem>,
+    broadcast: Option<CheckMenuItem>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,12 +75,10 @@ fn check(keymap: &Keymap, name: &str, label: String, checked: bool) -> CheckMenu
     item
 }
 
-impl MenuBar {
-    pub fn build(keymap: &Keymap, spanish: bool, secure: bool, broadcast: bool) -> Self {
-        let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
-        let separator = PredefinedMenuItem::separator;
-        let about = PredefinedMenuItem::about(
-            Some(&pick("Acerca de Brisa", "About Brisa")),
+fn native(native: Native, label: String, spanish: bool) -> PredefinedMenuItem {
+    match native {
+        Native::About => PredefinedMenuItem::about(
+            Some(&label),
             Some(AboutMetadata {
                 name: Some("Brisa".to_string()),
                 version: Some(crate::update::current_version().to_string()),
@@ -87,154 +86,85 @@ impl MenuBar {
                 credits: Some(crate::update::about_credits(spanish)),
                 ..AboutMetadata::default()
             }),
-        );
-        let secure_item = check(keymap, "toggle_secure_input", pick("Entrada de teclado segura", "Secure Keyboard Entry"), secure);
-        let quit = MenuItem::with_id("action:quit", pick("Salir de Brisa", "Quit Brisa"), true, None);
-        let app = Submenu::with_items(
-            "Brisa",
-            true,
-            &[
-                &about,
-                &separator(),
-                &item(keymap, "open_config", pick("Ajustes…", "Settings…")),
-                &item(keymap, "reload_config", pick("Recargar ajustes", "Reload Settings")),
-                &item(keymap, "check_for_updates", pick("Buscar actualizaciones…", "Check for Updates…")),
-                &secure_item,
-                &separator(),
-                &PredefinedMenuItem::services(Some(&pick("Servicios", "Services"))),
-                &separator(),
-                &PredefinedMenuItem::hide(Some(&pick("Ocultar Brisa", "Hide Brisa"))),
-                &PredefinedMenuItem::hide_others(Some(&pick("Ocultar otros", "Hide Others"))),
-                &PredefinedMenuItem::show_all(Some(&pick("Mostrar todo", "Show All"))),
-                &separator(),
-                &quit,
-            ],
-        )
-        .ok();
-        let _ = quit.set_key_accelerator(accelerator("cmd+q"));
+        ),
+        Native::Services => PredefinedMenuItem::services(Some(&label)),
+        Native::Hide => PredefinedMenuItem::hide(Some(&label)),
+        Native::HideOthers => PredefinedMenuItem::hide_others(Some(&label)),
+        Native::ShowAll => PredefinedMenuItem::show_all(Some(&label)),
+        Native::Minimize => PredefinedMenuItem::minimize(Some(&label)),
+        Native::Maximize => PredefinedMenuItem::maximize(Some(&label)),
+    }
+}
 
-        let colors = Submenu::with_items(pick("Color de pestaña", "Tab Color"), true, &[]).ok();
-        if let Some(colors) = colors.as_ref() {
-            let _ = colors.append(&MenuItem::with_id("color:none", pick("Ninguno", "None"), true, None));
-            for (id, ..) in TAB_COLORS {
-                let label = crate::window::tab_color_name(id, spanish, true);
-                let _ = colors.append(&MenuItem::with_id(format!("color:{id}"), label, true, None));
-            }
-        }
-        let broadcast_item = check(keymap, "toggle_broadcast", pick("Escribir en todos los paneles", "Type in All Panes"), broadcast);
-        let shell = Submenu::with_items("Shell", true, &[]).ok();
-        if let Some(shell) = shell.as_ref() {
-            let entries: Vec<Option<(&str, String)>> = vec![
-                Some(("new_tab", pick("Nueva pestaña", "New Tab"))),
-                Some(("new_window", pick("Nueva ventana", "New Window"))),
-                Some(("new_ssh_tab", pick("Nueva pestaña SSH…", "New SSH Tab…"))),
-                None,
-                Some(("split_right", pick("Dividir a la derecha", "Split Right"))),
-                Some(("split_down", pick("Dividir abajo", "Split Down"))),
-                Some(("focus_next_pane", pick("Panel siguiente", "Next Pane"))),
-                Some(("focus_previous_pane", pick("Panel anterior", "Previous Pane"))),
-                Some(("focus_pane_left", pick("Panel de la izquierda", "Pane on the Left"))),
-                Some(("focus_pane_right", pick("Panel de la derecha", "Pane on the Right"))),
-                Some(("focus_pane_up", pick("Panel de arriba", "Pane Above"))),
-                Some(("focus_pane_down", pick("Panel de abajo", "Pane Below"))),
-            ];
-            for entry in entries {
-                match entry {
-                    Some((name, label)) => {
-                        let _ = shell.append(&item(keymap, name, label));
-                    }
-                    None => {
-                        let _ = shell.append(&separator());
-                    }
-                }
-            }
-            let _ = shell.append(&broadcast_item);
-            let _ = shell.append(&item(keymap, "zoom_pane", pick("Maximizar panel", "Zoom Pane")));
-            let _ = shell.append(&separator());
-            let _ = shell.append(&item(keymap, "rename_tab", pick("Renombrar pestaña…", "Rename Tab…")));
-            if let Some(colors) = colors.as_ref() {
-                let _ = shell.append(colors);
-            }
-            let _ = shell.append(&separator());
-            let _ = shell.append(&item(keymap, "close_pane", pick("Cerrar panel", "Close Pane")));
-            let _ = shell.append(&item(keymap, "close_tab", pick("Cerrar pestaña", "Close Tab")));
-        }
+fn tab_colors(label: String, spanish: bool) -> Option<Submenu> {
+    let colors = Submenu::with_items(label, true, &[]).ok()?;
+    let none = if spanish { "Ninguno" } else { "None" };
+    let _ = colors.append(&MenuItem::with_id("color:none", none, true, None));
+    for (id, ..) in TAB_COLORS {
+        let label = crate::window::tab_color_name(id, spanish, true);
+        let _ = colors.append(&MenuItem::with_id(format!("color:{id}"), label, true, None));
+    }
+    Some(colors)
+}
 
-        let edit = Submenu::with_items(
-            pick("Edición", "Edit"),
-            true,
-            &[
-                &item(keymap, "copy", pick("Copiar", "Copy")),
-                &item(keymap, "paste", pick("Pegar", "Paste")),
-                &item(keymap, "select_all", pick("Seleccionar todo", "Select All")),
-                &separator(),
-                &item(keymap, "find", pick("Buscar…", "Find…")),
-                &item(keymap, "find_next", pick("Buscar siguiente", "Find Next")),
-                &item(keymap, "find_previous", pick("Buscar anterior", "Find Previous")),
-                &separator(),
-                &item(keymap, "copy_last_output", pick("Copiar salida del último comando", "Copy Last Command Output")),
-                &item(keymap, "select_last_output", pick("Seleccionar salida del último comando", "Select Last Command Output")),
-                &item(keymap, "copy_last_command", pick("Copiar último comando", "Copy Last Command")),
-                &item(keymap, "rerun_last_command", pick("Repetir último comando", "Run Last Command Again")),
-                &separator(),
-                &item(keymap, "clear", pick("Limpiar", "Clear")),
-            ],
-        )
-        .ok();
-        let view = Submenu::with_items(
-            pick("Vista", "View"),
-            true,
-            &[
-                &item(keymap, "font_bigger", pick("Aumentar texto", "Make Text Bigger")),
-                &item(keymap, "font_smaller", pick("Reducir texto", "Make Text Smaller")),
-                &item(keymap, "font_reset", pick("Tamaño original", "Actual Size")),
-                &separator(),
-                &item(keymap, "command_palette", pick("Paleta de comandos", "Command Palette")),
-                &item(keymap, "previous_prompt", pick("Ir al comando anterior", "Jump to Previous Command")),
-                &item(keymap, "next_prompt", pick("Ir al comando siguiente", "Jump to Next Command")),
-                &separator(),
-                &item(keymap, "import_theme", pick("Importar tema…", "Import Theme…")),
-                &item(keymap, "toggle_fullscreen", pick("Pantalla completa", "Toggle Full Screen")),
-            ],
-        )
-        .ok();
-        let window = Submenu::with_items(
-            pick("Ventana", "Window"),
-            true,
-            &[
-                &PredefinedMenuItem::minimize(Some(&pick("Minimizar", "Minimize"))),
-                &PredefinedMenuItem::maximize(Some("Zoom")),
-                &separator(),
-                &item(keymap, "toggle_quick_terminal", pick("Terminal rápida", "Quick Terminal")),
-                &separator(),
-                &item(keymap, "previous_tab", pick("Pestaña anterior", "Previous Tab")),
-                &item(keymap, "next_tab", pick("Pestaña siguiente", "Next Tab")),
-                &separator(),
-            ],
-        )
-        .ok();
-        if let Some(window) = window.as_ref() {
-            for number in 1..=9 {
-                let _ = window.append(&item(keymap, &format!("tab_{number}"), format!("{} {number}", pick("Pestaña", "Tab"))));
-            }
-        }
+impl MenuBar {
+    pub fn build(keymap: &Keymap, spanish: bool, secure: bool, broadcast: bool) -> Self {
         let menu = Menu::new();
-        for submenu in [app, shell, edit, view, window.clone()].into_iter().flatten() {
+        let mut secure_item = None;
+        let mut broadcast_item = None;
+        let mut window_menu = None;
+        for section in menus::sections(spanish, secure, broadcast) {
+            let Ok(submenu) = Submenu::with_items(&section.title, true, &[]) else { continue };
+            let lists_windows = section.items.iter().any(|entry| matches!(entry, Item::Native(Native::Minimize, _)));
+            for entry in section.items {
+                let _ = match entry {
+                    Item::Action { name, label, checked: None } => {
+                        let entry = item(keymap, &name, label);
+                        if name == "quit" {
+                            let _ = entry.set_key_accelerator(accelerator("cmd+q"));
+                        }
+                        submenu.append(&entry)
+                    }
+                    Item::Action { name, label, checked: Some(on) } => {
+                        let entry = check(keymap, &name, label, on);
+                        let appended = submenu.append(&entry);
+                        match name.as_str() {
+                            "toggle_secure_input" => secure_item = Some(entry),
+                            "toggle_broadcast" => broadcast_item = Some(entry),
+                            _ => {}
+                        }
+                        appended
+                    }
+                    Item::TabColors(label) => match tab_colors(label, spanish) {
+                        Some(colors) => submenu.append(&colors),
+                        None => Ok(()),
+                    },
+                    Item::Native(kind, label) => submenu.append(&native(kind, label, spanish)),
+                    Item::Separator => submenu.append(&PredefinedMenuItem::separator()),
+                };
+            }
             let _ = menu.append(&submenu);
+            if lists_windows {
+                window_menu = Some(submenu);
+            }
         }
         menu.init_for_nsapp();
-        if let Some(window) = window.as_ref() {
+        if let Some(window) = window_menu.as_ref() {
             window.set_as_windows_menu_for_nsapp();
         }
         Self { _menu: menu, secure: secure_item, broadcast: broadcast_item }
     }
 
     pub fn set_secure(&self, on: bool) {
-        self.secure.set_checked(on);
+        if let Some(item) = self.secure.as_ref() {
+            item.set_checked(on);
+        }
     }
 
     pub fn set_broadcast(&self, on: bool) {
-        self.broadcast.set_checked(on);
+        if let Some(item) = self.broadcast.as_ref() {
+            item.set_checked(on);
+        }
     }
 }
 

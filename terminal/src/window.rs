@@ -144,6 +144,8 @@ pub enum PopupCommand {
     RunAgain(PaneId, String),
     SelectOutput(PaneId, u64),
     Settings,
+    Minimize,
+    Maximize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -212,7 +214,7 @@ impl BrisaWindow {
     }
 
     fn shows_tabs(&self) -> bool {
-        !self.quick && (self.tabs.len() > 1 || self.always_show_tab_bar)
+        !self.quick && (self.tabs.len() > 1 || self.always_show_tab_bar || crate::menus::IN_WINDOW)
     }
 
     pub fn tab_bar_height(&self) -> f32 {
@@ -233,11 +235,11 @@ impl BrisaWindow {
             let width = self.sidebar_width();
             return (width > 0.0).then(|| {
                 let height = (size.height as f32 - self.titlebar).max(0.0);
-                tabbar::sidebar(self.titlebar, width, height, self.tabs.len(), self.scale(), self.tab_first)
+                tabbar::sidebar(self.titlebar, width, height, self.tabs.len(), self.scale(), self.tab_first, crate::menus::IN_WINDOW)
             });
         }
         let height = self.tab_bar_height();
-        (height > 0.0).then(|| tabbar::layout(self.titlebar, size.width as f32, height, self.tabs.len(), self.scale(), self.tab_first))
+        (height > 0.0).then(|| tabbar::layout(self.titlebar, size.width as f32, height, self.tabs.len(), self.scale(), self.tab_first, crate::menus::IN_WINDOW))
     }
 
     pub fn reveal_tab(&mut self, index: usize) {
@@ -539,6 +541,20 @@ pub fn chrome(window: &BrisaWindow) -> Layer {
         color: theme.foreground.mix(theme.background, 0.45),
         bold: false,
     });
+    if let Some(menu) = bar.menu {
+        if matches!(hovered, Some(tabbar::TabHit::Menu)) || window.popup.as_ref().is_some_and(|popup| popup.for_button) {
+            layer.rects.push(rounded(menu, theme.foreground, 0.07, (6.0 * scale).round()));
+        }
+        let line = (1.5 * scale).round().max(1.0);
+        let length = (12.0 * scale).round();
+        let spacing = (4.0 * scale).round();
+        let left = menu.x + ((menu.width - length) / 2.0).round();
+        let top = menu.y + ((menu.height - line * 3.0 - spacing * 2.0) / 2.0).round();
+        for row in 0..3 {
+            let bar_line = Rect::new(left, top + row as f32 * (line + spacing), length, line);
+            layer.rects.push(rounded(bar_line, theme.foreground.mix(theme.background, 0.45), 1.0, line / 2.0));
+        }
+    }
     layer
 }
 
@@ -880,6 +896,12 @@ pub struct PopupGeometry {
     pub rect: Rect,
     pub rows: Vec<(Rect, usize)>,
     pub swatches: Vec<(Rect, usize, usize)>,
+    pub submenu: Option<Box<PopupGeometry>>,
+}
+
+enum PopupAnchor {
+    Point(f32, f32),
+    Beside { row: Rect, parent: Rect },
 }
 
 pub fn popup_overlay<C>(
@@ -891,6 +913,21 @@ pub fn popup_overlay<C>(
     pointer: (f32, f32),
     layer: &mut Layer,
 ) -> PopupGeometry {
+    popup_level(theme, cell, scale, bounds, popup, PopupAnchor::Point(popup.x, popup.y), pointer, layer)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn popup_level<C>(
+    theme: &Theme,
+    cell: CellMetrics,
+    scale: f32,
+    bounds: Rect,
+    popup: &Popup<C>,
+    anchor: PopupAnchor,
+    pointer: (f32, f32),
+    layer: &mut Layer,
+) -> PopupGeometry {
+    const SUBMENU_ARROW: &str = "›";
     let inset = (6.0 * scale).round();
     let row_height = (cell.height + 8.0 * scale).round();
     let separator_height = (9.0 * scale).round();
@@ -909,6 +946,11 @@ pub fn popup_overlay<C>(
                 }
                 height += row_height;
             }
+            Entry::Submenu { label, .. } => {
+                label_chars = label_chars.max(label.chars().count());
+                detail_room = detail_room.max(text_width(SUBMENU_ARROW, cell) + cell.width * 3.0);
+                height += row_height;
+            }
             Entry::Swatches { colors, .. } => {
                 swatch_width = swatch_width.max(colors.len() as f32 * (swatch + swatch_gap) - swatch_gap);
                 height += row_height;
@@ -923,12 +965,23 @@ pub fn popup_overlay<C>(
         + text_inset * 2.0;
     let width = width.min(bounds.width - inset * 2.0);
     let height = height.min(bounds.height - inset * 2.0);
-    let x = popup.x.min(bounds.right() - width - inset).max(bounds.x + inset);
-    let y = if popup.y + height <= bounds.bottom() - inset { popup.y } else { (popup.y - height).max(bounds.y + inset) };
+    let (x, y) = match anchor {
+        PopupAnchor::Point(left, top) => (
+            left.min(bounds.right() - width - inset).max(bounds.x + inset),
+            if top + height <= bounds.bottom() - inset { top } else { (top - height).max(bounds.y + inset) },
+        ),
+        PopupAnchor::Beside { row, parent } => {
+            let overlap = (2.0 * scale).round();
+            let right = parent.right() - overlap;
+            let x = if right + width <= bounds.right() - inset { right } else { (parent.x + overlap - width).max(bounds.x + inset) };
+            (x, (row.y - inset).min(bounds.bottom() - inset - height).max(bounds.y + inset))
+        }
+    };
     let border = scale.round().max(1.0);
     layer.rects.push(rounded(Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0), shade(theme, 0.3), 1.0, (8.0 * scale).round() + border));
     layer.rects.push(rounded(Rect::new(x, y, width, height), shade(theme, 0.07), 1.0, (8.0 * scale).round()));
-    let mut geometry = PopupGeometry { rect: Rect::new(x, y, width, height), rows: Vec::new(), swatches: Vec::new() };
+    let mut geometry = PopupGeometry { rect: Rect::new(x, y, width, height), rows: Vec::new(), swatches: Vec::new(), submenu: None };
+    let open = popup.submenu.as_ref().map(|(index, _)| *index);
     let mut row_y = y + inset;
     for (index, entry) in popup.entries.iter().enumerate() {
         match entry {
@@ -936,19 +989,25 @@ pub fn popup_overlay<C>(
                 layer.rects.push(rect(Rect::new(x + inset, row_y + (separator_height / 2.0).floor(), width - inset * 2.0, border), shade(theme, 0.2), 1.0));
                 row_y += separator_height;
             }
-            Entry::Item { label, detail, enabled, .. } => {
+            Entry::Item { .. } | Entry::Submenu { .. } => {
+                let (label, detail) = match entry {
+                    Entry::Item { label, detail, .. } => (label.as_str(), detail.as_str()),
+                    Entry::Submenu { label, .. } => (label.as_str(), SUBMENU_ARROW),
+                    _ => ("", ""),
+                };
+                let enabled = entry.selectable();
                 let area = Rect::new(x + border * 3.0, row_y, width - border * 6.0, row_height);
-                let hovered = *enabled && (popup.hovered == Some(index) || area.contains(pointer.0, pointer.1));
+                let hovered = enabled && (popup.hovered == Some(index) || open == Some(index) || area.contains(pointer.0, pointer.1));
                 if hovered {
                     layer.rects.push(rounded(area, theme.selection, 1.0, (5.0 * scale).round()));
                 }
-                let color = if *enabled { theme.foreground } else { theme.foreground.mix(theme.background, 0.55) };
+                let color = if enabled { theme.foreground } else { theme.foreground.mix(theme.background, 0.55) };
                 let text_y = row_y + ((row_height - cell.height) / 2.0).round();
                 layer.labels.push(Label {
                     x: x + text_inset,
                     y: text_y,
                     width: width - text_inset * 2.0 - detail_room,
-                    text: label.clone(),
+                    text: label.to_string(),
                     color,
                     bold: false,
                 });
@@ -958,7 +1017,7 @@ pub fn popup_overlay<C>(
                         x: x + width - text_inset - detail_width,
                         y: text_y,
                         width: detail_width + cell.width * 2.0,
-                        text: detail.clone(),
+                        text: detail.to_string(),
                         color: theme.foreground.mix(theme.background, 0.5),
                         bold: false,
                     });
@@ -986,6 +1045,11 @@ pub fn popup_overlay<C>(
                 row_y += row_height;
             }
         }
+    }
+    let open_row = popup.submenu.as_ref().and_then(|(index, child)| Some((geometry.rows.iter().find(|(_, row)| row == index)?.0, child)));
+    if let Some((row, child)) = open_row {
+        let anchor = PopupAnchor::Beside { row, parent: geometry.rect };
+        geometry.submenu = Some(Box::new(popup_level(theme, cell, scale, bounds, child, anchor, pointer, layer)));
     }
     geometry
 }
@@ -1074,11 +1138,23 @@ pub fn dialog_overlay(window: &BrisaWindow, dialog: &Dialog, layer: &mut Layer) 
     hits
 }
 
-pub fn popup_hit(geometry: &PopupGeometry, x: f32, y: f32) -> Option<(usize, usize)> {
-    if let Some((_, index, position)) = geometry.swatches.iter().find(|(area, _, _)| area.contains(x, y)) {
-        return Some((*index, *position));
+pub fn popup_contains(geometry: &PopupGeometry, x: f32, y: f32) -> bool {
+    geometry.rect.contains(x, y) || geometry.submenu.as_deref().is_some_and(|submenu| popup_contains(submenu, x, y))
+}
+
+pub fn popup_hit(geometry: &PopupGeometry, x: f32, y: f32) -> Option<(usize, usize, usize)> {
+    if let Some(submenu) = geometry.submenu.as_deref() {
+        if let Some((depth, index, position)) = popup_hit(submenu, x, y) {
+            return Some((depth + 1, index, position));
+        }
+        if popup_contains(submenu, x, y) {
+            return None;
+        }
     }
-    geometry.rows.iter().find(|(area, _)| area.contains(x, y)).map(|(_, index)| (*index, 0))
+    if let Some((_, index, position)) = geometry.swatches.iter().find(|(area, _, _)| area.contains(x, y)) {
+        return Some((0, *index, *position));
+    }
+    geometry.rows.iter().find(|(area, _)| area.contains(x, y)).map(|(_, index)| (0, *index, 0))
 }
 
 pub fn neighbor(window: &BrisaWindow, direction: layout::Direction) -> Option<PaneId> {

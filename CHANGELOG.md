@@ -4,6 +4,10 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- On Windows and Linux, a menu button at the end of the tab bar opens Brisa's menus (Brisa, Shell, Edit, View and Window), with the same items and shortcuts as the macOS menu bar. Submenus open on hover or with the arrow keys. The tab bar now always shows on these systems, because it holds the button.
+
 ### Fixed
 
 - Shift+Enter inserts a new line in Claude Code and other programs that use the kitty keyboard protocol, instead of sending the prompt. Brisa now answers when a program asks for the protocol and then reports Enter, Tab and Backspace with modifiers, Escape, and Ctrl or Alt shortcuts the way the protocol defines. Programs that do not ask for it, such as zsh and vim, get the same keys as before.

@@ -261,12 +261,14 @@ pub fn pages(config: &Config, spanish: bool, families: &[String], keymap: &Keyma
             vec![pick(spanish, "Arriba", "Top"), pick(spanish, "A un lado", "Side")],
             usize::from(config.tabs_on_side()),
         ),
-        toggle(
+    ]);
+    if !crate::menus::IN_WINDOW {
+        appearance.push(toggle(
             Key::AlwaysShowTabBar,
             pick(spanish, "Mostrar la barra con una sola pestaña", "Show the bar with a single tab"),
             config.always_show_tab_bar,
-        ),
-    ]);
+        ));
+    }
 
     let mut behavior = vec![
         Line::Heading(pick(spanish, "Idioma", "Language")),
