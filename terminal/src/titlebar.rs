@@ -125,8 +125,6 @@ pub fn work_area(at_pointer: bool) -> Option<(f64, f64, f64, f64)> {
     Some((visible.origin.x, top, visible.size.width, visible.size.height))
 }
 
-/// The monitor's area without the taskbar, in logical pixels like the
-/// frames the quick terminal is placed with.
 #[cfg(windows)]
 pub fn work_area(at_pointer: bool) -> Option<(f64, f64, f64, f64)> {
     #[repr(C)]

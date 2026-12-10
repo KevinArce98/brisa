@@ -23,11 +23,8 @@ pub struct ShellState {
     pub running: bool,
     pub blocks: BTreeMap<u64, Block>,
     pub last_finished: Option<u64>,
-    /// PSReadLine answers Brisa's key requests (see `LineEditor`).
     pub powershell_editor: bool,
-    /// Brisa draws history suggestions, as PSReadLine predicts none itself.
-    pub suggest: bool,
-    /// PSReadLine's history file, which the suggestions come from.
+    pub draw_suggestions: bool,
     pub history_file: Option<std::path::PathBuf>,
 }
 
@@ -50,10 +47,10 @@ impl ShellState {
                 self.last_finished = Some(block);
                 return seconds;
             }
-            ShellEvent::Editor { suggest, history } => {
+            ShellEvent::Editor { draw_suggestions, history_file } => {
                 self.powershell_editor = true;
-                self.suggest = suggest;
-                self.history_file = history;
+                self.draw_suggestions = draw_suggestions;
+                self.history_file = history_file;
             }
             ShellEvent::Request(_)
             | ShellEvent::Menu { .. }
@@ -153,9 +150,7 @@ pub fn input_start<T>(term: &Term<T>) -> Option<(Line, usize)> {
     None
 }
 
-/// What has been typed at the prompt, when the cursor sits at its end with
-/// nothing after it, so a suggestion can be drawn there.
-pub fn typed_input<T>(term: &Term<T>) -> Option<String> {
+pub fn input_ending_at_cursor<T>(term: &Term<T>) -> Option<String> {
     let (line, column) = input_start(term)?;
     let grid = term.grid();
     let cursor = grid.cursor.point;
@@ -184,7 +179,6 @@ pub fn typed_input<T>(term: &Term<T>) -> Option<String> {
     Some(text)
 }
 
-/// The rest of the newest history entry that starts with what was typed.
 pub fn suggestion_for(typed: &str, history: &[String]) -> Option<String> {
     if typed.trim().is_empty() {
         return None;

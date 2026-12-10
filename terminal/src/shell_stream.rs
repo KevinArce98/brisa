@@ -34,9 +34,7 @@ pub enum ShellEvent {
     Request(Request),
     Menu { token: String, items: Vec<String> },
     Region(bool),
-    /// The shell's line editor answers Brisa's key requests (brisa.ps1);
-    /// `suggest` asks Brisa to draw history suggestions itself, from `history`.
-    Editor { suggest: bool, history: Option<PathBuf> },
+    Editor { draw_suggestions: bool, history_file: Option<PathBuf> },
     Directory(PathBuf),
     Notify { title: Option<String>, body: String },
     Progress(Option<Progress>),
@@ -491,9 +489,9 @@ impl ShellFilter {
             "editor" => {
                 let mut fields = rest.split(';');
                 if self.authentic(fields.next().unwrap_or_default()) && fields.next() == Some("powershell") {
-                    let suggest = fields.next() == Some("suggest");
-                    let history = fields.next().map(crate::menu::decode).filter(|path| !path.is_empty()).map(PathBuf::from);
-                    self.events.push(ShellEvent::Editor { suggest, history });
+                    let draw_suggestions = fields.next() == Some("suggest");
+                    let history_file = fields.next().map(crate::menu::decode).filter(|path| !path.is_empty()).map(PathBuf::from);
+                    self.events.push(ShellEvent::Editor { draw_suggestions, history_file });
                 }
             }
             "menu" => {
@@ -779,10 +777,10 @@ mod tests {
         run(&mut filter, &[b"\x1b]7770;editor;secret;powershell;suggest;C:\\Users\\me\\h%3Bistory.txt\x07"]);
         assert_eq!(
             filter.take_events(),
-            vec![ShellEvent::Editor { suggest: true, history: Some(PathBuf::from("C:\\Users\\me\\h;istory.txt")) }]
+            vec![ShellEvent::Editor { draw_suggestions: true, history_file: Some(PathBuf::from("C:\\Users\\me\\h;istory.txt")) }]
         );
         run(&mut filter, &[b"\x1b]7770;editor;secret;powershell;;\x07"]);
-        assert_eq!(filter.take_events(), vec![ShellEvent::Editor { suggest: false, history: None }]);
+        assert_eq!(filter.take_events(), vec![ShellEvent::Editor { draw_suggestions: false, history_file: None }]);
     }
 
     #[test]

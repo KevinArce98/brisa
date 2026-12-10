@@ -101,8 +101,6 @@ fn number(key: Key, label: String, value: f32, range: (f32, f32), step: f32, suf
     }
 }
 
-/// Config values for the shell choice: automatic, the shells found on this
-/// computer, and a custom one from config.json that is none of them.
 fn shell_values(config: &Config, spanish: bool) -> Vec<(String, String)> {
     let automatic = pick(spanish, "Automático", "Automatic");
     let mut values = vec![(String::new(), automatic)];

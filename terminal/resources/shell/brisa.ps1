@@ -71,7 +71,6 @@ function global:brisa {
     & $application "brisa://request/$name"
 }
 
-# Messages for the helpers below, in Brisa's language.
 $global:__brisaMessages = if ($env:BRISA_LANGUAGE -eq 'es') {
     @{
         detached = 'HEAD suelto'
@@ -103,9 +102,7 @@ function global:__brisaClean([string]$text, [int]$limit) {
     $clean
 }
 
-# Percent-encodes a menu field. Everything outside printable ASCII is sent as
-# UTF-8 bytes, because Windows PowerShell writes to the console in its code page.
-function global:__brisaEncode([string]$text) {
+function global:__brisaPercentEncodeUtf8([string]$text) {
     $builder = New-Object System.Text.StringBuilder
     foreach ($byte in [System.Text.Encoding]::UTF8.GetBytes($text)) {
         if ($byte -lt 0x20 -or $byte -ge 0x7f -or $byte -eq 0x25 -or $byte -eq 0x3b) {
@@ -126,7 +123,6 @@ function global:__brisaDirectory {
     __brisaOsc "7;file://$env:COMPUTERNAME$path"
 }
 
-# Folders visited, for `z`: "visits|last visit|path" lines, like the zsh helper.
 $global:__brisaDirsFile = if ($env:BRISA_DIRS_FILE) {
     $env:BRISA_DIRS_FILE
 } elseif ($env:BRISA_REQUESTS_DIR) {
@@ -202,7 +198,6 @@ if (-not (Get-Command z -ErrorAction SilentlyContinue)) {
     function global:z { __brisaJump @args }
 }
 
-# Shows images in the terminal, like `imgcat` in zsh.
 if (-not (Get-Command imgcat -ErrorAction SilentlyContinue)) {
     function global:imgcat {
         if ($args.Count -eq 0) {
@@ -217,9 +212,6 @@ if (-not (Get-Command imgcat -ErrorAction SilentlyContinue)) {
                 continue
             }
             $bytes = [IO.File]::ReadAllBytes($path)
-            # ConPTY does not know the image takes rows, so its cursor would stay
-            # put while Brisa's moves below the image. Brisa keeps its cursor too,
-            # and both move down the same rows with newlines.
             $rows = [Math]::Max(1, [Console]::WindowHeight - 3)
             try {
                 Add-Type -AssemblyName System.Drawing
@@ -228,14 +220,12 @@ if (-not (Get-Command imgcat -ErrorAction SilentlyContinue)) {
                 $image.Dispose()
             } catch {}
             $arguments = "inline=1;preserveAspectRatio=1;height=$rows;doNotMoveCursor=1;size=$($bytes.Length)"
-            [Console]::Write((__brisaOsc ("1337;File=$($arguments):" + [Convert]::ToBase64String($bytes))) + ("`n" * $rows))
+            $moveBothCursorsPastImage = "`n" * $rows
+            [Console]::Write((__brisaOsc ("1337;File=$($arguments):" + [Convert]::ToBase64String($bytes))) + $moveBothCursorsPastImage)
         }
     }
 }
 
-# Brisa's own prompt, like the zsh one: the folder, the git branch and its
-# changes, and how long the last command took. Only when the prompt is still
-# PowerShell's default one, so custom prompts (oh-my-posh, Starship...) stay.
 $global:__brisaOriginalPrompt = $function:prompt
 $global:__brisaGit = $null
 if ($env:BRISA_PROMPT -ne '0' -and "$global:__brisaOriginalPrompt" -match 'PS \$\(\$executionContext\.SessionState\.Path\.CurrentLocation\)') {
@@ -326,16 +316,12 @@ function global:prompt {
     $editor = ''
     if ($global:__brisaEditor -and $env:BRISA_TOKEN) {
         $suggest = if ($global:__brisaSuggest) { 'suggest' } else { '' }
-        $history = try { __brisaEncode (Get-PSReadLineOption).HistorySavePath } catch { '' }
+        $history = try { __brisaPercentEncodeUtf8 (Get-PSReadLineOption).HistorySavePath } catch { '' }
         $editor = __brisaOsc "7770;editor;$env:BRISA_TOKEN;powershell;$suggest;$history"
     }
     $marks + (__brisaDirectory) + $editor + (__brisaOsc '133;A') + ($text -join '') + (__brisaOsc '133;B') + (__brisaOsc '7770;prompt')
 }
 
-# Requests from Brisa arrive as Ctrl+Alt+Shift+F12 followed by a letter and
-# its fields, the only way through ConPTY to PSReadLine; see LineEditor in
-# src/shell.rs. They give PowerShell the completion menu, history search and
-# mouse editing that zsh has.
 $global:__brisaEditor = $false
 $global:__brisaSuggest = $false
 $global:__brisaReadLine = $null
@@ -389,8 +375,6 @@ function global:__brisaMark {
     try { [int]$global:__brisaReadLine.GetField('_mark', [Reflection.BindingFlags]'NonPublic,Instance').GetValue((__brisaSingleton)) } catch { 0 }
 }
 
-# Selects from mark to cursor. PSReadLine keeps a selection only while its
-# count of selection commands changes, so the count is moved past its old value.
 function global:__brisaSelect([int]$mark, [int]$cursor) {
     $before = __brisaSelectionCount
     [void](__brisaSelectionCount 0)
@@ -401,7 +385,8 @@ function global:__brisaSelect([int]$mark, [int]$cursor) {
     } else {
         [Microsoft.PowerShell.PSConsoleReadLine]::SelectBackwardChar()
     }
-    [void](__brisaSelectionCount ($before + 2))
+    $changedCountKeepsSelection = $before + 2
+    [void](__brisaSelectionCount $changedCountKeepsSelection)
     [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor)
 }
 
@@ -411,7 +396,7 @@ function global:__brisaPlace([int]$cursor) {
 }
 
 function global:__brisaPublish([string]$token, $labels) {
-    $items = foreach ($label in $labels) { __brisaEncode $label }
+    $items = foreach ($label in $labels) { __brisaPercentEncodeUtf8 $label }
     [Console]::Write((__brisaOsc ("7770;menu;$token;" + (@($items) -join ';'))))
 }
 
@@ -490,8 +475,6 @@ function global:__brisaReportRegion {
     [Console]::Write((__brisaOsc ('7770;region;' + $(if ((__brisaSelectionCount) -gt 0) { 1 } else { 0 }))))
 }
 
-# A click or drag on the command line: p places the cursor, r selects a range,
-# l selects the line and e extends the selection, as in mouse-editing.zsh.
 function global:__brisaMouseEdit {
     $mode = __brisaReadField
     $fields = @()
@@ -585,7 +568,6 @@ try {
         }
     }
     $global:__brisaEditor = $true
-    # PSReadLine 2.1 and later predict from history themselves.
     $options = Get-PSReadLineOption
     $global:__brisaSuggest = -not ($options.PSObject.Properties['PredictionSource'] -and "$($options.PredictionSource)" -ne 'None')
 } catch {}
