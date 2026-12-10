@@ -278,6 +278,12 @@ fn is_executable(path: &std::path::Path) -> bool {
     }
 }
 
+/// A bare program name such as `cmd.exe`, which Windows looks up in PATH.
+fn in_path(name: &str) -> bool {
+    !name.contains(['/', '\\'])
+        && std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|directory| directory.join(name).is_file()))
+}
+
 pub fn expand_home(raw: &str, home: Option<&std::path::Path>) -> String {
     match (raw.strip_prefix('~'), home) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home.to_string_lossy()),
@@ -348,7 +354,7 @@ impl Config {
             }
         }
         if let Some(shell) = text("shell").filter(|shell| !shell.is_empty()) {
-            if !is_executable(std::path::Path::new(shell)) {
+            if !is_executable(std::path::Path::new(shell)) && !(cfg!(windows) && in_path(shell)) {
                 problems.push(say(format!("shell no es un ejecutable: {shell}"), format!("shell is not an executable: {shell}")));
             }
         }

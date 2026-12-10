@@ -125,7 +125,63 @@ pub fn work_area(at_pointer: bool) -> Option<(f64, f64, f64, f64)> {
     Some((visible.origin.x, top, visible.size.width, visible.size.height))
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The monitor's area without the taskbar, in logical pixels like the
+/// frames the quick terminal is placed with.
+#[cfg(windows)]
+pub fn work_area(at_pointer: bool) -> Option<(f64, f64, f64, f64)> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Area {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct MonitorInfo {
+        size: u32,
+        monitor: Area,
+        work: Area,
+        flags: u32,
+    }
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MonitorFromPoint(point: Point, flags: u32) -> isize;
+        fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
+    }
+    #[link(name = "shcore")]
+    unsafe extern "system" {
+        fn GetDpiForMonitor(monitor: isize, kind: u32, x: *mut u32, y: *mut u32) -> i32;
+    }
+    const MONITOR_DEFAULTTOPRIMARY: u32 = 1;
+    const MONITOR_DEFAULTTONEAREST: u32 = 2;
+    let (point, flags) = match pointer_position().filter(|_| at_pointer) {
+        Some((x, y)) => (Point { x: x as i32, y: y as i32 }, MONITOR_DEFAULTTONEAREST),
+        None => (Point { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY),
+    };
+    let monitor = unsafe { MonitorFromPoint(point, flags) };
+    let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, ..MonitorInfo::default() };
+    if monitor == 0 || unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+        return None;
+    }
+    let (mut dpi_x, mut dpi_y) = (96, 96);
+    let scale = if unsafe { GetDpiForMonitor(monitor, 0, &mut dpi_x, &mut dpi_y) } == 0 { dpi_x as f64 / 96.0 } else { 1.0 };
+    let work = info.work;
+    Some((
+        work.left as f64 / scale,
+        work.top as f64 / scale,
+        (work.right - work.left) as f64 / scale,
+        (work.bottom - work.top) as f64 / scale,
+    ))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn work_area(_at_pointer: bool) -> Option<(f64, f64, f64, f64)> {
     None
 }

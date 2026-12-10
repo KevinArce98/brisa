@@ -16,7 +16,7 @@ pub struct Candidate {
     pub detail: String,
 }
 
-fn decode(field: &str) -> String {
+pub fn decode(field: &str) -> String {
     let bytes = field.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;

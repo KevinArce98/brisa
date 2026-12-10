@@ -23,6 +23,12 @@ pub struct ShellState {
     pub running: bool,
     pub blocks: BTreeMap<u64, Block>,
     pub last_finished: Option<u64>,
+    /// PSReadLine answers Brisa's key requests (see `LineEditor`).
+    pub powershell_editor: bool,
+    /// Brisa draws history suggestions, as PSReadLine predicts none itself.
+    pub suggest: bool,
+    /// PSReadLine's history file, which the suggestions come from.
+    pub history_file: Option<std::path::PathBuf>,
 }
 
 impl ShellState {
@@ -43,6 +49,11 @@ impl ShellState {
                 self.block(block).status = Some(status);
                 self.last_finished = Some(block);
                 return seconds;
+            }
+            ShellEvent::Editor { suggest, history } => {
+                self.powershell_editor = true;
+                self.suggest = suggest;
+                self.history_file = history;
             }
             ShellEvent::Request(_)
             | ShellEvent::Menu { .. }
@@ -142,12 +153,54 @@ pub fn input_start<T>(term: &Term<T>) -> Option<(Line, usize)> {
     None
 }
 
-pub fn edit_sequence<T>(term: &Term<T>, mode: char, anchor: (usize, usize), target: (usize, usize)) -> Option<String> {
+/// What has been typed at the prompt, when the cursor sits at its end with
+/// nothing after it, so a suggestion can be drawn there.
+pub fn typed_input<T>(term: &Term<T>) -> Option<String> {
+    let (line, column) = input_start(term)?;
+    let grid = term.grid();
+    let cursor = grid.cursor.point;
+    if cursor.line < line || cursor.line == line && cursor.column.0 < column || cursor.line.0 - line.0 > 20 {
+        return None;
+    }
+    let columns = term.columns();
+    let blank = |cell: &alacritty_terminal::term::cell::Cell| cell.c == ' ' || cell.c == '\0';
+    if (cursor.column.0..columns).any(|index| !blank(&grid[cursor.line][Column(index)])) {
+        return None;
+    }
+    let mut text = String::new();
+    let mut row = line;
+    let mut start = column;
+    while row <= cursor.line {
+        let end = if row == cursor.line { cursor.column.0 } else { columns };
+        for index in start..end {
+            let cell = &grid[row][Column(index)];
+            if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                text.push(cell.c);
+            }
+        }
+        start = 0;
+        row += 1;
+    }
+    Some(text)
+}
+
+/// The rest of the newest history entry that starts with what was typed.
+pub fn suggestion_for(typed: &str, history: &[String]) -> Option<String> {
+    if typed.trim().is_empty() {
+        return None;
+    }
+    history.iter().find_map(|entry| {
+        let head = entry.get(..typed.len())?;
+        (entry.len() > typed.len() && head.eq_ignore_ascii_case(typed)).then(|| entry[typed.len()..].to_string())
+    })
+}
+
+pub fn edit_sequence<T>(term: &Term<T>, prefix: &str, mode: char, anchor: (usize, usize), target: (usize, usize)) -> Option<String> {
     let (line, column) = input_start(term)?;
     let offset = term.grid().display_offset() as i32;
     let row = |viewport: usize| (viewport as i32 - offset - line.0).clamp(-9999, 9999);
     Some(format!(
-        "\x1b[7773~{mode};{column};{};{};{};{};",
+        "{prefix}{mode};{column};{};{};{};{};",
         row(anchor.0),
         anchor.1,
         row(target.0),
@@ -227,6 +280,22 @@ pub fn output_range<T>(term: &Term<T>, block: u64) -> Option<(Line, Line)> {
         .map(|(line, _)| *line)
         .collect();
     Some((*output.first()?, *output.last()?))
+}
+
+#[cfg(test)]
+mod suggestion_tests {
+    use super::suggestion_for;
+
+    #[test]
+    fn suggests_the_newest_entry_that_continues_the_typed_text() {
+        let history = vec!["git status".to_string(), "git stash pop".to_string(), "GIT LOG".to_string()];
+        assert_eq!(suggestion_for("git st", &history).as_deref(), Some("atus"));
+        assert_eq!(suggestion_for("git sta", &history[1..]).as_deref(), Some("sh pop"));
+        assert_eq!(suggestion_for("git l", &history).as_deref(), Some("OG"));
+        assert_eq!(suggestion_for("git status", &history), None);
+        assert_eq!(suggestion_for("  ", &history), None);
+        assert_eq!(suggestion_for("é", &["éa".to_string(), "e".to_string()]).as_deref(), Some("a"));
+    }
 }
 
 #[cfg(test)]

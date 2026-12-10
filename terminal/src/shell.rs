@@ -42,6 +42,131 @@ impl ShellKind {
     }
 }
 
+/// The line editors Brisa drives with private key sequences: zsh's widgets
+/// (resources/zsh) and the PSReadLine handlers in brisa.ps1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineEditor {
+    Zsh,
+    PowerShell,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorRequest {
+    /// Open the completion menu; a token and `;` follow.
+    Menu,
+    /// Answer a menu; the answer and `;` follow.
+    Answer,
+    /// Move the cursor or select with the mouse; five fields follow.
+    Edit,
+    /// Copy the editor's own selection.
+    Copy,
+    /// Search the history in a menu; a token and `;` follow.
+    History,
+}
+
+impl LineEditor {
+    pub fn sequence(self, request: EditorRequest) -> Option<&'static str> {
+        Some(match (self, request) {
+            (Self::Zsh, EditorRequest::Menu) => "\x1b[7774~",
+            (Self::Zsh, EditorRequest::Answer) => "\x1b[7775~",
+            (Self::Zsh, EditorRequest::Edit) => "\x1b[7773~",
+            (Self::Zsh, EditorRequest::Copy) => "\x1b[33~",
+            (Self::Zsh, EditorRequest::History) => return None,
+            // ConPTY only hands PowerShell real keys, so every request is
+            // Ctrl+Alt+Shift+F12 followed by a letter naming it.
+            (Self::PowerShell, EditorRequest::Menu) => "\x1b[24;8~m",
+            (Self::PowerShell, EditorRequest::Answer) => "\x1b[24;8~a",
+            (Self::PowerShell, EditorRequest::Edit) => "\x1b[24;8~e",
+            (Self::PowerShell, EditorRequest::Copy) => "\x1b[24;8~c",
+            (Self::PowerShell, EditorRequest::History) => "\x1b[24;8~h",
+        })
+    }
+}
+
+/// Shells offered in Settings: the config value, and its label.
+pub fn available(spanish: bool) -> Vec<(String, String)> {
+    let mut shells = Vec::new();
+    if cfg!(windows) {
+        shells.push(("powershell.exe".to_string(), "Windows PowerShell".to_string()));
+        if executable_in_path("pwsh.exe") {
+            shells.push(("pwsh.exe".to_string(), "PowerShell 7".to_string()));
+        }
+        shells.push(("cmd.exe".to_string(), if spanish { "Símbolo del sistema (cmd)" } else { "Command Prompt (cmd)" }.to_string()));
+        if let Some(bash) = git_bash() {
+            shells.push((bash.to_string_lossy().into_owned(), "Git Bash".to_string()));
+        }
+        if wsl_installed() {
+            shells.push(("wsl.exe".to_string(), "WSL (Linux)".to_string()));
+        }
+    } else if let Ok(listed) = std::fs::read_to_string("/etc/shells") {
+        for line in listed.lines().map(str::trim) {
+            if line.starts_with('/') && Path::new(line).is_file() && !shells.iter().any(|(path, _)| path == line) {
+                shells.push((line.to_string(), line.to_string()));
+            }
+        }
+    }
+    shells
+}
+
+#[cfg(windows)]
+fn git_bash() -> Option<PathBuf> {
+    let mut roots: Vec<PathBuf> = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+        .iter()
+        .filter_map(|name| std::env::var_os(name).map(PathBuf::from))
+        .collect();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        roots.push(PathBuf::from(local).join("Programs"));
+    }
+    roots.into_iter().map(|root| root.join("Git").join("bin").join("bash.exe")).find(|bash| bash.is_file())
+}
+
+#[cfg(not(windows))]
+fn git_bash() -> Option<PathBuf> {
+    None
+}
+
+/// Whether WSL has a Linux distribution to open; wsl.exe alone only
+/// explains how to install one.
+#[cfg(windows)]
+fn wsl_installed() -> bool {
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegOpenKeyExW(key: isize, subkey: *const u16, options: u32, access: u32, result: *mut isize) -> i32;
+        fn RegQueryInfoKeyW(
+            key: isize,
+            class: *mut u16,
+            class_length: *mut u32,
+            reserved: *mut u32,
+            subkeys: *mut u32,
+            longest_subkey: *mut u32,
+            longest_class: *mut u32,
+            values: *mut u32,
+            longest_value_name: *mut u32,
+            longest_value: *mut u32,
+            security_descriptor: *mut u32,
+            time: *mut u64,
+        ) -> i32;
+        fn RegCloseKey(key: isize) -> i32;
+    }
+    const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+    const KEY_READ: u32 = 0x20019;
+    let path: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Lxss".encode_utf16().chain([0]).collect();
+    let mut key = 0;
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_READ, &mut key) } != 0 {
+        return false;
+    }
+    let mut subkeys = 0;
+    let none: *mut u32 = std::ptr::null_mut();
+    let found = unsafe { RegQueryInfoKeyW(key, none.cast(), none, none, &mut subkeys, none, none, none, none, none, none, none.cast()) } == 0;
+    unsafe { RegCloseKey(key) };
+    found && subkeys > 0
+}
+
+#[cfg(not(windows))]
+fn wsl_installed() -> bool {
+    false
+}
+
 const POWERSHELL_INTEGRATION: &str = "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch {}";
 
 pub fn resources_directory() -> Option<PathBuf> {
@@ -107,6 +232,9 @@ pub fn launch(config: &Config, working_directory: Option<PathBuf>, token: &str) 
     env.insert("TERM_PROGRAM_VERSION".to_string(), env!("CARGO_PKG_VERSION").to_string());
     env.insert("BRISA_LANGUAGE".to_string(), config.resolved_language().to_string());
     env.insert("BRISA_TOKEN".to_string(), token.to_string());
+    if let Some(file) = crate::sources::dirs_file() {
+        env.insert("BRISA_DIRS_FILE".to_string(), file.to_string_lossy().into_owned());
+    }
     if !cfg!(windows) {
         env.insert("SHELL".to_string(), program.clone());
         if std::env::var_os("LANG").is_none() && std::env::var_os("LC_ALL").is_none() {
@@ -182,6 +310,23 @@ pub fn launch(config: &Config, working_directory: Option<PathBuf>, token: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_editors_have_their_own_requests() {
+        assert_eq!(LineEditor::Zsh.sequence(EditorRequest::Menu), Some("\x1b[7774~"));
+        assert_eq!(LineEditor::Zsh.sequence(EditorRequest::History), None);
+        for request in [EditorRequest::Menu, EditorRequest::Answer, EditorRequest::Edit, EditorRequest::Copy, EditorRequest::History] {
+            let sequence = LineEditor::PowerShell.sequence(request).expect("PowerShell answers every request");
+            assert!(sequence.starts_with("\x1b[24;8~") && sequence.len() == "\x1b[24;8~".len() + 1);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_always_offers_its_own_shells() {
+        let shells: Vec<String> = available(false).into_iter().map(|(value, _)| value).collect();
+        assert!(shells.contains(&"powershell.exe".to_string()) && shells.contains(&"cmd.exe".to_string()));
+    }
 
     #[test]
     fn recognises_shells_by_file_name() {
