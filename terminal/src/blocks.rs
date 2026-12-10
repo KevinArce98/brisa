@@ -1,11 +1,6 @@
 use std::collections::BTreeMap;
 
-use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::{Column, Line, Point, Side};
-use alacritty_terminal::selection::{Selection, SelectionType};
-use alacritty_terminal::term::Term;
-use alacritty_terminal::term::cell::Flags;
-
+use crate::emulator::{Point, Screen};
 use crate::shell_stream::{ShellEvent, is_failure, parse_block_uri};
 
 const BLOCK_LIMIT: usize = 1000;
@@ -82,17 +77,8 @@ impl ShellState {
     }
 }
 
-pub fn row_block<T>(term: &Term<T>, line: Line) -> Option<u64> {
-    let row = &term.grid()[line];
-    (0..term.columns()).find_map(|column| {
-        let cell = &row[Column(column)];
-        cell.extra.as_ref()?;
-        parse_block_uri(cell.hyperlink()?.uri())
-    })
-}
-
-fn row_wraps<T>(term: &Term<T>, line: Line) -> bool {
-    term.grid()[line][term.grid().last_column()].flags.contains(Flags::WRAPLINE)
+pub fn row_block(term: &Screen, line: i32) -> Option<u64> {
+    (0..term.columns()).find_map(|column| parse_block_uri(term.cell(Point::new(line, column)).hyperlink()?.uri()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,18 +89,16 @@ pub enum RowKind {
     Unknown,
 }
 
-pub fn classify<T>(term: &Term<T>, from: Line, to: Line) -> Vec<(Line, RowKind)> {
-    let topmost = term.grid().topmost_line();
+pub fn classify(term: &Screen, from: i32, to: i32) -> Vec<(i32, RowKind)> {
     let mut start = from;
-    let limit = Line((from.0 - CONTEXT_SCAN).max(topmost.0));
+    let limit = (from - CONTEXT_SCAN).max(term.topmost_line());
     while start > limit && row_block(term, start).is_none() {
         start -= 1;
     }
     let mut kinds = Vec::new();
     let mut previous = RowKind::Unknown;
     let mut previous_wraps = false;
-    let mut line = start;
-    while line <= to {
+    for line in start..=to {
         let kind = match (row_block(term, line), previous) {
             (Some(block), _) => RowKind::Prompt(block),
             (None, RowKind::Prompt(block) | RowKind::Command(block)) if previous_wraps => RowKind::Command(block),
@@ -125,56 +109,43 @@ pub fn classify<T>(term: &Term<T>, from: Line, to: Line) -> Vec<(Line, RowKind)>
             kinds.push((line, kind));
         }
         previous = kind;
-        previous_wraps = row_wraps(term, line);
-        line += 1;
+        previous_wraps = term.wraps(line);
     }
     kinds
 }
 
-pub fn input_start<T>(term: &Term<T>) -> Option<(Line, usize)> {
-    let grid = term.grid();
-    let cursor = grid.cursor.point.line;
-    let limit = Line((cursor.0 - 50).max(grid.topmost_line().0));
-    let mut line = cursor;
-    while line >= limit {
-        let row = &grid[line];
+pub fn input_start(term: &Screen) -> Option<(i32, usize)> {
+    let cursor = term.cursor_point().line;
+    let limit = (cursor - 50).max(term.topmost_line());
+    (limit..=cursor).rev().find_map(|line| {
         let last = (0..term.columns()).rev().find(|&column| {
-            let cell = &row[Column(column)];
-            cell.extra.is_some() && cell.hyperlink().is_some_and(|link| parse_block_uri(link.uri()).is_some())
-        });
-        if let Some(column) = last {
-            return Some((line, column + 1));
-        }
-        line -= 1;
-    }
-    None
+            term.cell(Point::new(line, column)).hyperlink().is_some_and(|link| parse_block_uri(link.uri()).is_some())
+        })?;
+        Some((line, last + 1))
+    })
 }
 
-pub fn input_ending_at_cursor<T>(term: &Term<T>) -> Option<String> {
+pub fn input_ending_at_cursor(term: &Screen) -> Option<String> {
     let (line, column) = input_start(term)?;
-    let grid = term.grid();
-    let cursor = grid.cursor.point;
-    if cursor.line < line || cursor.line == line && cursor.column.0 < column || cursor.line.0 - line.0 > 20 {
+    let cursor = term.cursor_point();
+    if cursor.line < line || cursor.line == line && cursor.column < column || cursor.line - line > 20 {
         return None;
     }
     let columns = term.columns();
-    let blank = |cell: &alacritty_terminal::term::cell::Cell| cell.c == ' ' || cell.c == '\0';
-    if (cursor.column.0..columns).any(|index| !blank(&grid[cursor.line][Column(index)])) {
+    if (cursor.column..columns).any(|index| !term.cell(Point::new(cursor.line, index)).is_blank()) {
         return None;
     }
     let mut text = String::new();
-    let mut row = line;
     let mut start = column;
-    while row <= cursor.line {
-        let end = if row == cursor.line { cursor.column.0 } else { columns };
+    for row in line..=cursor.line {
+        let end = if row == cursor.line { cursor.column } else { columns };
         for index in start..end {
-            let cell = &grid[row][Column(index)];
-            if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
-                text.push(cell.c);
+            let cell = term.cell(Point::new(row, index));
+            if !cell.is_spacer() {
+                text.push(cell.character());
             }
         }
         start = 0;
-        row += 1;
     }
     Some(text)
 }
@@ -189,10 +160,10 @@ pub fn suggestion_for(typed: &str, history: &[String]) -> Option<String> {
     })
 }
 
-pub fn edit_sequence<T>(term: &Term<T>, prefix: &str, mode: char, anchor: (usize, usize), target: (usize, usize)) -> Option<String> {
+pub fn edit_sequence(term: &Screen, prefix: &str, mode: char, anchor: (usize, usize), target: (usize, usize)) -> Option<String> {
     let (line, column) = input_start(term)?;
-    let offset = term.grid().display_offset() as i32;
-    let row = |viewport: usize| (viewport as i32 - offset - line.0).clamp(-9999, 9999);
+    let offset = term.display_offset() as i32;
+    let row = |viewport: usize| (viewport as i32 - offset - line).clamp(-9999, 9999);
     Some(format!(
         "{prefix}{mode};{column};{};{};{};{};",
         row(anchor.0),
@@ -202,33 +173,27 @@ pub fn edit_sequence<T>(term: &Term<T>, prefix: &str, mode: char, anchor: (usize
     ))
 }
 
-pub fn word_range<T>(term: &Term<T>, line: usize, column: usize) -> Option<(usize, usize, usize)> {
-    let offset = term.grid().display_offset() as i32;
-    let point = Point::new(Line(line as i32 - offset), Column(column.min(term.grid().last_column().0)));
-    let range = Selection::new(SelectionType::Semantic, point, Side::Left).to_range(term)?;
-    (range.start.line == range.end.line).then(|| {
-        ((range.start.line.0 + offset) as usize, range.start.column.0, range.end.column.0 + 1)
-    })
+pub fn word_range(term: &Screen, line: usize, column: usize) -> Option<(usize, usize, usize)> {
+    let offset = term.display_offset() as i32;
+    let (start, end) = term.word_at(term.point_at(line, column.min(term.last_column())))?;
+    (start.line == end.line).then(|| ((start.line + offset) as usize, start.column, end.column + 1))
 }
 
-pub fn prompt_starts<T>(term: &Term<T>) -> Vec<Line> {
-    let grid = term.grid();
+pub fn prompt_starts(term: &Screen) -> Vec<i32> {
     let mut starts = Vec::new();
     let mut previous = None;
-    let mut line = grid.topmost_line();
-    while line <= grid.bottommost_line() {
+    for line in term.topmost_line()..=term.bottommost_line() {
         let block = row_block(term, line);
         if block.is_some() && block != previous {
             starts.push(line);
         }
         previous = block;
-        line += 1;
     }
     starts
 }
 
-pub fn prompt_target<T>(term: &Term<T>, upward: bool) -> Option<Line> {
-    let top = Line(-(term.grid().display_offset() as i32));
+pub fn prompt_target(term: &Screen, upward: bool) -> Option<i32> {
+    let top = -(term.display_offset() as i32);
     let starts = prompt_starts(term);
     if upward {
         starts.into_iter().rev().find(|line| *line < top)
@@ -237,37 +202,32 @@ pub fn prompt_target<T>(term: &Term<T>, upward: bool) -> Option<Line> {
     }
 }
 
-pub fn block_at<T>(term: &Term<T>, line: Line) -> Option<u64> {
+pub fn block_at(term: &Screen, line: i32) -> Option<u64> {
     match classify(term, line, line).first()?.1 {
         RowKind::Prompt(block) | RowKind::Command(block) | RowKind::Output(block) => Some(block),
         RowKind::Unknown => None,
     }
 }
 
-pub fn output_text<T>(term: &Term<T>, block: u64) -> Option<String> {
+pub fn output_text(term: &Screen, block: u64) -> Option<String> {
     let (first, last) = output_range(term, block)?;
-    let text = term.bounds_to_string(Point::new(first, Column(0)), Point::new(last, term.grid().last_column()));
+    let text = term.text(Point::new(first, 0), Point::new(last, term.last_column()));
     let trimmed = text.trim_end();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-pub fn output_range<T>(term: &Term<T>, block: u64) -> Option<(Line, Line)> {
-    let grid = term.grid();
-    let first_prompt = {
-        let mut line = grid.bottommost_line();
-        let mut found = None;
-        while line >= grid.topmost_line() {
-            match row_block(term, line) {
-                Some(owner) if owner == block => found = Some(line),
-                Some(owner) if owner < block => break,
-                _ => {}
-            }
-            line -= 1;
+pub fn output_range(term: &Screen, block: u64) -> Option<(i32, i32)> {
+    let bottom = term.bottommost_line();
+    let mut first_prompt = None;
+    for line in (term.topmost_line()..=bottom).rev() {
+        match row_block(term, line) {
+            Some(owner) if owner == block => first_prompt = Some(line),
+            Some(owner) if owner < block => break,
+            _ => {}
         }
-        found?
-    };
-    let rows = classify(term, first_prompt, grid.bottommost_line());
-    let output: Vec<Line> = rows
+    }
+    let rows = classify(term, first_prompt?, bottom);
+    let output: Vec<i32> = rows
         .iter()
         .take_while(|(_, kind)| !matches!(kind, RowKind::Prompt(owner) if *owner != block))
         .filter(|(_, kind)| *kind == RowKind::Output(block))
@@ -295,27 +255,11 @@ mod suggestion_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::emulator::Emulator;
     use crate::shell_stream::ShellFilter;
-    use alacritty_terminal::event::VoidListener;
-    use alacritty_terminal::term::Config;
-    use alacritty_terminal::vte::ansi::Processor;
     use std::sync::{Arc, Mutex};
 
-    struct Size(usize, usize);
-
-    impl Dimensions for Size {
-        fn total_lines(&self) -> usize {
-            self.1
-        }
-        fn screen_lines(&self) -> usize {
-            self.1
-        }
-        fn columns(&self) -> usize {
-            self.0
-        }
-    }
-
-    fn terminal(script: &[u8]) -> Term<VoidListener> {
+    fn terminal(script: &[u8]) -> Emulator {
         let geometry = crate::images::Geometry { columns: 20, lines: 8, cell_width: 10.0, cell_height: 20.0, scale: 1.0 };
         let mut filter = ShellFilter::new(
             "t".into(),
@@ -324,9 +268,8 @@ mod tests {
         );
         let mut filtered = Vec::new();
         filter.feed(script, &mut filtered);
-        let mut term = Term::new(Config::default(), &Size(20, 8), VoidListener);
-        let mut processor: Processor = Processor::new();
-        processor.advance(&mut term, &filtered);
+        let term = Emulator::headless(20, 8);
+        term.feed(&filtered);
         term
     }
 
@@ -335,7 +278,7 @@ mod tests {
     #[test]
     fn rows_are_classified_by_their_prompt_marks() {
         let term = terminal(SESSION);
-        let kinds: Vec<RowKind> = classify(&term, Line(0), Line(5)).into_iter().map(|(_, kind)| kind).collect();
+        let kinds: Vec<RowKind> = classify(&term.lock(), 0, 5).into_iter().map(|(_, kind)| kind).collect();
         assert_eq!(
             kinds,
             vec![
@@ -352,6 +295,7 @@ mod tests {
     #[test]
     fn output_text_spans_the_block() {
         let term = terminal(SESSION);
+        let term = term.lock();
         assert_eq!(output_text(&term, 1).as_deref(), Some("oops\nmore"));
         assert_eq!(output_text(&term, 2).as_deref(), Some("hi"));
         assert_eq!(output_text(&term, 3), None);
@@ -360,19 +304,19 @@ mod tests {
     #[test]
     fn prompts_are_found_for_navigation() {
         let term = terminal(SESSION);
-        assert_eq!(prompt_starts(&term), vec![Line(0), Line(3), Line(5)]);
+        assert_eq!(prompt_starts(&term.lock()), vec![0, 3, 5]);
     }
 
     #[test]
     fn input_starts_after_the_last_prompt_cell() {
         let term = terminal(SESSION);
-        assert_eq!(input_start(&term), Some((Line(5), 4)));
+        assert_eq!(input_start(&term.lock()), Some((5, 4)));
     }
 
     #[test]
     fn wrapped_commands_are_not_output() {
         let term = terminal(b"\x1b]133;A\x07$ \x1b]133;B\x07echo aaaaaaaaaaaaaaaaaaaaaaaa\r\n\x1b]133;C\x07aaaa\r\n");
-        let kinds: Vec<RowKind> = classify(&term, Line(0), Line(2)).into_iter().map(|(_, kind)| kind).collect();
+        let kinds: Vec<RowKind> = classify(&term.lock(), 0, 2).into_iter().map(|(_, kind)| kind).collect();
         assert_eq!(kinds, vec![RowKind::Prompt(1), RowKind::Command(1), RowKind::Output(1)]);
     }
 

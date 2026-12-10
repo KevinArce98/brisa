@@ -1,7 +1,4 @@
-use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point, Side};
-use alacritty_terminal::term::Term;
-use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
+use crate::emulator::{Match, Point, Regex, Screen};
 
 const COUNT_LIMIT: usize = 9999;
 
@@ -19,7 +16,7 @@ pub fn escape(query: &str) -> String {
 pub struct Search {
     pub query: String,
     pub editing: bool,
-    regex: Option<RegexSearch>,
+    regex: Option<Regex>,
     pub current: Option<Match>,
     pub index: usize,
     pub total: usize,
@@ -35,7 +32,7 @@ impl Search {
     }
 
     fn rebuild(&mut self) {
-        self.regex = if self.query.is_empty() { None } else { RegexSearch::new(&escape(&self.query)).ok() };
+        self.regex = if self.query.is_empty() { None } else { Regex::new(&escape(&self.query)) };
     }
 
     pub fn count_label(&self) -> String {
@@ -43,80 +40,59 @@ impl Search {
         format!("{}/{}", shown(self.index), shown(self.total))
     }
 
-    fn recount<T>(&mut self, term: &Term<T>) {
+    fn recount(&mut self, term: &Screen) {
         let Some(regex) = self.regex.as_mut() else {
             (self.index, self.total) = (0, 0);
             return;
         };
-        let grid = term.grid();
-        let top = Point::new(grid.topmost_line(), Column(0));
-        let end = Point::new(grid.bottommost_line(), grid.last_column());
-        let mut count = |until: Point| RegexIter::new(top, until, Direction::Right, term, regex).take(COUNT_LIMIT + 1).count();
+        let top = Point::new(term.topmost_line(), 0);
+        let end = Point::new(term.bottommost_line(), term.last_column());
+        let mut count = |until: Point| term.matches(regex, top, until).take(COUNT_LIMIT + 1).count();
         self.total = count(end);
         self.index = self.current.as_ref().map_or(0, |current| count(*current.end()));
     }
 
-    pub fn set_query<T>(&mut self, term: &Term<T>, query: String) {
+    pub fn set_query(&mut self, term: &Screen, query: String) {
         self.query = query;
         self.rebuild();
         self.current = self.regex.as_mut().and_then(|regex| {
-            let bottom = Line(term.screen_lines() as i32 - 1 - term.grid().display_offset() as i32);
-            term.search_next(regex, Point::new(bottom, term.grid().last_column()), Direction::Left, Side::Right, None)
+            let bottom = term.screen_lines() as i32 - 1 - term.display_offset() as i32;
+            term.search(regex, Point::new(bottom, term.last_column()), true)
         });
         self.recount(term);
     }
 
-    pub fn step<T>(&mut self, term: &Term<T>, upward: bool) {
+    pub fn step(&mut self, term: &Screen, upward: bool) {
         let Some(regex) = self.regex.as_mut() else { return };
-        let grid = term.grid();
         let origin = match (&self.current, upward) {
-            (Some(current), true) => current.start().sub(term, Boundary::None, 1),
-            (Some(current), false) => current.end().add(term, Boundary::None, 1),
-            (None, true) => Point::new(grid.bottommost_line(), grid.last_column()),
-            (None, false) => Point::new(grid.topmost_line(), Column(0)),
+            (Some(current), true) => term.previous_point(*current.start()),
+            (Some(current), false) => term.next_point(*current.end()),
+            (None, true) => Point::new(term.bottommost_line(), term.last_column()),
+            (None, false) => Point::new(term.topmost_line(), 0),
         };
-        let direction = if upward { Direction::Left } else { Direction::Right };
-        let side = if upward { Side::Right } else { Side::Left };
-        if let Some(found) = term.search_next(regex, origin, direction, side, None) {
+        if let Some(found) = term.search(regex, origin, upward) {
             self.current = Some(found);
         }
         self.recount(term);
     }
 
-    pub fn visible<T>(&mut self, term: &Term<T>) -> Vec<Match> {
+    pub fn visible(&mut self, term: &Screen) -> Vec<Match> {
         let Some(regex) = self.regex.as_mut() else { return Vec::new() };
-        let offset = term.grid().display_offset() as i32;
-        let top = Point::new(Line(-offset), Column(0));
-        let bottom = Point::new(Line(term.screen_lines() as i32 - 1 - offset), term.grid().last_column());
-        RegexIter::new(top, bottom, Direction::Right, term, regex).take(2000).collect()
+        let offset = term.display_offset() as i32;
+        let top = Point::new(-offset, 0);
+        let bottom = Point::new(term.screen_lines() as i32 - 1 - offset, term.last_column());
+        term.matches(regex, top, bottom).take(2000).collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alacritty_terminal::event::VoidListener;
-    use alacritty_terminal::term::Config;
-    use alacritty_terminal::vte::ansi::Processor;
+    use crate::emulator::Emulator;
 
-    struct Size(usize, usize);
-
-    impl Dimensions for Size {
-        fn total_lines(&self) -> usize {
-            self.1
-        }
-        fn screen_lines(&self) -> usize {
-            self.1
-        }
-        fn columns(&self) -> usize {
-            self.0
-        }
-    }
-
-    fn terminal(text: &str) -> Term<VoidListener> {
-        let mut term = Term::new(Config::default(), &Size(20, 6), VoidListener);
-        let mut processor: Processor = Processor::new();
-        processor.advance(&mut term, text.as_bytes());
+    fn terminal(text: &str) -> Emulator {
+        let term = Emulator::headless(20, 6);
+        term.feed(text.as_bytes());
         term
     }
 
@@ -129,16 +105,18 @@ mod tests {
     #[test]
     fn counts_matches_and_starts_at_the_bottom() {
         let term = terminal("foo one\r\nbar\r\nFoo two\r\nfoo.three");
+        let term = term.lock();
         let mut search = Search::new();
         search.set_query(&term, "foo".into());
         assert_eq!(search.total, 3);
         assert_eq!(search.index, 3);
-        assert_eq!(search.current.as_ref().map(|found| found.start().line), Some(Line(3)));
+        assert_eq!(search.current.as_ref().map(|found| found.start().line), Some(3));
     }
 
     #[test]
     fn stepping_moves_up_and_down_with_wraparound() {
         let term = terminal("foo one\r\nbar\r\nfoo two\r\nfoo three");
+        let term = term.lock();
         let mut search = Search::new();
         search.set_query(&term, "foo".into());
         search.step(&term, true);
@@ -152,6 +130,7 @@ mod tests {
     #[test]
     fn uppercase_queries_are_case_sensitive_and_dots_are_literal() {
         let term = terminal("foo one\r\nFoo two\r\nfooXthree\r\nfoo.three");
+        let term = term.lock();
         let mut search = Search::new();
         search.set_query(&term, "Foo".into());
         assert_eq!(search.total, 1);
@@ -161,21 +140,22 @@ mod tests {
 
     #[test]
     fn huge_match_counts_still_start_at_the_bottom() {
-        let mut term = Term::new(Config::default(), &Size(20, 1200), VoidListener);
-        let mut processor: Processor = Processor::new();
-        processor.advance(&mut term, "a a a a a a a a a a\r\n".repeat(1199).as_bytes());
-        processor.advance(&mut term, b"a last");
+        let term = Emulator::headless(20, 1200);
+        term.feed("a a a a a a a a a a\r\n".repeat(1199).as_bytes());
+        term.feed(b"a last");
+        let term = term.lock();
         let mut search = Search::new();
         search.set_query(&term, "last".into());
         assert_eq!(search.count_label(), "1/1");
         search.set_query(&term, "a".into());
-        assert_eq!(search.current.as_ref().map(|found| found.start().line), Some(Line(1199)));
+        assert_eq!(search.current.as_ref().map(|found| found.start().line), Some(1199));
         assert_eq!(search.count_label(), "9999+/9999+");
     }
 
     #[test]
     fn empty_queries_find_nothing() {
         let term = terminal("anything");
+        let term = term.lock();
         let mut search = Search::new();
         search.set_query(&term, String::new());
         assert_eq!((search.total, search.index), (0, 0));

@@ -1,11 +1,7 @@
-use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use alacritty_terminal::event::{OnResize, WindowSize};
-use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite};
 use base64::Engine;
-use polling::{Event, PollMode, Poller};
 
 use crate::images::{self, Geometry, ImageStore};
 
@@ -543,97 +539,6 @@ impl ShellFilter {
         !self.token.is_empty()
             && token.len() == self.token.len()
             && token.bytes().zip(self.token.bytes()).fold(0, |difference, (a, b)| difference | (a ^ b)) == 0
-    }
-}
-
-pub type ShellSink = Box<dyn Fn(Vec<ShellEvent>) + Send>;
-
-pub struct FilteredReader {
-    pty: tty::Pty,
-    filter: ShellFilter,
-    raw: Vec<u8>,
-    pending: Vec<u8>,
-    offset: usize,
-    sink: ShellSink,
-}
-
-impl Read for FilteredReader {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        loop {
-            if self.offset < self.pending.len() {
-                let count = buffer.len().min(self.pending.len() - self.offset);
-                buffer[..count].copy_from_slice(&self.pending[self.offset..self.offset + count]);
-                self.offset += count;
-                return Ok(count);
-            }
-            let got = self.pty.reader().read(&mut self.raw)?;
-            if got == 0 {
-                return Ok(0);
-            }
-            self.pending.clear();
-            self.offset = 0;
-            self.filter.feed(&self.raw[..got], &mut self.pending);
-            let events = self.filter.take_events();
-            if !events.is_empty() {
-                (self.sink)(events);
-            }
-        }
-    }
-}
-
-pub struct FilteredPty {
-    reader: FilteredReader,
-}
-
-impl FilteredPty {
-    pub fn new(pty: tty::Pty, filter: ShellFilter, sink: ShellSink) -> Self {
-        Self {
-            reader: FilteredReader {
-                pty,
-                filter,
-                raw: vec![0; 64 * 1024],
-                pending: Vec::new(),
-                offset: 0,
-                sink,
-            },
-        }
-    }
-}
-
-impl EventedReadWrite for FilteredPty {
-    type Reader = FilteredReader;
-    type Writer = <tty::Pty as EventedReadWrite>::Writer;
-
-    unsafe fn register(&mut self, poll: &Arc<Poller>, interest: Event, mode: PollMode) -> io::Result<()> {
-        unsafe { self.reader.pty.register(poll, interest, mode) }
-    }
-
-    fn reregister(&mut self, poll: &Arc<Poller>, interest: Event, mode: PollMode) -> io::Result<()> {
-        self.reader.pty.reregister(poll, interest, mode)
-    }
-
-    fn deregister(&mut self, poll: &Arc<Poller>) -> io::Result<()> {
-        self.reader.pty.deregister(poll)
-    }
-
-    fn reader(&mut self) -> &mut Self::Reader {
-        &mut self.reader
-    }
-
-    fn writer(&mut self) -> &mut Self::Writer {
-        self.reader.pty.writer()
-    }
-}
-
-impl EventedPty for FilteredPty {
-    fn next_child_event(&mut self) -> Option<ChildEvent> {
-        self.reader.pty.next_child_event()
-    }
-}
-
-impl OnResize for FilteredPty {
-    fn on_resize(&mut self, window_size: WindowSize) {
-        self.reader.pty.on_resize(window_size);
     }
 }
 

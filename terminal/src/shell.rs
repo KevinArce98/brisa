@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use alacritty_terminal::tty::{Options, Shell};
-
 use crate::config::Config;
+use crate::emulator::Command;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellKind {
@@ -216,7 +215,7 @@ pub fn kind(config: &Config) -> ShellKind {
     ShellKind::of(&program(config))
 }
 
-pub fn launch(config: &Config, working_directory: Option<PathBuf>, token: &str) -> Options {
+pub fn launch(config: &Config, working_directory: Option<PathBuf>, token: &str) -> Command {
     let program = program(config);
     let kind = ShellKind::of(&program);
     let mut env = HashMap::new();
@@ -291,14 +290,7 @@ pub fn launch(config: &Config, working_directory: Option<PathBuf>, token: &str) 
         .filter(|directory| directory.is_dir())
         .or(home);
 
-    Options {
-        shell: Some(Shell::new(program, args)),
-        working_directory,
-        drain_on_exit: false,
-        env,
-        #[cfg(windows)]
-        escape_args: true,
-    }
+    Command { program, args, working_directory, env }
 }
 
 #[cfg(test)]

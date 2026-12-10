@@ -1,17 +1,15 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use alacritty_terminal::index::Side;
-use alacritty_terminal::term::TermMode;
-
 use crate::blocks::{self, ShellState};
+use crate::emulator::{GridSize, Scroll, Side};
 use crate::frame::CellMetrics;
 use crate::input::MouseButton;
 use crate::layout::{PaneId, Rect};
 use crate::menu::Menu;
 use crate::search::Search;
 use crate::shell::{EditorRequest, LineEditor, ShellKind};
-use crate::terminal::{GridSize, Session};
+use crate::terminal::Session;
 
 #[derive(Default)]
 pub struct Mouse {
@@ -150,8 +148,8 @@ impl Pane {
         let term = self.session.term.lock();
         let typed = blocks::input_ending_at_cursor(&term)?;
         let rest = blocks::suggestion_for(&typed, history)?;
-        let point = term.grid().cursor.point;
-        Some((point.line.0.max(0) as usize, point.column.0, rest))
+        let point = term.cursor_point();
+        Some((point.line.max(0) as usize, point.column, rest))
     }
 
     pub fn copy_editor_selection(&self) -> bool {
@@ -168,8 +166,8 @@ impl Pane {
             return false;
         }
         let term = self.session.term.lock();
-        let mode = *term.mode();
-        term.grid().display_offset() == 0 && !mode.intersects(TermMode::MOUSE_MODE | TermMode::ALT_SCREEN)
+        let mode = term.mode();
+        term.display_offset() == 0 && !mode.mouse_reporting() && !mode.alt_screen
     }
 
     pub fn shell_edit(&self, mode: char, anchor: (usize, usize), target: (usize, usize)) -> bool {
@@ -188,7 +186,7 @@ impl Pane {
             return false;
         }
         let clear = self.session.kind.clear_line();
-        self.session.term.lock().scroll_display(alacritty_terminal::grid::Scroll::Bottom);
+        self.session.term.lock().scroll(Scroll::Bottom);
         self.session.write(format!("{clear}{command}\r").into_bytes());
         true
     }
@@ -197,7 +195,7 @@ impl Pane {
         if text.chars().any(char::is_control) {
             return false;
         }
-        self.session.term.lock().scroll_display(alacritty_terminal::grid::Scroll::Bottom);
+        self.session.term.lock().scroll(Scroll::Bottom);
         self.session.write(text.as_bytes().to_vec());
         true
     }

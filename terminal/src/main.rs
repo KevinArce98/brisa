@@ -4,6 +4,7 @@ mod access;
 mod app;
 mod blocks;
 mod config;
+mod emulator;
 mod form;
 mod frame;
 mod images;

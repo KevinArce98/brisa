@@ -1,9 +1,9 @@
-use alacritty_terminal::term::TermMode;
 use winit::event::{ElementState, KeyEvent, Modifiers};
 use winit::keyboard::{Key, ModifiersKeyState, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use crate::config::OptionAsMeta;
+use crate::emulator::Mode;
 use crate::layout::Direction;
 use crate::menu::MenuKey;
 
@@ -188,10 +188,10 @@ fn modifier_parameter(chord: Chord, meta: bool) -> u8 {
     1 + chord.shift as u8 + (meta as u8) * 2 + (chord.ctrl as u8) * 4
 }
 
-fn cursor_key(letter: char, parameter: u8, mode: TermMode) -> Vec<u8> {
+fn cursor_key(letter: char, parameter: u8, mode: Mode) -> Vec<u8> {
     if parameter > 1 {
         format!("\x1b[1;{parameter}{letter}").into_bytes()
-    } else if mode.contains(TermMode::APP_CURSOR) {
+    } else if mode.app_cursor {
         format!("\x1bO{letter}").into_bytes()
     } else {
         format!("\x1b[{letter}").into_bytes()
@@ -260,7 +260,7 @@ fn with_meta(meta: bool, mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-pub fn encode_key(event: &KeyEvent, chord: Chord, meta: bool, mode: TermMode) -> Option<Vec<u8>> {
+pub fn encode_key(event: &KeyEvent, chord: Chord, meta: bool, mode: Mode) -> Option<Vec<u8>> {
     if event.state != ElementState::Pressed {
         return None;
     }
@@ -268,7 +268,7 @@ pub fn encode_key(event: &KeyEvent, chord: Chord, meta: bool, mode: TermMode) ->
         return None;
     }
     let parameter = modifier_parameter(chord, meta);
-    let kitty = mode.intersects(TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC);
+    let kitty = mode.kitty_keys();
     let alt_gr = cfg!(windows) && chord.ctrl && chord.alt;
     if let Key::Named(named) = &event.logical_key {
         if kitty {
@@ -365,7 +365,7 @@ pub fn mouse_report(
     column: usize,
     line: usize,
     chord: Chord,
-    mode: TermMode,
+    mode: Mode,
 ) -> Option<Vec<u8>> {
     let mut code: u8 = match button {
         MouseButton::Left => 0,
@@ -386,7 +386,7 @@ pub fn mouse_report(
     if chord.ctrl {
         code += 16;
     }
-    if mode.contains(TermMode::SGR_MOUSE) {
+    if mode.sgr_mouse {
         let suffix = if pressed { 'M' } else { 'm' };
         return Some(format!("\x1b[<{code};{};{}{suffix}", column + 1, line + 1).into_bytes());
     }
@@ -424,23 +424,23 @@ mod tests {
 
     #[test]
     fn cursor_keys_follow_application_mode() {
-        assert_eq!(cursor_key('A', 1, TermMode::empty()), b"\x1b[A");
-        assert_eq!(cursor_key('A', 1, TermMode::APP_CURSOR), b"\x1bOA");
-        assert_eq!(cursor_key('D', 5, TermMode::APP_CURSOR), b"\x1b[1;5D");
+        assert_eq!(cursor_key('A', 1, Mode::default()), b"\x1b[A");
+        assert_eq!(cursor_key('A', 1, Mode { app_cursor: true, ..Mode::default() }), b"\x1bOA");
+        assert_eq!(cursor_key('D', 5, Mode { app_cursor: true, ..Mode::default() }), b"\x1b[1;5D");
     }
 
     #[test]
     fn sgr_mouse_reports_one_based_cells() {
         let chord = Chord::default();
-        let press = mouse_report(MouseButton::Left, true, false, 0, 4, chord, TermMode::SGR_MOUSE);
+        let press = mouse_report(MouseButton::Left, true, false, 0, 4, chord, Mode { sgr_mouse: true, ..Mode::default() });
         assert_eq!(press.unwrap(), b"\x1b[<0;1;5M");
-        let release = mouse_report(MouseButton::Left, false, false, 9, 0, chord, TermMode::SGR_MOUSE);
+        let release = mouse_report(MouseButton::Left, false, false, 9, 0, chord, Mode { sgr_mouse: true, ..Mode::default() });
         assert_eq!(release.unwrap(), b"\x1b[<0;10;1m");
     }
 
     #[test]
     fn legacy_mouse_release_uses_button_three() {
-        let release = mouse_report(MouseButton::Right, false, false, 0, 0, Chord::default(), TermMode::empty());
+        let release = mouse_report(MouseButton::Right, false, false, 0, 0, Chord::default(), Mode::default());
         assert_eq!(release.unwrap(), vec![0x1b, b'[', b'M', 35, 33, 33]);
     }
 

@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use crate::emulator::{Point, Screen};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Url(String),
@@ -146,35 +148,28 @@ impl GridText {
     }
 }
 
-pub fn grid_text<T>(term: &alacritty_terminal::term::Term<T>, line: i32) -> GridText {
-    use alacritty_terminal::grid::Dimensions;
-    use alacritty_terminal::index::{Column, Line};
-    use alacritty_terminal::term::cell::Flags;
-
-    let grid = term.grid();
-    let top = grid.topmost_line().0;
-    let bottom = grid.bottommost_line().0;
-    let last = grid.last_column();
-    let wraps = |row: i32| grid[Line(row)][last].flags.contains(Flags::WRAPLINE);
+pub fn grid_text(term: &Screen, line: i32) -> GridText {
+    let top = term.topmost_line();
+    let bottom = term.bottommost_line();
     let mut first = line.clamp(top, bottom);
-    while first > top && wraps(first - 1) {
+    while first > top && term.wraps(first - 1) {
         first -= 1;
     }
     let mut end = line.clamp(top, bottom);
-    while end < bottom && wraps(end) {
+    while end < bottom && term.wraps(end) {
         end += 1;
     }
     let mut text = String::new();
     let mut cells = Vec::new();
     for row in first..=end {
-        for column in 0..=last.0 {
-            let cell = &grid[Line(row)][Column(column)];
-            if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+        for column in 0..=term.last_column() {
+            let cell = term.cell(Point::new(row, column));
+            if cell.is_spacer() {
                 continue;
             }
-            text.push(cell.c);
+            text.push(cell.character());
             cells.push((row, column));
-            for extra in cell.zerowidth().into_iter().flatten() {
+            for extra in cell.zerowidth() {
                 text.push(*extra);
                 cells.push((row, column));
             }
@@ -229,26 +224,9 @@ mod tests {
 
     #[test]
     fn wrapped_rows_join_and_wide_characters_map_to_their_cells() {
-        use alacritty_terminal::event::VoidListener;
-        use alacritty_terminal::grid::Dimensions;
-        use alacritty_terminal::term::{Config, Term};
-        use alacritty_terminal::vte::ansi::Processor;
-
-        struct Size;
-        impl Dimensions for Size {
-            fn total_lines(&self) -> usize {
-                4
-            }
-            fn screen_lines(&self) -> usize {
-                4
-            }
-            fn columns(&self) -> usize {
-                10
-            }
-        }
-        let mut term = Term::new(Config::default(), &Size, VoidListener);
-        let mut processor: Processor = Processor::new();
-        processor.advance(&mut term, "漢 see https://x.io/abc".as_bytes());
+        let term = crate::emulator::Emulator::headless(10, 4);
+        term.feed("漢 see https://x.io/abc".as_bytes());
+        let term = term.lock();
         let text = grid_text(&term, 1);
         assert!(text.text.starts_with("漢 see https://x.io/abc"), "{:?}", text.text);
         assert_eq!(text.cells[1], (0, 2));
