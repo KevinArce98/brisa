@@ -137,8 +137,6 @@ pub struct App {
     relaunch: bool,
     memory: update::Memory,
     session_due: Option<Instant>,
-    /// Shell history for the suggestions Brisa draws in PowerShell, read on
-    /// first use and again after each command.
     suggestion_history: Option<(Option<PathBuf>, Vec<String>)>,
     keymap: Keymap,
     started: Instant,
@@ -1561,13 +1559,12 @@ impl App {
         let meta = input::alt_is_meta(&window.modifiers, option_as_meta);
         let Some(pane) = window.focused_pane_mut() else { return };
         let tab_key = matches!(event.logical_key, Key::Named(NamedKey::Tab)) && chord == Chord::default();
-        if tab_key && completion_menu && !broadcast && pane.menu.is_none() && pane.request_menu(EditorRequest::Menu, random_text(8)) {
+        if tab_key && completion_menu && !broadcast && pane.menu.is_none() && pane.request_menu(EditorRequest::CompletionMenu, random_text(8)) {
             return;
         }
-        // zsh binds its own history search; PSReadLine's is replaced by Brisa's menu.
         let history_key =
             input::key_name(&event) == Some(input::KeyName::Char("r".to_string())) && chord == Chord { ctrl: true, ..Chord::default() };
-        if history_key && !broadcast && pane.menu.is_none() && pane.request_menu(EditorRequest::History, random_text(8)) {
+        if history_key && !broadcast && pane.menu.is_none() && pane.request_menu(EditorRequest::HistoryMenu, random_text(8)) {
             return;
         }
         let accept_key = matches!(event.logical_key, Key::Named(NamedKey::ArrowRight | NamedKey::End)) && chord == Chord::default();
@@ -2151,7 +2148,7 @@ impl App {
         });
         window.menu_geometry = menu_geometry;
         let suggestion = focused_id.and_then(|focused| {
-            let pane = window.panes.get(&focused).filter(|pane| pane.suggests())?;
+            let pane = window.panes.get(&focused).filter(|pane| pane.draws_suggestions())?;
             let file = pane.shell.history_file.clone();
             if self.suggestion_history.as_ref().is_none_or(|(loaded, _)| *loaded != file) {
                 let history = file.as_deref().map(sources::history_from).unwrap_or_else(sources::history);
@@ -3281,10 +3278,8 @@ impl App {
             Entry::Separator,
             Entry::item(pick("Cerrar panel", "Close Pane"), keys(Action::ClosePane), PopupCommand::Action(Action::ClosePane)),
         ]);
-        // macOS reaches these from the menu bar; Windows and Linux have no menu bar,
-        // so without them here people never find Settings or the command palette
-        // (which holds everything else the macOS menus offer).
-        if !cfg!(target_os = "macos") {
+        let has_menu_bar = cfg!(target_os = "macos");
+        if !has_menu_bar {
             entries.extend([
                 Entry::Separator,
                 Entry::item(pick("Nueva pestaña", "New Tab"), keys(Action::NewTab), PopupCommand::Action(Action::NewTab)),
@@ -3920,8 +3915,6 @@ impl App {
             window.window.set_window_level(WindowLevel::AlwaysOnTop);
             #[cfg(target_os = "macos")]
             crate::macos::configure_quick(&window.window);
-            // A title bar and invisible resize borders would push it past the
-            // screen edge and over the taskbar; the hotkey shows and hides it.
             #[cfg(windows)]
             window.window.set_decorations(false);
         }
@@ -4519,8 +4512,6 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 self.update_link_hover(id);
             }
-            // winit replays keys still held when a window gains focus, such as
-            // the quick terminal's own hotkey; they were not typed here.
             WindowEvent::KeyboardInput { is_synthetic: true, .. } => {}
             WindowEvent::KeyboardInput { event, .. } => self.keyboard(event_loop, id, event),
             WindowEvent::Ime(ime) => {

@@ -145,7 +145,6 @@ pub fn history() -> Vec<String> {
     history_from(&file)
 }
 
-/// Recent commands in a history file, newest first.
 pub fn history_from(file: &std::path::Path) -> Vec<String> {
     let Ok(mut handle) = std::fs::File::open(file) else { return Vec::new() };
     let size = handle.metadata().map(|metadata| metadata.len()).unwrap_or(0);
@@ -186,7 +185,6 @@ pub fn parse_folders(text: &str, now: u64) -> Vec<PathBuf> {
     entries.into_iter().take(FOLDER_LIMIT).map(|(_, directory)| PathBuf::from(directory)).collect()
 }
 
-/// The folders the shell integrations record for `z`, also offered by the palette.
 pub fn dirs_file() -> Option<PathBuf> {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
