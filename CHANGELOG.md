@@ -4,7 +4,15 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- PowerShell on Windows gets what zsh has: gray suggestions from history (Right or End accepts them), the Tab completion menu, history search in a menu with Ctrl+R, clicking to move the cursor and double-clicking to select a word, Brisa's prompt with the git branch and the last command's duration when the prompt is still PowerShell's default one, `z` to jump to frequent folders and `imgcat`. PowerShell 7 and newer PSReadLine versions keep their own suggestions.
+- Pick the shell for new tabs in Settings > Behavior: Windows PowerShell, PowerShell 7, Command Prompt, Git Bash or WSL on Windows, and the shells in `/etc/shells` on macOS and Linux.
+- New Tab, Command Palette and Settings in the right-click menu on Windows and Linux, which have no menu bar.
+
 ### Fixed
+
+- The quick terminal on Windows no longer goes under the taskbar or past the screen edge, and no longer types the last key of its hotkey.
 
 - Shift+Enter inserts a new line in Claude Code and other programs that use the kitty keyboard protocol, instead of sending the prompt. Brisa now answers when a program asks for the protocol and then reports Enter, Tab and Backspace with modifiers, Escape, and Ctrl or Alt shortcuts the way the protocol defines. Programs that do not ask for it, such as zsh and vim, get the same keys as before.
 

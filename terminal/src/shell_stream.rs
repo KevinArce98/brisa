@@ -34,6 +34,9 @@ pub enum ShellEvent {
     Request(Request),
     Menu { token: String, items: Vec<String> },
     Region(bool),
+    /// The shell's line editor answers Brisa's key requests (brisa.ps1);
+    /// `suggest` asks Brisa to draw history suggestions itself, from `history`.
+    Editor { suggest: bool, history: Option<PathBuf> },
     Directory(PathBuf),
     Notify { title: Option<String>, body: String },
     Progress(Option<Progress>),
@@ -485,6 +488,14 @@ impl ShellFilter {
         match kind {
             "prompt" => self.events.push(ShellEvent::AtPrompt),
             "region" => self.events.push(ShellEvent::Region(rest == "1")),
+            "editor" => {
+                let mut fields = rest.split(';');
+                if self.authentic(fields.next().unwrap_or_default()) && fields.next() == Some("powershell") {
+                    let suggest = fields.next() == Some("suggest");
+                    let history = fields.next().map(crate::menu::decode).filter(|path| !path.is_empty()).map(PathBuf::from);
+                    self.events.push(ShellEvent::Editor { suggest, history });
+                }
+            }
             "menu" => {
                 let mut fields = rest.split(';');
                 let token = fields.next().unwrap_or_default();
@@ -758,6 +769,20 @@ mod tests {
         let mut tokenless = super::tests::filter("");
         run(&mut tokenless, &[b"\x1b]7770;command;;ls\x07"]);
         assert!(tokenless.take_events().is_empty());
+    }
+
+    #[test]
+    fn only_the_session_can_announce_its_line_editor() {
+        let mut filter = filter("secret");
+        run(&mut filter, &[b"\x1b]7770;editor;forged;powershell;suggest;\x07\x1b]7770;editor;secret;bash\x07"]);
+        assert!(filter.take_events().is_empty());
+        run(&mut filter, &[b"\x1b]7770;editor;secret;powershell;suggest;C:\\Users\\me\\h%3Bistory.txt\x07"]);
+        assert_eq!(
+            filter.take_events(),
+            vec![ShellEvent::Editor { suggest: true, history: Some(PathBuf::from("C:\\Users\\me\\h;istory.txt")) }]
+        );
+        run(&mut filter, &[b"\x1b]7770;editor;secret;powershell;;\x07"]);
+        assert_eq!(filter.take_events(), vec![ShellEvent::Editor { suggest: false, history: None }]);
     }
 
     #[test]

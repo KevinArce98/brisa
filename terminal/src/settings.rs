@@ -21,6 +21,7 @@ pub enum Key {
     TabPosition,
     AlwaysShowTabBar,
     Language,
+    Shell,
     RestoreSession,
     RestoreScrollback,
     ClickMovesCursor,
@@ -98,6 +99,19 @@ fn number(key: Key, label: String, value: f32, range: (f32, f32), step: f32, suf
         label,
         field: Field::Number { value, min: range.0, max: range.1, step, decimals: 0, suffix: suffix.to_string() },
     }
+}
+
+/// Config values for the shell choice: automatic, the shells found on this
+/// computer, and a custom one from config.json that is none of them.
+fn shell_values(config: &Config, spanish: bool) -> Vec<(String, String)> {
+    let automatic = pick(spanish, "Automático", "Automatic");
+    let mut values = vec![(String::new(), automatic)];
+    values.extend(crate::shell::available(spanish));
+    let current = config.shell.trim();
+    if !current.is_empty() && !values.iter().any(|(value, _)| value.eq_ignore_ascii_case(current)) {
+        values.push((current.to_string(), current.to_string()));
+    }
+    values
 }
 
 fn family_values(config: &Config, families: &[String]) -> Vec<String> {
@@ -276,6 +290,18 @@ pub fn pages(config: &Config, spanish: bool, families: &[String], keymap: &Keyma
             LANGUAGES.iter().map(|(_, es, en)| pick(spanish, es, en)).collect(),
             LANGUAGES.iter().position(|(key, ..)| *key == config.language).unwrap_or(0),
         ),
+        Line::Heading("Shell".to_string()),
+        {
+            let shells = shell_values(config, spanish);
+            let current = config.shell.trim();
+            let selected = shells.iter().position(|(value, _)| value.eq_ignore_ascii_case(current)).unwrap_or(0);
+            choice(
+                Key::Shell,
+                pick(spanish, "Shell para pestañas nuevas", "Shell for new tabs"),
+                shells.into_iter().map(|(_, label)| label).collect(),
+                selected,
+            )
+        },
         Line::Heading(pick(spanish, "Sesión", "Session")),
         toggle(Key::RestoreSession, pick(spanish, "Restaurar pestañas y carpetas al abrir", "Restore tabs and folders on launch"), config.restore_session),
     ];
@@ -597,6 +623,13 @@ pub fn apply(config: &mut Config, key: &Key, change: Change, families: &[String]
             let Some((language, ..)) = index.and_then(|index| LANGUAGES.get(index)) else { return (Effect::Rejected, Vec::new()) };
             config.language = language.to_string();
             (Effect::Theme, saved(vec![("language", config.language.clone().into())]))
+        }
+        Key::Shell => {
+            let Some((shell, _)) = index.and_then(|index| shell_values(config, false).into_iter().nth(index)) else {
+                return (Effect::Rejected, Vec::new());
+            };
+            config.shell = shell;
+            (Effect::Saved, saved(vec![("shell", config.shell.clone().into())]))
         }
         Key::RestoreSession => {
             config.restore_session = flag.unwrap_or(true);
