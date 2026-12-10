@@ -2,7 +2,9 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0-beta.2] - 2026-12-10
+
+Second beta of Brisa 1.0, focused on Windows: PowerShell gets what zsh has, Windows and Linux get an in-window menu, and fixes found on a real Windows 11 machine.
 
 ### Added
 
@@ -11,10 +13,16 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 - New Tab, Command Palette and Settings in the right-click menu on Windows and Linux, which have no menu bar.
 - On Windows and Linux, a menu button at the end of the tab bar opens Brisa's menus (Brisa, Shell, Edit, View and Window), with the same items and shortcuts as the macOS menu bar. Submenus open on hover or with the arrow keys. The tab bar now always shows on these systems, because it holds the button.
 
+### Changed
+
+- The cursor stops blinking after 15 seconds without input. While it blinks, macOS keeps about 90 MB of window buffers for Brisa, so an idle window now uses about 55 MB instead of 150 MB. Typing, clicking or switching panes starts the blink again.
+
 ### Fixed
 
+- On Windows, Brisa no longer opens a blank window that stops responding at first launch, and no console windows flash. Translucent windows show the Windows 11 acrylic background instead of a washed-out white, title bars follow the theme, and `brisa.exe` has Brisa's icon.
+- On Windows, PowerShell gets command blocks, failed-command marks, jumping between commands, Run Last Command Again, notifications and tab titles with the folder name, and new tabs and splits open in the current folder. Commands Brisa types for you no longer show stray `^E^U` characters.
+- The default quick terminal shortcut no longer shows a warning at every launch when another app already uses it.
 - The quick terminal on Windows no longer goes under the taskbar or past the screen edge, and no longer types the last key of its hotkey.
-
 - Shift+Enter inserts a new line in Claude Code and other programs that use the kitty keyboard protocol, instead of sending the prompt. Brisa now answers when a program asks for the protocol and then reports Enter, Tab and Backspace with modifiers, Escape, and Ctrl or Alt shortcuts the way the protocol defines. Programs that do not ask for it, such as zsh and vim, get the same keys as before.
 
 ## [1.0.0-beta.1] - 2026-12-09
@@ -123,6 +131,7 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
+[1.0.0-beta.2]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.1
 [0.6.0]: https://github.com/KevinArce98/brisa/releases/tag/v0.6.0
 [0.5.2]: https://github.com/KevinArce98/brisa/releases/tag/v0.5.2
