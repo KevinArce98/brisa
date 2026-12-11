@@ -3,26 +3,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::event::{EventListener, WindowSize};
-use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
-use alacritty_terminal::sync::FairMutex;
-use alacritty_terminal::term::{Config, Term};
-use alacritty_terminal::tty::{self, Options, Shell};
-
 use crate::blocks;
+use crate::emulator::{Command, Emulator, GridSize, Pty, Settings};
 use crate::images::{Geometry, ImageStore};
 use crate::menu::{self, Candidate, Menu, MenuKey, MenuOutcome};
-use crate::shell_stream::{FilteredPty, ShellEvent, ShellFilter};
-use crate::terminal::GridSize;
+use crate::shell_stream::{ShellEvent, ShellFilter};
 
 const RESOURCES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/resources");
 const COLUMNS: usize = 64;
 const LINES: usize = 16;
-
-#[derive(Clone)]
-struct Quiet;
-
-impl EventListener for Quiet {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct LineState {
@@ -76,8 +65,8 @@ struct Setup<'a> {
 }
 
 struct Harness {
-    term: Arc<FairMutex<Term<Quiet>>>,
-    sender: EventLoopSender,
+    term: Emulator,
+    pty: Pty,
     events: Arc<Mutex<Vec<ShellEvent>>>,
     home: PathBuf,
     state_file: PathBuf,
@@ -113,30 +102,28 @@ impl Harness {
         .into_iter()
         .map(|(key, value)| (key.to_string(), value))
         .collect();
-        let options = Options {
-            shell: Some(Shell::new(zsh.to_string_lossy().into_owned(), vec!["-l".to_string()])),
+        let command = Command {
+            program: zsh.to_string_lossy().into_owned(),
+            args: vec!["-l".to_string()],
             working_directory: Some(setup.directory.map(Path::to_path_buf).unwrap_or_else(|| home.clone())),
-            drain_on_exit: false,
             env,
         };
         let size = GridSize { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0 };
-        let window = WindowSize { num_lines: LINES as u16, num_cols: COLUMNS as u16, cell_width: 8, cell_height: 16 };
-        let term = Arc::new(FairMutex::new(Term::new(Config::default(), &size, Quiet)));
-        let pty = tty::new(&options, window, 0).ok()?;
+        let term = Emulator::new(&Settings::default(), size, |_| {});
         let geometry = Geometry { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0, scale: 1.0 };
-        let filter = ShellFilter::new(
+        let mut filter = ShellFilter::new(
             "harness".to_string(),
             Arc::new(Mutex::new(geometry)),
             Arc::new(Mutex::new(ImageStore::default())),
         );
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink_events = events.clone();
-        let sink = Box::new(move |batch: Vec<ShellEvent>| sink_events.lock().unwrap().extend(batch));
-        let pty = FilteredPty::new(pty, filter, sink);
-        let event_loop = EventLoop::new(term.clone(), Quiet, pty, false, false).ok()?;
-        let sender = event_loop.channel();
-        event_loop.spawn();
-        let harness = Self { term, sender, events, home, state_file };
+        let sink = Box::new(move |input: &[u8], output: &mut Vec<u8>| {
+            filter.feed(input, output);
+            sink_events.lock().unwrap().extend(filter.take_events());
+        });
+        let pty = term.spawn(command, size, 0, sink).ok()?;
+        let harness = Self { term, pty, events, home, state_file };
         harness.wait_for_prompt().then_some(harness)
     }
 
@@ -148,7 +135,7 @@ impl Harness {
     }
 
     fn write(&self, text: &str) {
-        let _ = self.sender.send(Msg::Input(text.as_bytes().to_vec().into()));
+        self.pty.write(text.as_bytes().to_vec());
     }
 
     fn replace_input(&self, text: &str) {
@@ -197,9 +184,8 @@ impl Harness {
     }
 
     fn cursor(&self) -> (usize, usize) {
-        let term = self.term.lock();
-        let point = term.grid().cursor.point;
-        (point.column.0, point.line.0.max(0) as usize)
+        let point = self.term.lock().cursor_point();
+        (point.column, point.line.max(0) as usize)
     }
 
     fn enter(&self, text: &str) -> usize {
@@ -267,7 +253,7 @@ impl Harness {
 
 impl Drop for Harness {
     fn drop(&mut self) {
-        let _ = self.sender.send(Msg::Shutdown);
+        self.pty.shutdown();
         let _ = std::fs::remove_dir_all(&self.home);
     }
 }

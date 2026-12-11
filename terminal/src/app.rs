@@ -3,12 +3,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::event::Event as TermEvent;
-use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Line, Point, Side};
-use alacritty_terminal::selection::{Selection, SelectionType};
-use alacritty_terminal::term::TermMode;
-use alacritty_terminal::vte::ansi::{ClearMode, Handler};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, Ime, KeyEvent, Modifiers, MouseButton as WinitButton, MouseScrollDelta, WindowEvent};
@@ -18,6 +12,7 @@ use winit::window::{CursorIcon, Theme as WindowTheme, UserAttentionType, Window,
 
 use crate::blocks;
 use crate::config::{Config, QuickPosition};
+use crate::emulator::{self, Event as TermEvent, Mode, Point, Scroll, SelectionKind, Side};
 use crate::frame::{self, CellMetrics, FrameInput};
 use crate::input::{self, Action, Chord, MouseButton};
 use crate::layout::{Axis, PaneId};
@@ -101,8 +96,8 @@ fn shell_escape(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 
-fn report_without_button(report: &[u8], mode: TermMode) -> Vec<u8> {
-    if mode.contains(TermMode::SGR_MOUSE) {
+fn report_without_button(report: &[u8], mode: Mode) -> Vec<u8> {
+    if mode.sgr_mouse {
         let text = String::from_utf8_lossy(report);
         if let Some(rest) = text.strip_prefix("\x1b[<") {
             if let Some((_, tail)) = rest.split_once(';') {
@@ -1004,8 +999,8 @@ impl App {
             if let Some(pane) = window.panes.get_mut(&id) {
                 {
                     let mut term = pane.session.term.lock();
-                    term.scroll_display(Scroll::Bottom);
-                    term.selection = None;
+                    term.scroll(Scroll::Bottom);
+                    term.clear_selection();
                 }
                 pane.session.write(bytes.clone());
             }
@@ -1022,7 +1017,7 @@ impl App {
 
     fn selection_text(&self, window_id: WindowId) -> Option<String> {
         let pane = self.windows.get(&window_id)?.focused_pane()?;
-        pane.session.term.lock().selection_to_string()
+        pane.session.term.lock().selection_text()
     }
 
     fn paste(&mut self, window_id: WindowId, text: Option<String>) {
@@ -1033,7 +1028,7 @@ impl App {
             .windows
             .get(&window_id)
             .and_then(BrisaWindow::focused_pane)
-            .is_some_and(|pane| pane.session.term.lock().mode().contains(TermMode::ALT_SCREEN));
+            .is_some_and(|pane| pane.session.term.lock().mode().alt_screen);
         if self.config.confirm_risky_paste && !alternate {
             let spanish = self.spanish();
             if let Some(risk) = crate::paste::assess(&text, spanish) {
@@ -1059,9 +1054,9 @@ impl App {
             if let Some(pane) = window.panes.get_mut(&id) {
                 let bracketed = {
                     let mut term = pane.session.term.lock();
-                    term.selection = None;
-                    term.scroll_display(Scroll::Bottom);
-                    term.mode().contains(TermMode::BRACKETED_PASTE)
+                    term.clear_selection();
+                    term.scroll(Scroll::Bottom);
+                    term.mode().bracketed_paste
                 };
                 pane.session.write(input::paste_bytes(&text, bracketed));
             }
@@ -1083,7 +1078,7 @@ impl App {
                 let text = self.selection_text(id);
                 if self.copy_text(text) {
                     if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
-                        pane.session.term.lock().selection = None;
+                        pane.session.term.lock().clear_selection();
                     }
                 } else {
                     self.write_input(id, b"\x03".to_vec());
@@ -1092,13 +1087,7 @@ impl App {
             Action::Paste => self.paste(id, None),
             Action::SelectAll => {
                 if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
-                    let mut term = pane.session.term.lock();
-                    let grid = term.grid();
-                    let start = Point::new(grid.topmost_line(), Column(0));
-                    let end = Point::new(grid.bottommost_line(), grid.last_column());
-                    let mut selection = Selection::new(SelectionType::Simple, start, Side::Left);
-                    selection.update(end, Side::Right);
-                    term.selection = Some(selection);
+                    pane.session.term.lock().select_all();
                 }
             }
             Action::Clear => {
@@ -1108,9 +1097,9 @@ impl App {
                     pane.failed_unseen = false;
                     let alternate = {
                         let mut term = pane.session.term.lock();
-                        term.clear_screen(ClearMode::Saved);
-                        term.selection = None;
-                        term.mode().contains(TermMode::ALT_SCREEN)
+                        term.clear_scrollback();
+                        term.clear_selection();
+                        term.mode().alt_screen
                     };
                     if !alternate {
                         pane.session.write(&b"\x0c"[..]);
@@ -1229,7 +1218,7 @@ impl App {
                             let mut term = pane.session.term.lock();
                             search.step(&term, action == Action::FindPrevious);
                             if let Some(found) = search.current.clone() {
-                                term.scroll_to_point(*found.start());
+                                term.scroll_to(*found.start());
                             }
                         }
                         Some(search) => search.editing = true,
@@ -1336,7 +1325,7 @@ impl App {
                         Action::ScrollTop => Scroll::Top,
                         _ => Scroll::Bottom,
                     };
-                    pane.session.term.lock().scroll_display(scroll);
+                    pane.session.term.lock().scroll(scroll);
                 }
             }
             Action::PreviousPrompt | Action::NextPrompt => {
@@ -1344,11 +1333,11 @@ impl App {
                     let mut term = pane.session.term.lock();
                     match blocks::prompt_target(&term, action == Action::PreviousPrompt) {
                         Some(line) => {
-                            let target = (-line.0).max(0);
-                            let current = term.grid().display_offset() as i32;
-                            term.scroll_display(Scroll::Delta(target - current));
+                            let target = (-line).max(0);
+                            let current = term.display_offset() as i32;
+                            term.scroll(Scroll::Delta(target - current));
                         }
-                        None if action == Action::NextPrompt => term.scroll_display(Scroll::Bottom),
+                        None if action == Action::NextPrompt => term.scroll(Scroll::Bottom),
                         None => {}
                     }
                 }
@@ -1372,7 +1361,7 @@ impl App {
                     };
                     match (pane.shell.at_prompt, pane.shell.last_command().or(fallback)) {
                         (true, Some(command)) => {
-                            pane.session.term.lock().scroll_display(Scroll::Bottom);
+                            pane.session.term.lock().scroll(Scroll::Bottom);
                             pane.session.write(format!("{clear}{command}\r").into_bytes());
                         }
                         _ => crate::secure::beep(),
@@ -1519,7 +1508,7 @@ impl App {
                         },
                     }
                     if let Some(found) = search.current.clone() {
-                        term.scroll_to_point(*found.start());
+                        term.scroll_to(*found.start());
                     }
                     return;
                 }
@@ -1575,7 +1564,7 @@ impl App {
                 return;
             }
         }
-        let mode = *pane.session.term.lock().mode();
+        let mode = pane.session.term.lock().mode();
         if let Some(bytes) = input::encode_key(&event, chord, meta, mode) {
             self.write_input(id, bytes);
         }
@@ -1759,7 +1748,7 @@ impl App {
                 let reporting = window
                     .panes
                     .get(&pane_id)
-                    .is_some_and(|pane| pane.session.term.lock().mode().intersects(TermMode::MOUSE_MODE));
+                    .is_some_and(|pane| pane.session.term.lock().mode().mouse_reporting());
                 if !reporting || chord.shift {
                     self.focus_pane(id, pane_id);
                     let entries = self.pane_menu(id, pane_id);
@@ -1803,8 +1792,8 @@ impl App {
         let redraw = window.window.clone();
         let Some(pane) = window.panes.get_mut(&pane_id) else { return };
         let (line, column, side) = pane.cell_at(x as f64, y as f64, padding);
-        let mode = *pane.session.term.lock().mode();
-        let reporting = mode.intersects(TermMode::MOUSE_MODE) && !chord.shift;
+        let mode = pane.session.term.lock().mode();
+        let reporting = mode.mouse_reporting() && !chord.shift;
         let mapped = match button {
             WinitButton::Left => Some(MouseButton::Left),
             WinitButton::Middle => Some(MouseButton::Middle),
@@ -1826,16 +1815,14 @@ impl App {
         redraw.request_redraw();
 
         if pressed {
-            let has_selection = pane.session.term.lock().selection.as_ref().is_some_and(|selection| !selection.is_empty());
+            let has_selection = pane.session.term.lock().has_selection();
             if chord.shift {
                 if (pane.region_active || !has_selection) && pane.shell_edit('e', (line, column), (line, column)) {
                     return;
                 }
                 let mut term = pane.session.term.lock();
-                let point = Point::new(Line(line as i32 - term.grid().display_offset() as i32), Column(column));
-                if let Some(selection) = term.selection.as_mut() {
-                    selection.update(point, side);
-                }
+                let point = term.point_at(line, column);
+                term.extend_selection(point, side);
                 return;
             }
             let now = Instant::now();
@@ -1847,15 +1834,14 @@ impl App {
             pane.mouse.press = Some((line, column));
             pane.mouse.dragged = false;
             let kind = match pane.mouse.clicks {
-                2 => SelectionType::Semantic,
-                3 => SelectionType::Lines,
-                _ => SelectionType::Simple,
+                2 => SelectionKind::Word,
+                3 => SelectionKind::Lines,
+                _ => SelectionKind::Simple,
             };
             let word = {
                 let mut term = pane.session.term.lock();
-                let offset = term.grid().display_offset() as i32;
-                let point = Point::new(Line(line as i32 - offset), Column(column));
-                term.selection = Some(Selection::new(kind, point, side));
+                let point = term.point_at(line, column);
+                term.select(kind, point, side);
                 blocks::word_range(&term, line, column)
             };
             pane.mouse.selecting = true;
@@ -1876,10 +1862,11 @@ impl App {
         pane.mouse.selecting = false;
         let has_selection = {
             let mut term = pane.session.term.lock();
-            if term.selection.as_ref().is_some_and(Selection::is_empty) {
-                term.selection = None;
+            let has_selection = term.has_selection();
+            if !has_selection {
+                term.clear_selection();
             }
-            term.selection.is_some()
+            has_selection
         };
         if let Some(start) = pane.mouse.press.take() {
             let plain = chord == Chord::default();
@@ -1897,7 +1884,7 @@ impl App {
             }
         }
         if copy_on_select && has_selection {
-            let text = pane.session.term.lock().selection_to_string();
+            let text = pane.session.term.lock().selection_text();
             self.copy_text(text);
         }
     }
@@ -2002,17 +1989,15 @@ impl App {
                 pane.mouse.dragged = true;
             }
             let mut term = pane.session.term.lock();
-            let point = Point::new(Line(line as i32 - term.grid().display_offset() as i32), Column(column));
-            if let Some(selection) = term.selection.as_mut() {
-                selection.update(point, side);
-            }
+            let point = term.point_at(line, column);
+            term.extend_selection(point, side);
             redraw.request_redraw();
             return;
         }
-        let mode = *pane.session.term.lock().mode();
+        let mode = pane.session.term.lock().mode();
         let motion_wanted = match pane.mouse.reported_button {
-            Some(_) => mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION),
-            None => mode.contains(TermMode::MOUSE_MOTION),
+            Some(_) => mode.mouse_drag || mode.mouse_motion,
+            None => mode.mouse_motion,
         };
         if motion_wanted && !chord.shift {
             let button = pane.mouse.reported_button.unwrap_or(MouseButton::Left);
@@ -2054,17 +2039,17 @@ impl App {
         if whole == 0 {
             return;
         }
-        let mode = *pane.session.term.lock().mode();
+        let mode = pane.session.term.lock().mode();
         let (line, column, _) = pane.cell_at(x as f64, y as f64, padding);
-        if mode.intersects(TermMode::MOUSE_MODE) && !chord.shift {
+        if mode.mouse_reporting() && !chord.shift {
             let button = if whole > 0 { MouseButton::WheelUp } else { MouseButton::WheelDown };
             for _ in 0..whole.unsigned_abs() {
                 if let Some(bytes) = input::mouse_report(button, true, false, column, line, chord, mode) {
                     pane.session.write(bytes);
                 }
             }
-        } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) && !chord.shift {
-            let key: &[u8] = match (whole > 0, mode.contains(TermMode::APP_CURSOR)) {
+        } else if mode.alt_screen && mode.alternate_scroll && !chord.shift {
+            let key: &[u8] = match (whole > 0, mode.app_cursor) {
                 (true, true) => b"\x1bOA",
                 (true, false) => b"\x1b[A",
                 (false, true) => b"\x1bOB",
@@ -2072,7 +2057,7 @@ impl App {
             };
             pane.session.write(key.repeat(whole.unsigned_abs() as usize));
         } else {
-            pane.session.term.lock().scroll_display(Scroll::Delta(whole));
+            pane.session.term.lock().scroll(Scroll::Delta(whole));
             redraw.request_redraw();
         }
     }
@@ -2176,7 +2161,7 @@ impl App {
         }
         if let Some(link) = window.link.clone() {
             if let Some((_, _, frame)) = frames.iter().find(|(pane_id, _, _)| *pane_id == link.pane) {
-                let offset = window.panes.get(&link.pane).map_or(0, |pane| pane.session.term.lock().grid().display_offset() as i32);
+                let offset = window.panes.get(&link.pane).map_or(0, |pane| pane.session.term.lock().display_offset() as i32);
                 window::link_underline(window, &link, frame, offset, &mut overlay);
             }
         }
@@ -2230,7 +2215,7 @@ impl App {
                 let query = format!("{}{text}", search.query);
                 search.set_query(&term, query);
                 if let Some(found) = search.current.clone() {
-                    term.scroll_to_point(*found.start());
+                    term.scroll_to(*found.start());
                 }
                 return;
             }
@@ -2398,10 +2383,10 @@ impl App {
                     eprintln!("brisa: cannot save {}: {error}", toggle.key());
                 }
                 if toggle == Toggle::ClipboardRead {
-                    let options = crate::terminal::term_config(&self.config);
+                    let options = crate::terminal::settings(&self.config);
                     for window in self.windows.values() {
                         for pane in window.panes.values() {
-                            pane.session.term.lock().set_options(options.clone());
+                            pane.session.term.lock().configure(&options);
                         }
                     }
                 }
@@ -2580,10 +2565,10 @@ impl App {
             }
         }
         if terminal_changed {
-            let options = crate::terminal::term_config(&self.config);
+            let options = crate::terminal::settings(&self.config);
             for window in self.windows.values() {
                 for pane in window.panes.values() {
-                    pane.session.term.lock().set_options(options.clone());
+                    pane.session.term.lock().configure(&options);
                 }
             }
         }
@@ -2955,10 +2940,9 @@ impl App {
         let pane = window.panes.get(&pane_id)?;
         let (line, column, _) = pane.cell_at(x as f64, y as f64, window.padding());
         let term = pane.session.term.lock();
-        let grid_line = line as i32 - term.grid().display_offset() as i32;
-        let row = &term.grid()[Line(grid_line)];
-        if let Some(link) = row[Column(column)].hyperlink().filter(|link| !link.uri().starts_with("brisa:")) {
-            let same = |index: usize| row[Column(index)].hyperlink().as_ref() == Some(&link);
+        let grid_line = term.point_at(line, column).line;
+        if let Some(link) = term.cell(Point::new(grid_line, column)).hyperlink().filter(|link| !link.uri().starts_with("brisa:")) {
+            let same = |index: usize| term.cell(Point::new(grid_line, index)).hyperlink().as_ref() == Some(&link);
             let mut start = column;
             while start > 0 && same(start - 1) {
                 start -= 1;
@@ -3204,7 +3188,7 @@ impl App {
         let Some(window) = self.windows.get(&id) else { return Vec::new() };
         let Some(pane) = window.panes.get(&pane_id) else { return Vec::new() };
         let (x, y) = (window.cursor.x as f32, window.cursor.y as f32);
-        let has_selection = pane.session.term.lock().selection.as_ref().is_some_and(|selection| !selection.is_empty());
+        let has_selection = pane.session.term.lock().has_selection();
         let mut entries = vec![
             Entry::item(pick("Copiar", "Copy"), keys(Action::Copy), PopupCommand::Action(Action::Copy)).disabled(!has_selection),
             Entry::item(pick("Pegar", "Paste"), keys(Action::Paste), PopupCommand::Action(Action::Paste)),
@@ -3230,10 +3214,10 @@ impl App {
         let (line, _, _) = pane.cell_at(x as f64, y as f64, window.padding());
         let block = {
             let term = pane.session.term.lock();
-            if term.mode().contains(TermMode::ALT_SCREEN) {
+            if term.mode().alt_screen {
                 None
             } else {
-                let grid_line = Line(line as i32 - term.grid().display_offset() as i32);
+                let grid_line = term.point_at(line, 0).line;
                 blocks::block_at(&term, grid_line).map(|block| (block, blocks::output_text(&term, block)))
             }
         };
@@ -3313,7 +3297,7 @@ impl App {
             PopupCommand::RunAgain(pane_id, command) => {
                 if let Some(pane) = self.windows.get(&id).and_then(|window| window.panes.get(&pane_id)) {
                     if pane.shell.at_prompt && !command.is_empty() {
-                        pane.session.term.lock().scroll_display(Scroll::Bottom);
+                        pane.session.term.lock().scroll(Scroll::Bottom);
                         pane.session.write(format!("{}{command}\r", pane.session.kind.clear_line()).into_bytes());
                     }
                 }
@@ -3322,10 +3306,7 @@ impl App {
                 if let Some(pane) = self.windows.get(&id).and_then(|window| window.panes.get(&pane_id)) {
                     let mut term = pane.session.term.lock();
                     if let Some((first, last)) = blocks::output_range(&term, block) {
-                        let end = term.grid().last_column();
-                        let mut selection = Selection::new(SelectionType::Lines, Point::new(first, Column(0)), Side::Left);
-                        selection.update(Point::new(last, end), Side::Right);
-                        term.selection = Some(selection);
+                        term.select_lines(first, last);
                     }
                 }
             }
@@ -3527,10 +3508,10 @@ impl App {
                 }
             }
             settings::Effect::Terminal => {
-                let options = crate::terminal::term_config(&self.config);
+                let options = crate::terminal::settings(&self.config);
                 for window in self.windows.values() {
                     for pane in window.panes.values() {
-                        pane.session.term.lock().set_options(options.clone());
+                        pane.session.term.lock().configure(&options);
                     }
                     window.window.request_redraw();
                 }
@@ -4053,22 +4034,22 @@ impl App {
         let clipboard_read = self.config.clipboard_read;
         let bell_style = self.config.bell.clone();
         match event {
-            TermEvent::ClipboardStore(_, text) => {
+            TermEvent::ClipboardStore(text) => {
                 self.copy_text(Some(text));
                 return;
             }
-            TermEvent::ClipboardLoad(_, format) => {
+            TermEvent::ClipboardLoad(reply) => {
                 let text = if clipboard_read {
                     self.clipboard.as_mut().and_then(|clipboard| clipboard.get_text().ok()).unwrap_or_default()
                 } else {
                     String::new()
                 };
                 if let Some(pane) = self.pane(pane_id) {
-                    pane.session.write(format(&text).into_bytes());
+                    pane.session.write(reply.answer(text).into_bytes());
                 }
                 return;
             }
-            TermEvent::ChildExit(_) | TermEvent::Exit => {
+            TermEvent::Exit => {
                 self.close_pane(event_loop, pane_id);
                 return;
             }
@@ -4104,21 +4085,15 @@ impl App {
                 }
             }
             TermEvent::PtyWrite(text) => pane.session.write(text.into_bytes()),
-            TermEvent::ColorRequest(index, format) => {
-                let colors = *pane.session.term.lock().colors();
+            TermEvent::ColorRequest(index, reply) => {
+                let colors = pane.session.term.lock().palette();
                 let color = frame::indexed_color(index, &colors, &theme);
-                let reply = format(alacritty_terminal::vte::ansi::Rgb { r: color.r, g: color.g, b: color.b });
-                pane.session.write(reply.into_bytes());
+                let answer = reply.answer(emulator::Rgb { r: color.r, g: color.g, b: color.b });
+                pane.session.write(answer.into_bytes());
             }
-            TermEvent::TextAreaSizeRequest(format) => {
-                let size = pane.session.size;
-                let reply = format(alacritty_terminal::event::WindowSize {
-                    num_lines: size.lines as u16,
-                    num_cols: size.columns as u16,
-                    cell_width: size.cell_width as u16,
-                    cell_height: size.cell_height as u16,
-                });
-                pane.session.write(reply.into_bytes());
+            TermEvent::TextAreaSizeRequest(reply) => {
+                let answer = reply.answer(pane.session.size);
+                pane.session.write(answer.into_bytes());
             }
             TermEvent::Bell => {
                 if matches!(bell_style.as_str(), "sound" | "both") {
@@ -4236,7 +4211,7 @@ impl App {
                             pane.region_active = false;
                         }
                         if at_prompt {
-                            pane.session.term.lock().set_cursor_style(None);
+                            pane.session.term.lock().reset_cursor_style();
                         }
                         let seconds = pane.shell.apply(event);
                         if at_prompt {
@@ -4485,8 +4460,8 @@ impl ApplicationHandler<UserEvent> for App {
                 if let Some(pane) = window.focused_pane_mut() {
                     let report = {
                         let mut term = pane.session.term.lock();
-                        term.is_focused = focused;
-                        term.mode().contains(TermMode::FOCUS_IN_OUT)
+                        term.set_focused(focused);
+                        term.mode().focus_reports
                     };
                     if report {
                         pane.session.write(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] });

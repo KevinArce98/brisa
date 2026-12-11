@@ -1,11 +1,8 @@
 use std::path::PathBuf;
 
-use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::{Column, Line, Point};
-use alacritty_terminal::term::Term;
-use alacritty_terminal::term::TermMode;
 use serde::{Deserialize, Serialize};
 
+use crate::emulator::{Point, Screen};
 use crate::layout::{Axis, Node, PaneId};
 
 const SAVED_LINES: usize = 3000;
@@ -148,14 +145,13 @@ pub fn restored_text(saved: &str, spanish: bool) -> String {
     format!("{}\r\n\x1b[2m── {note} ──\x1b[0m\r\n", safe.replace('\n', "\r\n"))
 }
 
-pub fn screen_text<T>(term: &Term<T>) -> Option<String> {
-    if term.mode().contains(TermMode::ALT_SCREEN) {
+pub fn screen_text(term: &Screen) -> Option<String> {
+    if term.mode().alt_screen {
         return None;
     }
-    let grid = term.grid();
-    let bottom = grid.bottommost_line();
-    let top = Line((bottom.0 - SAVED_LINES as i32 + 1).max(grid.topmost_line().0));
-    let text = term.bounds_to_string(Point::new(top, Column(0)), Point::new(bottom, grid.last_column()));
+    let bottom = term.bottommost_line();
+    let top = (bottom - SAVED_LINES as i32 + 1).max(term.topmost_line());
+    let text = term.text(Point::new(top, 0), Point::new(bottom, term.last_column()));
     let mut lines: Vec<&str> = text.split('\n').collect();
     while lines.last().is_some_and(|line| line.trim().is_empty()) {
         lines.pop();
