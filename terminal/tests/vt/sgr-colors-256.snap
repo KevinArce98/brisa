@@ -1,0 +1,14 @@
+size 40x5
+cursor 1,20 block steady
+modes alternate-scroll
+line 0 "abcdefg"
+  0 fg=0
+  1 fg=15
+  2 fg=16
+  3 fg=196
+  4 fg=231
+  5 fg=232
+  6 fg=255
+line 1 "blue bg orange colon"
+  0-6 bg=21
+  8-19 fg=208

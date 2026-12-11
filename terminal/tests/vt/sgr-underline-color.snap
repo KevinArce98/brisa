@@ -1,0 +1,8 @@
+size 40x5
+cursor 1,10 block steady
+modes alternate-scroll
+line 0 "red line plain"
+  0-7 underline-color=196 underline
+  8-13 underline
+line 1 "green curl"
+  0-9 underline-color=#00ff00 underline

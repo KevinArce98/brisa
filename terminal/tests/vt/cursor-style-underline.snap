@@ -1,0 +1,5 @@
+size 20x4
+cursor 0,9 underline steady
+modes alternate-scroll
+event cursor blinking change
+line 0 "underline"

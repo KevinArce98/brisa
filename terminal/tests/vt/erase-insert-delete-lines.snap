@@ -1,0 +1,7 @@
+size 10x6
+cursor 0,0 block steady
+modes alternate-scroll
+line 0 "1"
+line 1 "2"
+line 3 "3"
+line 5 "6"

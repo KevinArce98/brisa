@@ -1,0 +1,41 @@
+size 40x6
+cursor 4,8 block steady
+modes alternate-scroll
+line 0 "krgybmcw."
+  0 fg=0
+  1 fg=1
+  2 fg=2
+  3 fg=3
+  4 fg=4
+  5 fg=5
+  6 fg=6
+  7 fg=7
+line 1 "krgybmcw."
+  0 fg=8
+  1 fg=9
+  2 fg=10
+  3 fg=11
+  4 fg=12
+  5 fg=13
+  6 fg=14
+  7 fg=15
+line 2 "krgybmcw."
+  0 bg=0
+  1 bg=1
+  2 bg=2
+  3 bg=3
+  4 bg=4
+  5 bg=5
+  6 bg=6
+  7 bg=7
+line 3 "krgybmcw."
+  0 bg=8
+  1 bg=9
+  2 bg=10
+  3 bg=11
+  4 bg=12
+  5 bg=13
+  6 bg=14
+  7 bg=15
+line 4 "bold red"
+  0-7 fg=1 bold

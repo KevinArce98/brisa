@@ -1,0 +1,4 @@
+size 20x4
+cursor 0,6 hidden steady
+modes alternate-scroll
+line 0 "hidden"

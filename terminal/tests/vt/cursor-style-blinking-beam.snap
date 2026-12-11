@@ -1,0 +1,5 @@
+size 20x4
+cursor 0,4 beam blinking
+modes alternate-scroll
+event cursor blinking change
+line 0 "beam"

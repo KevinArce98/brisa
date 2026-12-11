@@ -1,0 +1,6 @@
+size 10x5
+cursor 2,6 block steady
+modes alternate-scroll
+line 0 "012345678F"
+line 1 "0123456789" wraps
+line 2 "ABCDEF"

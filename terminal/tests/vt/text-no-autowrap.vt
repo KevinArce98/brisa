@@ -1,0 +1,5 @@
+#size 10x5
+\e[?7l
+0123456789ABCDEF\r\n
+\e[?7h
+0123456789ABCDEF

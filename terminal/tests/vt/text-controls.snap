@@ -1,0 +1,10 @@
+size 20x5
+cursor 4,2 block steady
+modes alternate-scroll
+event bell
+line -1 "aX"
+line 0 "one"
+line 1 "   two"
+line 2 "      three"
+line 3 "nulledbell"
+line 4 "CR"

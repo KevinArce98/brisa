@@ -1,0 +1,3 @@
+#size 40x5
+\e[4;58;5;196mred line\e[59m plain\e[24m\r\n
+\e[4:3;58:2::0:255:0mgreen curl\e[0m

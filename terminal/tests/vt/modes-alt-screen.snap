@@ -1,0 +1,5 @@
+size 20x4
+cursor 2,6 block steady
+modes alt-screen alternate-scroll
+line 1 "alternate"
+line 2 "second"

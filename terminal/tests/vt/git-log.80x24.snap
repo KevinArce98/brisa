@@ -1,0 +1,277 @@
+size 80x24
+cursor 23,0 block steady
+modes alternate-scroll
+line -59 "*   81397f8 (tag: v1.0.0-beta.2, origin/main, origin/HEAD, main, claude/windows-" wraps
+  4-12 fg=3
+  13-30 fg=3 bold
+  31-32 fg=3
+  33-43 fg=1 bold
+  44-45 fg=3
+  46-56 fg=1 bold
+  57-58 fg=3
+  59-62 fg=2 bold
+  63-64 fg=3
+  65-79 fg=2 bold
+line -58 "signing-31251b, claude/wayland-quick-terminal-4ee113, claude/bash-parity-a581bf)" wraps
+  0-13 fg=2 bold
+  14-15 fg=3
+  16-51 fg=2 bold
+  52-53 fg=3
+  54-78 fg=2 bold
+  79 fg=3
+line -57 " Merge pull request #22 from KevinArce98/release-1.0.0-beta.2"
+line -56 "|\\"
+  0 fg=1
+  1 fg=2
+line -55 "| * 14f4c98 (origin/release-1.0.0-beta.2, release-1.0.0-beta.2) Release 1.0.0-be" wraps
+  0 fg=1
+  4-12 fg=3
+  13-39 fg=1 bold
+  40-41 fg=3
+  42-61 fg=2 bold
+  62 fg=3
+line -54 "ta.2"
+line -53 "|/"
+  0-1 fg=1
+line -52 "*   651ad60 Merge pull request #21 from KevinArce98/chore/drop-pr19-comments"
+  4-10 fg=3
+line -51 "|\\"
+  0 fg=3
+  1 fg=4
+line -50 "| * ba0ccf1 (origin/chore/drop-pr19-comments, chore/drop-pr19-comments) Remove t" wraps
+  0 fg=3
+  4-12 fg=3
+  13-43 fg=1 bold
+  44-45 fg=3
+  46-69 fg=2 bold
+  70 fg=3
+line -49 "he code comments added with PowerShell parity"
+line -48 "* |   a118f16 Merge pull request #20 from KevinArce98/feat/window-menu"
+  2 fg=4
+  6-12 fg=3
+line -47 "|\\ \\"
+  0 fg=4
+  1 fg=6
+  3 fg=4
+line -46 "| |/"
+  0 fg=4
+  2 fg=6
+  3 fg=4
+line -45 "|/|"
+  0-1 fg=4
+  2 fg=6
+line -44 "| *   0a86e66 (origin/feat/window-menu, feat/window-menu) Merge remote-tracking" wraps
+  0 fg=4
+  6-14 fg=3
+  15-37 fg=1 bold
+  38-39 fg=3
+  40-55 fg=2 bold
+  56 fg=3
+line -43 "branch 'origin/main' into feat/window-menu"
+line -42 "| |\\"
+  0 fg=4
+  2 fg=1 bold
+  3 fg=4
+line -41 "| |/"
+  0 fg=4
+  2 fg=1 bold
+  3 fg=4
+line -40 "|/|"
+  0-1 fg=4
+  2 fg=1 bold
+line -39 "* |   5d5b7b1 (claude/hungry-jemison-97cbfe) Merge pull request #19 from KevinAr" wraps
+  2 fg=1 bold
+  6-14 fg=3
+  15-42 fg=2 bold
+  43 fg=3
+line -38 "ce98/feat/windows-parity"
+line -37 "|\\ \\"
+  0 fg=3 bold
+  1 fg=4 bold
+  3 fg=1 bold
+line -36 "| * | 41228da (origin/feat/windows-parity) Give PowerShell on Windows what zsh h" wraps
+  0 fg=3 bold
+  4 fg=1 bold
+  6-14 fg=3
+  15-40 fg=1 bold
+  41 fg=3
+line -35 "as, and let people pick the shell"
+line -34 "| * |   acdefab Merge branch 'fix/powershell-history-markers' into feat/windows-" wraps
+  0 fg=3 bold
+  4 fg=1 bold
+  8-14 fg=3
+line -33 "parity"
+line -32 "| |\\ \\"
+  0 fg=3 bold
+  2 fg=5 bold
+  3 fg=6 bold
+  5 fg=1 bold
+line -31 "| * | | 73993eb Add New Tab, Command Palette and Settings to the context menu of" wraps
+  0 fg=3 bold
+  4 fg=6 bold
+  6 fg=1 bold
+  8-14 fg=3
+line -30 "f macOS"
+line -29 "* | | |   f2c4356 Merge pull request #17 from KevinArce98/fix/powershell-history" wraps
+  2 fg=6 bold
+  4 fg=6 bold
+  6 fg=1 bold
+  10-16 fg=3
+line -28 "-markers"
+line -27 "|\\ \\ \\ \\"
+  0 fg=1
+  1 fg=6 bold
+  3 fg=6 bold
+  5 fg=6 bold
+  7 fg=1 bold
+line -26 "| | |/ /"
+  0 fg=1
+  2 fg=6 bold
+  4-5 fg=6 bold
+  7 fg=1 bold
+line -25 "| |/| |"
+  0 fg=1
+  2-4 fg=6 bold
+  6 fg=1 bold
+line -24 "| * | | 51b1d74 (origin/fix/powershell-history-markers) Ignore saved history lin" wraps
+  0 fg=1
+  4 fg=6 bold
+  6 fg=1 bold
+  8-16 fg=3
+  17-53 fg=1 bold
+  54 fg=3
+line -23 "es in the PowerShell integration"
+line -22 "| |/ /"
+  0 fg=1
+  2-3 fg=6 bold
+  5 fg=1 bold
+line -21 "| | * 6dcf958 Add an in-window menu on Windows and Linux"
+  0 fg=1
+  2 fg=6 bold
+  6-12 fg=3
+line -20 "| |/"
+  0 fg=1
+  2 fg=6 bold
+  3 fg=1
+line -19 "|/|"
+  0-1 fg=1
+  2 fg=6 bold
+line -18 "* |   0e2360f Merge pull request #18 from KevinArce98/readme-cross-platform-tagl" wraps
+  2 fg=6 bold
+  6-12 fg=3
+line -17 "ine"
+line -16 "|\\ \\"
+  0 fg=6 bold
+  1 fg=4
+  3 fg=6 bold
+line -15 "| |/"
+  0 fg=6 bold
+  2 fg=4
+  3 fg=6 bold
+line -14 "|/|"
+  0-1 fg=6 bold
+  2 fg=4
+line -13 "| * afa9ddf Describe Brisa as a terminal for macOS, Windows and Linux"
+  0 fg=6 bold
+  4-10 fg=3
+line -12 "|/"
+  0-1 fg=6 bold
+line -11 "*   07fc9cd Merge pull request #16 from KevinArce98/fix/windows-experience"
+  4-10 fg=3
+line -10 "|\\"
+  0 fg=5
+  1 fg=6
+line -9 "| * bc60373 Make Brisa usable and look right on Windows"
+  0 fg=5
+  4-10 fg=3
+line -8 "* |   ab7df6d Merge pull request #15 from KevinArce98/cursor-blink-timeout"
+  2 fg=6
+  6-12 fg=3
+line -7 "|\\ \\"
+  0 fg=6
+  1 fg=2 bold
+  3 fg=6
+line -6 "| |/"
+  0 fg=6
+  2 fg=2 bold
+  3 fg=6
+line -5 "|/|"
+  0-1 fg=6
+  2 fg=2 bold
+line -4 "| * 7468484 Stop the cursor blink after 15 seconds without input"
+  0 fg=6
+  4-10 fg=3
+line -3 "|/"
+  0-1 fg=6
+line -2 "*   6accfce Merge pull request #14 from KevinArce98/ci-macos-tests-only"
+  4-10 fg=3
+line -1 "|\\"
+  0 fg=3 bold
+  1 fg=4 bold
+line 0 "| * 5ac0311 Test macOS on pull requests without packaging it"
+  0 fg=3 bold
+  4-10 fg=3
+line 1 "* |   cff5f47 Merge pull request #13 from KevinArce98/beta-2-fixes"
+  2 fg=4 bold
+  6-12 fg=3
+line 2 "|\\ \\"
+  0 fg=4 bold
+  1 fg=6 bold
+  3 fg=4 bold
+line 3 "| |/"
+  0 fg=4 bold
+  2 fg=6 bold
+  3 fg=4 bold
+line 4 "|/|"
+  0-1 fg=4 bold
+  2 fg=6 bold
+line 5 "| * ade6ab0 Prepare 1.0.0-beta.2 and guard the kitty keyboard stack"
+  0 fg=4 bold
+  4-10 fg=3
+line 6 "|/"
+  0-1 fg=4 bold
+line 7 "*   58881a0 Merge pull request #11 from KevinArce98/kitty-keyboard-protocol"
+  4-10 fg=3
+line 8 "|\\"
+  0 fg=1
+  1 fg=2
+line 9 "| * 6f3f3c6 Support the kitty keyboard protocol so Shift+Enter reaches programs"
+  0 fg=1
+  4-10 fg=3
+line 10 "* |   3ab3936 Merge pull request #12 from KevinArce98/readme-windows-linux-beta"
+  2 fg=2
+  6-12 fg=3
+line 11 "|\\ \\"
+  0 fg=2
+  1 fg=4
+  3 fg=2
+line 12 "| |/"
+  0 fg=2
+  2 fg=4
+  3 fg=2
+line 13 "|/|"
+  0-1 fg=2
+  2 fg=4
+line 14 "| * 9dd3ece Document the Windows and Linux beta in the READMEs"
+  0 fg=2
+  4-10 fg=3
+line 15 "|/"
+  0-1 fg=2
+line 16 "*   8bd2631 Merge pull request #10 from KevinArce98/release-1.0.0-beta.1"
+  4-10 fg=3
+line 17 "|\\"
+  0 fg=5
+  1 fg=6
+line 18 "| * 9af5ef6 Release 1.0.0-beta.1"
+  0 fg=5
+  4-10 fg=3
+line 19 "|/"
+  0-1 fg=5
+line 20 "*   e4476a1 (tag: v1.0.0-beta.1) Merge pull request #9 from KevinArce98/fix-mixe" wraps
+  4-12 fg=3
+  13-30 fg=3 bold
+  31 fg=3
+line 21 "d-font-families"
+line 22 "|\\"
+  0 fg=1 bold
+  1 fg=2 bold

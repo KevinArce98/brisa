@@ -1,0 +1,4 @@
+size 20x3
+cursor 0,12 block steady
+modes alternate-scroll
+line 0 "inside after"

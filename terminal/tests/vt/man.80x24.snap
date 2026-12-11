@@ -1,0 +1,37 @@
+size 80x24
+cursor 23,1 block steady
+modes alt-screen app-cursor alternate-scroll
+line 0 "LS(1)                       General Commands Manual                      LS(1)"
+line 2 "NAME"
+  0-3 bold
+line 3 "     ls – list directory contents"
+  5-6 bold
+line 5 "SYNOPSIS"
+  0-7 bold
+line 6 "     ls [-@ABCFGHILOPRSTUWabcdefghiklmnopqrstuvwxy1%,] [--color=when]"
+  5-6 bold
+  9-52 bold
+  56-62 bold
+  64-67 underline
+line 7 "        [-D format] [file ...]"
+  9-10 bold
+  12-17 underline
+  21-24 underline
+  26-28 underline
+line 9 "DESCRIPTION"
+  0-10 bold
+line 10 "     For each operand that names a file of a type other than directory, ls"
+  35-38 underline
+  72-73 bold
+line 11 "     displays its name as well as any requested, associated information.  For"
+line 12 "     each operand that names a file of type directory, ls displays the names"
+  31-34 underline
+  55-56 bold
+line 13 "     of files contained within that directory, as well as any requested,"
+line 14 "     associated information."
+line 16 "     If no operands are given, the contents of the current directory are"
+line 17 "     displayed.  If more than one operand is given, non-directory operands are"
+line 18 "     displayed first; directory and non-directory operands are sorted"
+line 19 "     separately and in lexicographical order."
+line 21 "     The following options are available:"
+line 23 ":"

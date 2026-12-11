@@ -1,0 +1,6 @@
+size 10x5
+cursor 2,4 block steady
+modes alternate-scroll
+line 2 "     ccccc" wraps
+line 3 "dddddddddd" wraps
+line 4 "eeeeeeeeee"

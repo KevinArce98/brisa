@@ -1,0 +1,14 @@
+#size 20x8
+\e[3;5HA
+\e[2AB
+\e[10CC
+\e[3BD
+\e[4DE
+\e[99;99HF
+\e[HG
+\e[5GH
+\e[6dI
+\e[2EJ
+\e[1FK
+\e[4;8fL
+\e[0AM

@@ -1,0 +1,6 @@
+size 20x5
+cursor 2,15 block steady
+modes alternate-scroll
+line 0 "0123456789abcdefghij"
+line 1 "short"
+line 2 "ABCDEFGHIJKLMNO"

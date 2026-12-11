@@ -1,0 +1,7 @@
+size 20x4
+cursor 0,5 block steady
+modes alternate-scroll
+event title "t"
+event cursor blinking change
+event cursor blinking change
+line 0 "after"

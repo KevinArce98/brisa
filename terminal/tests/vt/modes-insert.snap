@@ -1,0 +1,4 @@
+size 20x3
+cursor 0,8 block steady
+modes alternate-scroll
+line 0 "01INSrep56789"

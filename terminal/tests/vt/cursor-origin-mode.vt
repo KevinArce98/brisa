@@ -1,0 +1,2 @@
+#size 20x8
+\e[3;6r\e[?6h\e[HA\e[2;2HB\e[99;1HC\e[?6l\e[HD

@@ -1,0 +1,6 @@
+#size 40x6
+\e[30mk\e[31mr\e[32mg\e[33my\e[34mb\e[35mm\e[36mc\e[37mw\e[39m.\r\n
+\e[90mk\e[91mr\e[92mg\e[93my\e[94mb\e[95mm\e[96mc\e[97mw\e[39m.\r\n
+\e[40mk\e[41mr\e[42mg\e[43my\e[44mb\e[45mm\e[46mc\e[47mw\e[49m.\r\n
+\e[100mk\e[101mr\e[102mg\e[103my\e[104mb\e[105mm\e[106mc\e[107mw\e[49m.\r\n
+\e[1;31mbold red\e[0m

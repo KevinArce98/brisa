@@ -1,0 +1,7 @@
+size 10x4
+cursor 1,4 block steady
+modes alternate-scroll
+line 0 "EEEEEEEEEE"
+line 1 "EEhiEEEEEE"
+line 2 "EEEEEEEEEE"
+line 3 "EEEEEEEEEE"

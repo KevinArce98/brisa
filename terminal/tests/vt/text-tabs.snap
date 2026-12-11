@@ -1,0 +1,6 @@
+size 40x5
+cursor 2,5 block steady
+modes alternate-scroll
+line 0 "a\t      b\t      c"
+line 1 "x\t  y\t        z"
+line 2 "1234#678901   *"

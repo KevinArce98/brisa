@@ -1,0 +1,12 @@
+size 10x5
+cursor 4,4 block steady
+modes alternate-scroll
+line 0 "日本語テキ" wraps
+  0-8 wide
+line 1 "スト"
+  0-2 wide
+line 2 "abcdefghi" wraps
+line 3 "界"
+  0 wide
+line 4 "a界b"
+  1 wide

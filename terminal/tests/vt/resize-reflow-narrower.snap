@@ -1,0 +1,11 @@
+size 6x5
+cursor 4,3 block steady
+modes alternate-scroll
+line -3 "012345" wraps
+line -2 "6789ab" wraps
+line -1 "cdefgh" wraps
+line 0 "ij"
+line 1 "short"
+line 2 "ABCDEF" wraps
+line 3 "GHIJKL" wraps
+line 4 "MNO"

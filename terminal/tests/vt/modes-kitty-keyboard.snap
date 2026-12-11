@@ -1,0 +1,5 @@
+size 20x3
+cursor 0,0 block steady
+modes alternate-scroll kitty=1
+event reply "\u{1b}[?5u"
+event reply "\u{1b}[?1u"
