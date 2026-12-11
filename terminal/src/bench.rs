@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::blocks::ShellState;
 use crate::config::builtin_themes;
+use crate::emulator::vt::Terminal;
 use crate::emulator::{Emulator, GridSize, Parser, Settings};
 use crate::frame::{self, CellMetrics, FrameInput};
 
@@ -189,6 +190,58 @@ fn parse_once(output: &[u8]) -> Duration {
     let elapsed = start.elapsed();
     assert_eq!(emulator.lock().topmost_line(), -(Settings::default().scrollback as i32));
     elapsed
+}
+
+fn native_parse_once(output: &[u8]) -> Duration {
+    let mut terminal = Terminal::new(&Settings::default(), grid(PARSE_COLUMNS, PARSE_LINES));
+    let start = Instant::now();
+    for chunk in output.chunks(READ_CHUNK) {
+        terminal.advance(chunk);
+    }
+    let elapsed = start.elapsed();
+    assert_eq!(terminal.topmost_line(), -(Settings::default().scrollback as i32));
+    elapsed
+}
+
+#[test]
+#[ignore]
+fn native_parse_plain() {
+    let output = plain_output("\r\n");
+    report_throughput("native plain", output.len(), measure(PARSE_RUNS, || native_parse_once(&output)));
+}
+
+#[test]
+#[ignore]
+fn native_parse_colored() {
+    let output = colored_output("\r\n");
+    report_throughput("native colored", output.len(), measure(PARSE_RUNS, || native_parse_once(&output)));
+}
+
+fn report_native_memory(label: &str, colored: bool) {
+    let rows = Settings::default().scrollback + MEMORY_LINES;
+    let output = full_width_output(MEMORY_COLUMNS, rows, colored);
+    let before = live_bytes();
+    let mut terminal = Terminal::new(&Settings::default(), grid(MEMORY_COLUMNS, MEMORY_LINES));
+    let empty = live_bytes().saturating_sub(before);
+    for chunk in output.chunks(READ_CHUNK) {
+        terminal.advance(chunk);
+    }
+    let full = live_bytes().saturating_sub(before);
+    assert_eq!(terminal.topmost_line(), -(Settings::default().scrollback as i32));
+    println!(
+        "{label:<18} {MEMORY_COLUMNS}x{MEMORY_LINES} + {} scrollback   empty {:.0} KB   full {:.1} MB   {:.1} bytes/cell",
+        Settings::default().scrollback,
+        empty as f64 / 1_000.0,
+        full as f64 / 1_000_000.0,
+        full as f64 / (rows * MEMORY_COLUMNS) as f64
+    );
+}
+
+#[test]
+#[ignore]
+fn native_pane_memory() {
+    report_native_memory("native memory", false);
+    report_native_memory("native colored", true);
 }
 
 #[test]

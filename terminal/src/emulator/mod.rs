@@ -2,6 +2,8 @@ mod pty;
 mod search;
 #[cfg(test)]
 mod snapshot;
+#[cfg(test)]
+pub mod vt;
 
 use std::fmt;
 use std::sync::Arc;
@@ -102,7 +104,7 @@ impl CursorShape {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rgb {
     pub r: u8,
     pub g: u8,
@@ -115,7 +117,7 @@ impl Rgb {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Color {
     Rgb(Rgb),
     Indexed(usize),
@@ -483,6 +485,11 @@ pub struct Parser(Processor);
 impl Parser {
     pub fn advance(&mut self, emulator: &Emulator, bytes: &[u8]) {
         self.0.advance(&mut *emulator.term.lock(), bytes);
+    }
+
+    #[cfg(test)]
+    pub fn flush(&mut self, emulator: &Emulator) {
+        self.0.stop_sync(&mut *emulator.term.lock());
     }
 }
 

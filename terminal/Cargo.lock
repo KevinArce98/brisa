@@ -560,6 +560,7 @@ dependencies = [
  "sha2",
  "sys-locale",
  "ttf-parser",
+ "unicode-width",
  "wgpu",
  "windows",
  "winit",

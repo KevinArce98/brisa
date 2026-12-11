@@ -7,6 +7,19 @@ The tests live in `src/emulator/snapshot.rs` and run with `cargo test`:
 - `corpus_matches_snapshots` feeds every case and compares the result with its `.snap` file.
 - `byte_by_byte_feeding_matches_whole_feeding` feeds every case one byte at a time and checks the result matches feeding it whole, which catches parsers that break on escape sequences split across reads.
 
+The same corpus checks Brisa's own core in `src/emulator/vt/`: `native_core_matches_snapshots` and `native_core_byte_by_byte_feeding_matches_whole_feeding` run it against the same `.snap` files.
+
+`native_core_matches_alacritty_on_generated_input` generates random byte streams (text, wide and combining characters, controls, CSI, SGR, ESC, OSC, DCS, invalid UTF-8 and resizes), feeds each one to both engines and compares their snapshots. A failing case is shrunk to the smallest input that still differs and printed in the case format below. It runs 400 streams by default; run more with:
+
+```bash
+BRISA_GENERATED_CASES=50000 cargo test --release native_core_matches_alacritty
+```
+
+Two known differences are left out of the generated streams on purpose:
+
+- Synchronized updates. alacritty holds the bytes after `CSI ? 2026 h` until the update ends or a timeout fires, so a resize in between applies before them. Brisa's core applies bytes in order. The test makes alacritty release held bytes before each resize and snapshot.
+- Stale backgrounds after widening. alacritty only clears a row up to the last cell it wrote, unless the last cell's background differs from the new one. Cells added by a wider resize break that rule, so a row cleared with a colored background, widened and then cleared again keeps the old color. Brisa's core clears the whole row. Generated streams that use background colors never widen the terminal.
+
 ## Cases
 
 `*.vt` files are written by hand. The first line sets the grid size, then the input follows:

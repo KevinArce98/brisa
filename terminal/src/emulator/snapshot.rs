@@ -2,7 +2,8 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use crate::emulator::{Cell, Color, CursorShape, Emulator, Event, GridSize, Palette, Parser, Point, Rgb, Screen, Settings};
+use crate::emulator::vt::Terminal;
+use crate::emulator::{Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Settings};
 
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vt");
 const UPDATE_VARIABLE: &str = "BRISA_UPDATE_SNAPSHOTS";
@@ -141,33 +142,227 @@ fn describe(event: Event, size: GridSize) -> Option<String> {
     })
 }
 
-fn run(case: &Case, chunk: usize) -> String {
-    let events = Arc::new(Mutex::new(Vec::new()));
-    let size = Arc::new(Mutex::new(grid(case.columns, case.lines)));
-    let recorded = events.clone();
-    let current_size = size.clone();
-    let emulator = Emulator::new(&Settings::default(), grid(case.columns, case.lines), move |event| {
-        let size = *current_size.lock().unwrap();
-        if let Some(line) = describe(event, size) {
-            recorded.lock().unwrap().push(line);
+struct CellView {
+    character: char,
+    zerowidth: Vec<char>,
+    spacer: bool,
+    wide: bool,
+    foreground: Color,
+    background: Color,
+    underline_color: Option<Color>,
+    bold: bool,
+    dim: bool,
+    italic: bool,
+    underlined: bool,
+    double_underline: bool,
+    strikeout: bool,
+    inverse: bool,
+    hidden: bool,
+    link: Option<String>,
+}
+
+trait View {
+    fn columns(&self) -> usize;
+    fn screen_lines(&self) -> usize;
+    fn topmost_line(&self) -> i32;
+    fn bottommost_line(&self) -> i32;
+    fn cursor(&self) -> (Point, CursorShape, bool);
+    fn mode(&self) -> Mode;
+    fn palette_color(&self, index: usize) -> Option<Rgb>;
+    fn wraps(&self, line: i32) -> bool;
+    fn cell_view(&self, point: Point) -> CellView;
+}
+
+macro_rules! cell_view {
+    ($cell:expr, $link:expr) => {{
+        let cell = $cell;
+        CellView {
+            character: cell.character(),
+            zerowidth: cell.zerowidth().to_vec(),
+            spacer: cell.is_spacer(),
+            wide: cell.is_wide(),
+            foreground: cell.foreground(),
+            background: cell.background(),
+            underline_color: cell.underline_color(),
+            bold: cell.bold(),
+            dim: cell.dim(),
+            italic: cell.italic(),
+            underlined: cell.underlined(),
+            double_underline: cell.double_underline(),
+            strikeout: cell.strikeout(),
+            inverse: cell.inverse(),
+            hidden: cell.hidden(),
+            link: $link(&cell),
         }
-    });
-    let mut parser = Parser::default();
+    }};
+}
+
+impl View for Screen<'_> {
+    fn columns(&self) -> usize {
+        Screen::columns(self)
+    }
+
+    fn screen_lines(&self) -> usize {
+        Screen::screen_lines(self)
+    }
+
+    fn topmost_line(&self) -> i32 {
+        Screen::topmost_line(self)
+    }
+
+    fn bottommost_line(&self) -> i32 {
+        Screen::bottommost_line(self)
+    }
+
+    fn cursor(&self) -> (Point, CursorShape, bool) {
+        let drawn = self.renderable().cursor;
+        (self.cursor_point(), drawn.shape, drawn.blinking)
+    }
+
+    fn mode(&self) -> Mode {
+        Screen::mode(self)
+    }
+
+    fn palette_color(&self, index: usize) -> Option<Rgb> {
+        self.palette().get(index)
+    }
+
+    fn wraps(&self, line: i32) -> bool {
+        Screen::wraps(self, line)
+    }
+
+    fn cell_view(&self, point: Point) -> CellView {
+        cell_view!(self.cell(point), |cell: &crate::emulator::Cell| cell.hyperlink().map(|link| link.uri().to_string()))
+    }
+}
+
+impl View for Terminal {
+    fn columns(&self) -> usize {
+        Terminal::columns(self)
+    }
+
+    fn screen_lines(&self) -> usize {
+        Terminal::screen_lines(self)
+    }
+
+    fn topmost_line(&self) -> i32 {
+        Terminal::topmost_line(self)
+    }
+
+    fn bottommost_line(&self) -> i32 {
+        Terminal::bottommost_line(self)
+    }
+
+    fn cursor(&self) -> (Point, CursorShape, bool) {
+        (self.cursor_point(), self.cursor_shape(), self.cursor_blinking())
+    }
+
+    fn mode(&self) -> Mode {
+        Terminal::mode(self)
+    }
+
+    fn palette_color(&self, index: usize) -> Option<Rgb> {
+        self.palette(index)
+    }
+
+    fn wraps(&self, line: i32) -> bool {
+        Terminal::wraps(self, line)
+    }
+
+    fn cell_view(&self, point: Point) -> CellView {
+        cell_view!(self.cell(point), |cell: &crate::emulator::vt::CellRef| cell.hyperlink().map(str::to_string))
+    }
+}
+
+trait Engine {
+    fn create(columns: usize, lines: usize) -> Self;
+    fn feed(&mut self, bytes: &[u8]);
+    fn resize(&mut self, columns: usize, lines: usize);
+    fn snapshot(&mut self) -> String;
+}
+
+struct Alacritty {
+    emulator: Emulator,
+    parser: Parser,
+    events: Arc<Mutex<Vec<String>>>,
+    size: Arc<Mutex<GridSize>>,
+}
+
+impl Engine for Alacritty {
+    fn create(columns: usize, lines: usize) -> Self {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let size = Arc::new(Mutex::new(grid(columns, lines)));
+        let recorded = events.clone();
+        let current_size = size.clone();
+        let emulator = Emulator::new(&Settings::default(), grid(columns, lines), move |event| {
+            let size = *current_size.lock().unwrap();
+            if let Some(line) = describe(event, size) {
+                recorded.lock().unwrap().push(line);
+            }
+        });
+        Self { emulator, parser: Parser::default(), events, size }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) {
+        self.parser.advance(&self.emulator, bytes);
+    }
+
+    fn resize(&mut self, columns: usize, lines: usize) {
+        self.parser.flush(&self.emulator);
+        *self.size.lock().unwrap() = grid(columns, lines);
+        self.emulator.resize(grid(columns, lines));
+    }
+
+    fn snapshot(&mut self) -> String {
+        self.parser.flush(&self.emulator);
+        let events = self.events.lock().unwrap().clone();
+        render(&self.emulator.lock(), &events)
+    }
+}
+
+struct Native {
+    terminal: Terminal,
+    size: GridSize,
+    events: Vec<String>,
+}
+
+impl Engine for Native {
+    fn create(columns: usize, lines: usize) -> Self {
+        Self { terminal: Terminal::new(&Settings::default(), grid(columns, lines)), size: grid(columns, lines), events: Vec::new() }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) {
+        self.terminal.advance(bytes);
+        for event in self.terminal.take_events() {
+            if let Some(line) = describe(event, self.size) {
+                self.events.push(line);
+            }
+        }
+    }
+
+    fn resize(&mut self, columns: usize, lines: usize) {
+        self.size = grid(columns, lines);
+        self.terminal.resize(self.size);
+    }
+
+    fn snapshot(&mut self) -> String {
+        render(&self.terminal, &self.events)
+    }
+}
+
+fn run<E: Engine>(case: &Case, chunk: usize) -> String {
+    let mut engine = E::create(case.columns, case.lines);
     for step in &case.steps {
         match step {
             Step::Bytes(bytes) => {
                 for piece in bytes.chunks(chunk) {
-                    parser.advance(&emulator, piece);
+                    engine.feed(piece);
                 }
             }
-            Step::Resize(columns, lines) => {
-                *size.lock().unwrap() = grid(*columns, *lines);
-                emulator.resize(grid(*columns, *lines));
-            }
+            Step::Resize(columns, lines) => engine.resize(*columns, *lines),
         }
     }
-    let events = events.lock().unwrap().clone();
-    snapshot(&emulator.lock(), &events)
+    engine.snapshot()
 }
 
 fn color_name(color: Color) -> String {
@@ -191,46 +386,46 @@ fn shape_name(shape: CursorShape) -> &'static str {
     }
 }
 
-fn style(cell: &Cell) -> String {
+fn style(cell: &CellView) -> String {
     let mut parts = Vec::new();
-    if cell.foreground() != DEFAULT_FOREGROUND {
-        parts.push(format!("fg={}", color_name(cell.foreground())));
+    if cell.foreground != DEFAULT_FOREGROUND {
+        parts.push(format!("fg={}", color_name(cell.foreground)));
     }
-    if cell.background() != DEFAULT_BACKGROUND {
-        parts.push(format!("bg={}", color_name(cell.background())));
+    if cell.background != DEFAULT_BACKGROUND {
+        parts.push(format!("bg={}", color_name(cell.background)));
     }
-    if let Some(color) = cell.underline_color() {
+    if let Some(color) = cell.underline_color {
         parts.push(format!("underline-color={}", color_name(color)));
     }
     let flags = [
-        ("bold", cell.bold()),
-        ("dim", cell.dim()),
-        ("italic", cell.italic()),
-        ("underline", cell.underlined() && !cell.double_underline()),
-        ("double-underline", cell.double_underline()),
-        ("strike", cell.strikeout()),
-        ("inverse", cell.inverse()),
-        ("hidden", cell.hidden()),
-        ("wide", cell.is_wide()),
+        ("bold", cell.bold),
+        ("dim", cell.dim),
+        ("italic", cell.italic),
+        ("underline", cell.underlined && !cell.double_underline),
+        ("double-underline", cell.double_underline),
+        ("strike", cell.strikeout),
+        ("inverse", cell.inverse),
+        ("hidden", cell.hidden),
+        ("wide", cell.wide),
     ];
     parts.extend(flags.iter().filter(|(_, set)| *set).map(|(name, _)| name.to_string()));
-    if let Some(link) = cell.hyperlink() {
-        parts.push(format!("link={}", link.uri()));
+    if let Some(link) = &cell.link {
+        parts.push(format!("link={link}"));
     }
     parts.join(" ")
 }
 
-fn write_line(output: &mut String, screen: &Screen, line: i32) {
+fn write_line(output: &mut String, view: &impl View, line: i32) {
     let mut text = String::new();
     let mut runs: Vec<(usize, usize, String)> = Vec::new();
     let mut previous_column = None;
-    for column in 0..screen.columns() {
-        let cell = screen.cell(Point::new(line, column));
-        if cell.is_spacer() {
+    for column in 0..view.columns() {
+        let cell = view.cell_view(Point::new(line, column));
+        if cell.spacer {
             continue;
         }
-        text.push(cell.character());
-        text.extend(cell.zerowidth());
+        text.push(cell.character);
+        text.extend(&cell.zerowidth);
         let style = style(&cell);
         if !style.is_empty() {
             match runs.last_mut() {
@@ -241,7 +436,7 @@ fn write_line(output: &mut String, screen: &Screen, line: i32) {
         previous_column = Some(column);
     }
     let text = text.trim_end_matches(' ');
-    let wraps = screen.wraps(line);
+    let wraps = view.wraps(line);
     if text.is_empty() && runs.is_empty() && !wraps {
         return;
     }
@@ -255,20 +450,19 @@ fn write_line(output: &mut String, screen: &Screen, line: i32) {
     }
 }
 
-fn snapshot(screen: &Screen, events: &[String]) -> String {
+fn render(view: &impl View, events: &[String]) -> String {
     let mut output = String::new();
-    let cursor = screen.cursor_point();
-    let drawn = screen.renderable().cursor;
-    let _ = writeln!(output, "size {}x{}", screen.columns(), screen.screen_lines());
+    let (cursor, shape, blinking) = view.cursor();
+    let _ = writeln!(output, "size {}x{}", view.columns(), view.screen_lines());
     let _ = writeln!(
         output,
         "cursor {},{} {} {}",
         cursor.line,
         cursor.column,
-        shape_name(drawn.shape),
-        if drawn.blinking { "blinking" } else { "steady" }
+        shape_name(shape),
+        if blinking { "blinking" } else { "steady" }
     );
-    let mode = screen.mode();
+    let mode = view.mode();
     let modes = [
         ("alt-screen", mode.alt_screen),
         ("app-cursor", mode.app_cursor),
@@ -288,14 +482,13 @@ fn snapshot(screen: &Screen, events: &[String]) -> String {
     for event in events {
         let _ = writeln!(output, "event {event}");
     }
-    let palette = screen.palette();
     for index in 0..Palette::SIZE {
-        if let Some(rgb) = palette.get(index) {
+        if let Some(rgb) = view.palette_color(index) {
             let _ = writeln!(output, "palette {index} {}", rgb_name(rgb));
         }
     }
-    for line in screen.topmost_line()..=screen.bottommost_line() {
-        write_line(&mut output, screen, line);
+    for line in view.topmost_line()..=view.bottommost_line() {
+        write_line(&mut output, view, line);
     }
     output
 }
@@ -323,12 +516,10 @@ fn relative(path: &Path) -> String {
     path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap_or(path).display().to_string()
 }
 
-#[test]
-fn corpus_matches_snapshots() {
-    let update = std::env::var_os(UPDATE_VARIABLE).is_some();
+fn check_snapshots<E: Engine>(update: bool) {
     let mut failures = Vec::new();
     for case in corpus() {
-        let actual = run(&case, usize::MAX);
+        let actual = run::<E>(&case, usize::MAX);
         let path = case.snapshot_path();
         match std::fs::read_to_string(&path) {
             Ok(expected) if expected == actual => {}
@@ -340,15 +531,229 @@ fn corpus_matches_snapshots() {
     assert!(failures.is_empty(), "{} snapshot(s) differ:\n{}", failures.len(), failures.join("\n"));
 }
 
-#[test]
-fn byte_by_byte_feeding_matches_whole_feeding() {
+fn check_chunking<E: Engine>() {
     let mut failures = Vec::new();
     for case in corpus() {
-        let whole = run(&case, usize::MAX);
-        let split = run(&case, 1);
+        let whole = run::<E>(&case, usize::MAX);
+        let split = run::<E>(&case, 1);
         if whole != split {
             failures.push(format!("{}: {}", case.name, first_difference(&whole, &split)));
         }
     }
     assert!(failures.is_empty(), "{} case(s) depend on chunking:\n{}", failures.len(), failures.join("\n"));
+}
+
+#[test]
+fn corpus_matches_snapshots() {
+    check_snapshots::<Alacritty>(std::env::var_os(UPDATE_VARIABLE).is_some());
+}
+
+#[test]
+fn byte_by_byte_feeding_matches_whole_feeding() {
+    check_chunking::<Alacritty>();
+}
+
+#[test]
+fn native_core_matches_snapshots() {
+    check_snapshots::<Native>(false);
+}
+
+#[test]
+fn native_core_byte_by_byte_feeding_matches_whole_feeding() {
+    check_chunking::<Native>();
+}
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, limit: usize) -> usize {
+        (self.next() % limit as u64) as usize
+    }
+
+    fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+        &items[self.below(items.len())]
+    }
+}
+
+fn generated_number(random: &mut Random) -> String {
+    match random.below(10) {
+        0 => String::new(),
+        1 => (random.below(300) + 1).to_string(),
+        2 => (random.below(70_000)).to_string(),
+        _ => random.below(12).to_string(),
+    }
+}
+
+fn without_background(value: usize) -> usize {
+    match value {
+        40..=49 | 100..=107 => value - 10,
+        other => other,
+    }
+}
+
+fn generated_sequence(random: &mut Random, output: &mut Vec<u8>, backgrounds: bool) {
+    const WORDS: [&str; 12] = ["hello", "x", "wide 日本語", "e\u{301}", "👍🏽", "a\u{200d}b", "tab\t", "  ", "~", "ok!", "界", "🇨🇷"];
+    const CSI_FINALS: &[u8] = b"@ABCDEFGHIJKLMPSTXZabcdefghlmnqrstu`";
+    const PREFIXES: [&str; 6] = ["", "", "", "?", ">", "<"];
+    const INTERMEDIATES: [&str; 5] = ["", "", "", "$", " "];
+    const PRIVATE_MODES: [u16; 22] =
+        [1, 3, 6, 7, 12, 25, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1042, 1049, 2004, 2026, 4, 20, 9, 47, 1048];
+    const ESCAPES: [&str; 16] = ["7", "8", "D", "E", "H", "M", "c", "#8", "(0", "(B", ")0", "=", ">", "Z", "*0", "+B"];
+    match random.below(100) {
+        0..=29 => output.extend_from_slice(random.pick(&WORDS).as_bytes()),
+        30..=39 => output.push(*random.pick(&[b'\r', b'\n', b'\t', 0x08, 0x07, 0x0e, 0x0f, 0x0b, 0x0c, 0x7f, 0x00, 0x18])),
+        40..=64 => {
+            output.extend_from_slice(b"\x1b[");
+            output.extend_from_slice(random.pick(&PREFIXES).as_bytes());
+            let count = random.below(4);
+            for index in 0..count {
+                if index > 0 {
+                    output.push(b';');
+                }
+                output.extend_from_slice(generated_number(random).as_bytes());
+            }
+            output.extend_from_slice(random.pick(&INTERMEDIATES).as_bytes());
+            let mut last = *random.pick(CSI_FINALS);
+            while !backgrounds && last == b'm' {
+                last = *random.pick(CSI_FINALS);
+            }
+            output.push(last);
+        }
+        65..=74 => {
+            let mode = random.pick(&PRIVATE_MODES);
+            let action = random.pick(&["h", "l", "$p"]);
+            output.extend_from_slice(format!("\x1b[?{mode}{action}").as_bytes());
+        }
+        75..=84 => {
+            let attribute = random.below(110);
+            let first = random.below(50);
+            let second = random.below(110);
+            let truecolor = if backgrounds { 48 } else { 38 };
+            let forms = [
+                format!("\x1b[{}m", if backgrounds { attribute } else { without_background(attribute) }),
+                format!("\x1b[38;5;{}m", random.below(300)),
+                format!("\x1b[{truecolor};2;{};{};{}m", random.below(256), random.below(256), random.below(300)),
+                format!("\x1b[4:{}m", random.below(6)),
+                format!("\x1b[58:2::{}:{}:{}m", random.below(256), random.below(256), random.below(256)),
+                format!("\x1b[1;{};{}m", if backgrounds { first } else { without_background(first) }, if backgrounds { second } else { without_background(second) }),
+                "\x1b[m".to_string(),
+            ];
+            output.extend_from_slice(random.pick(&forms).as_bytes());
+        }
+        85..=90 => {
+            output.push(0x1b);
+            output.extend_from_slice(random.pick(&ESCAPES).as_bytes());
+        }
+        91..=96 => {
+            let forms = [
+                "\x1b]0;title\x07".to_string(),
+                "\x1b]2;other\x1b\\".to_string(),
+                format!("\x1b]8;;https://example.com/{}\x07", random.below(3)),
+                "\x1b]8;;\x07".to_string(),
+                format!("\x1b]4;{};rgb:{:02x}/00/ff\x07", random.below(260), random.below(256)),
+                "\x1b]10;?\x07".to_string(),
+                "\x1b]104\x07".to_string(),
+                "\x1b]52;c;aGk=\x07".to_string(),
+                "\x1bPq#0;1;2\x1b\\".to_string(),
+                "\x1b]133;A\x07".to_string(),
+            ];
+            output.extend_from_slice(random.pick(&forms).as_bytes());
+        }
+        _ => output.push(*random.pick(&[0x80, 0x9b, 0xc3, 0xe2, 0xff, 0xf0])),
+    }
+}
+
+fn generated_case(seed: u64) -> Case {
+    let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+    let columns = 2 + random.below(30);
+    let lines = 1 + random.below(10);
+    let backgrounds = random.below(2) == 0;
+    let mut current_columns = columns;
+    let mut steps = Vec::new();
+    let mut bytes = Vec::new();
+    for _ in 0..random.below(200) + 20 {
+        if random.below(60) == 0 {
+            steps.push(Step::Bytes(std::mem::take(&mut bytes)));
+            let next = 2 + random.below(30);
+            current_columns = if backgrounds { next.min(current_columns) } else { next };
+            steps.push(Step::Resize(current_columns, 1 + random.below(10)));
+        }
+        generated_sequence(&mut random, &mut bytes, backgrounds);
+    }
+    steps.push(Step::Bytes(bytes));
+    Case { name: format!("generated-{seed}"), path: PathBuf::new(), columns, lines, steps }
+}
+
+fn escaped(case: &Case) -> String {
+    let mut text = format!("#size {}x{}\n", case.columns, case.lines);
+    for step in &case.steps {
+        match step {
+            Step::Bytes(bytes) => text.push_str(&bytes.escape_ascii().to_string()),
+            Step::Resize(columns, lines) => text.push_str(&format!("\n#resize {columns}x{lines}\n")),
+        }
+    }
+    text
+}
+
+fn comparable(case: &Case) -> (String, String) {
+    (run::<Alacritty>(case, usize::MAX), run::<Native>(case, usize::MAX))
+}
+
+fn engines_differ(case: &Case) -> bool {
+    let (expected, actual) = comparable(case);
+    expected != actual
+}
+
+fn minimized(mut case: Case) -> Case {
+    for index in 0..case.steps.len() {
+        let mut chunk = match &case.steps[index] {
+            Step::Bytes(bytes) => bytes.len().div_ceil(2),
+            Step::Resize(..) => continue,
+        };
+        while chunk >= 1 {
+            let mut offset = 0;
+            while let Step::Bytes(bytes) = &case.steps[index]
+                && offset < bytes.len()
+            {
+                let end = (offset + chunk).min(bytes.len());
+                let mut candidate = bytes.clone();
+                candidate.drain(offset..end);
+                let previous = std::mem::replace(&mut case.steps[index], Step::Bytes(candidate));
+                if !engines_differ(&case) {
+                    case.steps[index] = previous;
+                    offset += chunk;
+                }
+            }
+            chunk /= 2;
+        }
+    }
+    case
+}
+
+#[test]
+fn native_core_matches_alacritty_on_generated_input() {
+    let cases: u64 = std::env::var("BRISA_GENERATED_CASES").ok().and_then(|value| value.parse().ok()).unwrap_or(400);
+    let mut failures = Vec::new();
+    for seed in 0..cases {
+        let case = generated_case(seed);
+        let whole = run::<Native>(&case, usize::MAX);
+        let split = run::<Native>(&case, 1);
+        if whole != split {
+            failures.push(format!("{} depends on chunking: {}\n    input: {}", case.name, first_difference(&whole, &split), escaped(&case)));
+        }
+        if engines_differ(&case) {
+            let name = case.name.clone();
+            let small = minimized(case);
+            let (expected, actual) = comparable(&small);
+            failures.push(format!("{name}: {}\n    input: {}", first_difference(&expected, &actual), escaped(&small)));
+        }
+    }
+    assert!(failures.is_empty(), "{} generated case(s) differ:\n{}", failures.len(), failures.iter().take(5).cloned().collect::<Vec<_>>().join("\n"));
 }
