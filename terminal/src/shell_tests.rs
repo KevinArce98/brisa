@@ -1212,7 +1212,8 @@ harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\
         shell.write("echo ~roo");
         assert!(shell.buffer("echo ~roo"));
         shell.tab("native");
-        assert!(shell.buffer("echo ~root/"));
+        let completed = shell.wait_state(|state| state.buffer == "echo ~root/" || state.buffer == "echo ~root ");
+        assert!(completed.is_some(), "Tab did not fall back to bash's own completion");
         assert!(no_menu(shell));
     }
 
