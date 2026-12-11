@@ -7,6 +7,8 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 ### Added
 
 - bash gets what zsh has, on Linux, in Git Bash and with a newer bash on macOS: gray suggestions from history (Right or End accepts them), the Tab completion menu with bash's own completions, history search in a menu with Ctrl+R, clicking to move the cursor, Brisa's prompt with the git branch and the last command's duration when the prompt is still the system's default one (`BRISA_PROMPT=1` always uses it, `BRISA_PROMPT=0` never), `z` to jump to frequent folders, `imgcat`, and the `brisa` command where zsh is not installed. The suggestions, menus and clicks need bash 4 or newer, so the `/bin/bash` 3.2 that comes with macOS gets the prompt, `z` and `imgcat`.
+- The quick terminal works on Linux with Wayland. Where the desktop offers global shortcuts (KDE Plasma, GNOME 48 or later, Hyprland), Brisa asks it for the shortcut and the desktop's keyboard settings can change it. Where it does not, Settings > Behavior shows the command to bind to a key in the desktop's keyboard settings, with a button to copy it. Wayland does not let apps place their windows, so the desktop decides where the quick terminal opens, and it shows without the slide animation. On desktops that cannot minimize windows, such as sway, the shortcut brings the quick terminal back but does not hide it.
+- `brisa --toggle-quick` shows or hides the quick terminal of the running Brisa on Linux and Windows, or starts Brisa and shows it. Bind it to a key in any desktop.
 
 ### Fixed
 

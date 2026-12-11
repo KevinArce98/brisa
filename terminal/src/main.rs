@@ -2,6 +2,8 @@
 
 mod access;
 mod app;
+#[cfg(test)]
+mod bench;
 mod blocks;
 mod config;
 mod emulator;
@@ -26,6 +28,8 @@ mod opener;
 mod pane;
 mod paste;
 mod popup;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod portal;
 mod progress;
 mod quick;
 mod render;

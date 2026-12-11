@@ -29,6 +29,20 @@ pub fn configure(attributes: WindowAttributes) -> WindowAttributes {
     attributes
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn activation(attributes: WindowAttributes, token: Option<String>) -> WindowAttributes {
+    use winit::platform::startup_notify::WindowAttributesExtStartupNotify;
+    match token {
+        Some(token) => attributes.with_activation_token(winit::window::ActivationToken::from_raw(token)),
+        None => attributes,
+    }
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+pub fn activation(attributes: WindowAttributes, _token: Option<String>) -> WindowAttributes {
+    attributes
+}
+
 #[cfg(target_os = "macos")]
 pub fn height(window: &Window) -> f32 {
     use objc2::msg_send;

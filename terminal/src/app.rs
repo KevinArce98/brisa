@@ -141,6 +141,9 @@ pub struct App {
     hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
     registered: Option<(global_hotkey::hotkey::HotKey, String)>,
     hotkey_warned: Option<String>,
+    wayland: bool,
+    binding: quick::Binding,
+    activation: Option<String>,
     quick: Option<WindowId>,
     motion: Option<Motion>,
     settings: Option<SettingsWindow>,
@@ -186,6 +189,9 @@ impl App {
             hotkeys: None,
             registered: None,
             hotkey_warned: None,
+            wayland: false,
+            binding: quick::Binding::App,
+            activation: None,
             quick: None,
             motion: None,
             settings: None,
@@ -234,7 +240,7 @@ impl App {
         if let Some(position) = position {
             attributes = attributes.with_position(position);
         }
-        let attributes = titlebar::configure(attributes.with_visible(false));
+        let attributes = titlebar::activation(titlebar::configure(attributes.with_visible(false)), self.activation.take());
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
             Err(error) => {
@@ -2614,6 +2620,12 @@ impl App {
     fn handle_opens(&mut self, event_loop: &ActiveEventLoop, items: Vec<String>) {
         let requests = session::data_directory().map(|directory| directory.join("requests")).unwrap_or_default();
         for item in items {
+            if let Some(activation) = quick::toggle_request(&item) {
+                self.activation = activation.filter(|_| self.wayland);
+                self.toggle_quick_terminal(event_loop);
+                self.activation = None;
+                continue;
+            }
             let outcome = if item.contains("://") {
                 crate::requests::from_url(&item, &requests)
             } else {
@@ -3394,7 +3406,7 @@ impl App {
 
     fn settings_pages(&self) -> Vec<form::Page<settings::Key>> {
         let recording = self.settings.as_ref().and_then(|settings| settings.recording.as_deref());
-        settings::pages(&self.config, self.spanish(), &self.fonts.families(), &self.keymap, recording)
+        settings::pages(&self.config, self.spanish(), &self.fonts.families(), &self.keymap, recording, &self.binding)
     }
 
     fn save_keys(&mut self) {
@@ -3595,6 +3607,12 @@ impl App {
                 self.keymap = Keymap::new(&[]).0;
                 self.save_keys();
             }
+            Some(form::Hit::Button(settings::Key::QuickCommand)) => {
+                if let quick::Binding::Command(command) = &self.binding {
+                    let command = command.clone();
+                    self.copy_text(Some(command));
+                }
+            }
             Some(form::Hit::Button(key)) => self.apply_setting(event_loop, key, form::Change::Press),
             Some(form::Hit::Text(key)) => {
                 let value = settings::text_value(&pages, &key);
@@ -3764,6 +3782,10 @@ impl App {
 
     fn register_hotkey(&mut self) {
         use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+        if self.wayland {
+            self.ask_portal();
+            return;
+        }
         let wanted = self.config.quick_terminal.then(|| self.config.quick_terminal_hotkey.clone());
         if self.registered.as_ref().map(|(_, text)| text) == wanted.as_ref() {
             return;
@@ -3823,6 +3845,35 @@ impl App {
         }
     }
 
+    fn ask_portal(&mut self) {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if self.config.quick_terminal && self.binding == quick::Binding::App {
+            self.binding = quick::Binding::Asking;
+            let description = if self.spanish() { "Mostrar u ocultar la terminal rápida" } else { "Show or hide the quick terminal" };
+            crate::portal::start(self.proxy.clone(), quick::portal_trigger(&self.config.quick_terminal_hotkey), description.to_string());
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn portal_event(&mut self, event_loop: &ActiveEventLoop, event: crate::portal::PortalEvent) {
+        use crate::portal::PortalEvent;
+        match event {
+            PortalEvent::Activated(activation) => {
+                if self.config.quick_terminal {
+                    self.activation = activation;
+                    self.toggle_quick_terminal(event_loop);
+                    self.activation = None;
+                }
+                return;
+            }
+            PortalEvent::Bound(trigger) => self.binding = quick::Binding::Desktop(trigger),
+            PortalEvent::Unavailable => self.binding = quick::Binding::Command(crate::instance::toggle_command()),
+        }
+        if let Some(settings) = self.settings.as_ref() {
+            settings.window.request_redraw();
+        }
+    }
+
     fn quick_frames(&self, event_loop: &ActiveEventLoop) -> (quick::Frame, quick::Frame) {
         let area = titlebar::work_area(self.config.quick_terminal_screen == "mouse")
             .map(|(x, y, width, height)| quick::Frame { x, y, width, height })
@@ -3853,6 +3904,9 @@ impl App {
     }
 
     fn quick_animates(&self) -> bool {
+        if self.wayland {
+            return false;
+        }
         #[cfg(target_os = "macos")]
         if crate::macos::reduce_motion() {
             return false;
@@ -3879,6 +3933,8 @@ impl App {
                     if let Some(pid) = self.previous_app.take() {
                         crate::macos::activate_app(pid);
                     }
+                } else if self.wayland {
+                    self.reopen_quick(event_loop, id);
                 } else {
                     self.remember_previous_app();
                     self.show_quick(event_loop, id);
@@ -3923,9 +3979,34 @@ impl App {
         }
     }
 
+    fn reopen_quick(&mut self, event_loop: &ActiveEventLoop, old: WindowId) {
+        let (shown, _) = self.quick_frames(event_loop);
+        let font_size = self.windows.get(&old).map_or(self.config.font_size, |window| window.font_size);
+        let Some(id) = self.create_window(event_loop, Some((LogicalSize::new(shown.width, shown.height), None)), font_size) else { return };
+        let Some(mut previous) = self.windows.remove(&old) else { return };
+        let Some(window) = self.windows.get_mut(&id) else { return };
+        window.quick = true;
+        window.panes = std::mem::take(&mut previous.panes);
+        window.tabs = std::mem::take(&mut previous.tabs);
+        window.active = previous.active;
+        window.refresh_titlebar();
+        window.relayout();
+        for pane in window.panes.keys() {
+            self.owners.insert(*pane, id);
+        }
+        if self.dock_owner == Some(old) {
+            self.dock_owner = Some(id);
+        }
+        self.quick = Some(id);
+    }
+
     fn hide_quick(&mut self, id: WindowId) {
         let animates = self.quick_animates();
         let Some(window) = self.windows.get(&id) else { return };
+        if self.wayland {
+            window.window.set_minimized(true);
+            return;
+        }
         if !animates {
             window.window.set_visible(false);
             return;
@@ -4302,10 +4383,16 @@ impl ApplicationHandler<UserEvent> for App {
             Ok(false) => {}
             Err(error) => eprintln!("brisa: cannot write the default config.json: {error}"),
         }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            use winit::platform::wayland::ActiveEventLoopExtWayland;
+            self.wayland = event_loop.is_wayland();
+        }
         let argument = std::env::args().nth(1).filter(|argument| !argument.starts_with("-psn"));
-        let directory = argument.as_ref().filter(|argument| !argument.contains("://")).map(PathBuf::from);
-        if let Some(url) = argument.filter(|argument| argument.contains("://")) {
-            self.pending_opens.push(url);
+        let deferred = |argument: &String| argument.contains("://") || quick::toggle_request(argument).is_some();
+        let directory = argument.as_ref().filter(|argument| !deferred(argument)).map(PathBuf::from);
+        if let Some(item) = argument.filter(deferred) {
+            self.pending_opens.push(item);
         }
         let restored = directory.is_none() && self.config.restore_session && self.restore_session(event_loop);
         if !restored {
@@ -4400,6 +4487,8 @@ impl ApplicationHandler<UserEvent> for App {
                     self.toggle_quick_terminal(event_loop);
                 }
             }
+            #[cfg(all(unix, not(target_os = "macos")))]
+            UserEvent::Portal(event) => self.portal_event(event_loop, event),
         }
     }
 

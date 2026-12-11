@@ -472,6 +472,15 @@ pub struct Renderable<'a> {
     pub cells: VisibleCells<'a>,
 }
 
+#[derive(Default)]
+pub struct Parser(Processor);
+
+impl Parser {
+    pub fn advance(&mut self, emulator: &Emulator, bytes: &[u8]) {
+        self.0.advance(&mut *emulator.term.lock(), bytes);
+    }
+}
+
 pub struct Emulator {
     term: Arc<FairMutex<Term<Listener>>>,
     listener: Listener,
@@ -494,8 +503,7 @@ impl Emulator {
     }
 
     pub fn feed(&self, bytes: &[u8]) {
-        let mut processor: Processor = Processor::new();
-        processor.advance(&mut *self.term.lock(), bytes);
+        Parser::default().advance(self, bytes);
     }
 
     pub fn resize(&self, size: GridSize) {

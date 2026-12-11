@@ -84,7 +84,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 - Tab titles follow the title a program sets, such as `ssh`, `vim` or `htop`. Running commands, failures and bells in background tabs are marked.
 - The tab bar sits under the title bar, or in a sidebar with `"tab_position": "side"` that you widen by dragging its edge. Drag tabs to reorder them, double-click or press Cmd+Shift+R to rename them, right-click to rename, color or move them or close the others, middle-click to close, and hold ⌘ for a second to see their shortcuts.
 - On relaunch Brisa restores windows, tabs with their names and colors, splits and their sizes, folders, text size and the text that was on screen.
-- Quick terminal over any app (Ctrl+Option+Space), at the top, bottom or sides of the screen, optionally hidden when it loses focus. On Linux it needs X11.
+- Quick terminal over any app (Ctrl+Option+Space), at the top, bottom or sides of the screen, optionally hidden when it loses focus. On Linux with Wayland, the desktop assigns the shortcut where it supports global shortcuts (KDE Plasma, GNOME 48 or later); anywhere else, bind `brisa --toggle-quick` to a key in the keyboard settings, and the desktop decides where the window opens.
 - Asks before closing while a command is running.
 
 ### Find and open
