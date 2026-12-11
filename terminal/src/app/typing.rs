@@ -1,0 +1,645 @@
+use super::*;
+
+impl App {
+    pub(super) fn input_targets(window: &BrisaWindow) -> Vec<PaneId> {
+        match window.active_tab() {
+            Some(tab) if tab.broadcast => tab.root.panes(),
+            Some(tab) => vec![tab.focused],
+            None => Vec::new(),
+        }
+    }
+
+    pub(super) fn write_input(&mut self, window_id: WindowId, bytes: Vec<u8>) {
+        let Some(window) = self.windows.get_mut(&window_id) else { return };
+        for id in Self::input_targets(window) {
+            if let Some(pane) = window.panes.get_mut(&id) {
+                {
+                    let mut term = pane.session.term.lock();
+                    term.scroll(Scroll::Bottom);
+                    term.clear_selection();
+                }
+                pane.session.write(bytes.clone());
+            }
+        }
+        window.window.request_redraw();
+    }
+
+    pub(super) fn copy_text(&mut self, text: Option<String>) -> bool {
+        match (text, self.clipboard.as_mut()) {
+            (Some(text), Some(clipboard)) if !text.is_empty() => clipboard.set_text(text).is_ok(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn selection_text(&self, window_id: WindowId) -> Option<String> {
+        let pane = self.windows.get(&window_id)?.focused_pane()?;
+        pane.session.term.lock().selection_text()
+    }
+
+    pub(super) fn paste(&mut self, window_id: WindowId, text: Option<String>) {
+        let from_clipboard = text.is_none();
+        let text = text.or_else(|| self.clipboard.as_mut().and_then(|clipboard| clipboard.get_text().ok()));
+        let Some(text) = text.filter(|text| !text.is_empty()) else { return };
+        let alternate = self
+            .windows
+            .get(&window_id)
+            .and_then(BrisaWindow::focused_pane)
+            .is_some_and(|pane| pane.session.term.lock().mode().alt_screen);
+        if self.config.confirm_risky_paste && !alternate {
+            let spanish = self.spanish();
+            if let Some(risk) = crate::paste::assess(&text, spanish) {
+                let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+                let dialog = Dialog {
+                    title: pick("¿Pegar este texto?", "Paste this text?"),
+                    message: risk.reasons,
+                    preview: risk.preview,
+                    buttons: vec![pick("Cancelar", "Cancel"), pick("Pegar", "Paste")],
+                    default: 1,
+                    cancel: 0,
+                };
+                self.show_dialog(window_id, dialog, DialogPurpose::Paste(text, from_clipboard));
+                return;
+            }
+        }
+        self.paste_now(window_id, text);
+    }
+
+    pub(super) fn paste_now(&mut self, window_id: WindowId, text: String) {
+        let Some(window) = self.windows.get_mut(&window_id) else { return };
+        for id in Self::input_targets(window) {
+            if let Some(pane) = window.panes.get_mut(&id) {
+                let bracketed = {
+                    let mut term = pane.session.term.lock();
+                    term.clear_selection();
+                    term.scroll(Scroll::Bottom);
+                    term.mode().bracketed_paste
+                };
+                pane.session.write(input::paste_bytes(&text, bracketed));
+            }
+        }
+    }
+
+    pub(super) fn perform(&mut self, event_loop: &ActiveEventLoop, id: WindowId, action: Action) {
+        let directory = self.windows.get(&id).and_then(|window| window.focused_pane()?.directory.clone());
+        match action {
+            Action::Copy => {
+                let text = self.selection_text(id);
+                if !self.copy_text(text) {
+                    if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
+                        pane.copy_editor_selection();
+                    }
+                }
+            }
+            Action::CopyOrInterrupt => {
+                let text = self.selection_text(id);
+                if self.copy_text(text) {
+                    if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
+                        pane.session.term.lock().clear_selection();
+                    }
+                } else {
+                    self.write_input(id, b"\x03".to_vec());
+                }
+            }
+            Action::Paste => self.paste(id, None),
+            Action::SelectAll => {
+                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
+                    pane.session.term.lock().select_all();
+                }
+            }
+            Action::Clear => {
+                if let Some(pane) = self.windows.get_mut(&id).and_then(BrisaWindow::focused_pane_mut) {
+                    pane.shell.blocks.clear();
+                    pane.shell.last_finished = None;
+                    pane.failed_unseen = false;
+                    let alternate = {
+                        let mut term = pane.session.term.lock();
+                        term.clear_scrollback();
+                        term.clear_selection();
+                        term.mode().alt_screen
+                    };
+                    if !alternate {
+                        pane.session.write(&b"\x0c"[..]);
+                    }
+                }
+            }
+            Action::NewWindow => self.open_window(event_loop, directory, None),
+            Action::NewTab => {
+                let quick = self.windows.get(&id).is_some_and(|window| window.quick);
+                let inherited = self
+                    .windows
+                    .get(&id)
+                    .and_then(BrisaWindow::active_tab)
+                    .filter(|tab| tab.profile_manual)
+                    .and_then(|tab| tab.profile.clone());
+                if quick {
+                    self.open_window(event_loop, directory, None);
+                } else if self.new_tab(id, directory, None).is_some() {
+                    if let Some(index) = self.windows.get(&id).map(|window| window.active) {
+                        if inherited.is_some() {
+                            self.set_tab_profile(id, index, inherited, true);
+                        } else {
+                            self.auto_profile_tab(id, index);
+                        }
+                    }
+                }
+            }
+            Action::SplitRight => self.split(id, Axis::Horizontal, None, None),
+            Action::SplitDown => self.split(id, Axis::Vertical, None, None),
+            Action::ClosePane => {
+                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_id) {
+                    self.request_close(event_loop, id, Closing::Pane(pane));
+                }
+            }
+            Action::CloseTab => {
+                if let Some(active) = self.windows.get(&id).map(|window| window.active) {
+                    self.request_close(event_loop, id, Closing::Tab(active));
+                }
+            }
+            Action::NextPane | Action::PreviousPane => {
+                let target = self.windows.get(&id).and_then(|window| {
+                    let tab = window.active_tab()?;
+                    let panes = tab.root.panes();
+                    let index = panes.iter().position(|pane| *pane == tab.focused)?;
+                    let step = if action == Action::NextPane { 1 } else { panes.len() - 1 };
+                    Some(panes[(index + step) % panes.len()])
+                });
+                if let Some(target) = target {
+                    self.focus_pane(id, target);
+                }
+            }
+            Action::NextTab | Action::PreviousTab => {
+                if let Some(count) = self.windows.get(&id).map(|window| window.tabs.len()).filter(|count| *count > 0) {
+                    let active = self.windows.get(&id).map_or(0, |window| window.active);
+                    let step = if action == Action::NextTab { 1 } else { count - 1 };
+                    self.select_tab(id, (active + step) % count);
+                }
+            }
+            Action::SelectTab(number) => {
+                if let Some(count) = self.windows.get(&id).map(|window| window.tabs.len()).filter(|count| *count > 0) {
+                    let index = if number == 9 { count - 1 } else { number - 1 };
+                    self.select_tab(id, index);
+                }
+            }
+            Action::FocusPane(direction) => {
+                if let Some(target) = self.windows.get(&id).and_then(|window| window::neighbor(window, direction)) {
+                    self.focus_pane(id, target);
+                }
+            }
+            Action::ResizePane(direction) => {
+                if let Some(window) = self.windows.get_mut(&id) {
+                    if let Some(focused) = window.focused_id() {
+                        if let Some(tab) = window.active_tab_mut() {
+                            tab.root.resize(focused, direction, RESIZE_STEP);
+                        }
+                        window.relayout();
+                    }
+                }
+            }
+            Action::ZoomPane => {
+                if let Some(window) = self.windows.get_mut(&id) {
+                    if let Some(tab) = window.active_tab_mut() {
+                        tab.zoomed = !tab.zoomed && tab.root.panes().len() > 1;
+                    }
+                    window.relayout();
+                }
+            }
+            Action::ToggleBroadcast => {
+                if let Some(window) = self.windows.get_mut(&id) {
+                    if let Some(tab) = window.active_tab_mut() {
+                        tab.broadcast = !tab.broadcast;
+                    }
+                    window.update_title();
+                }
+                self.refresh_menu_checks();
+            }
+            Action::CommandPalette => {
+                let open = self.windows.get(&id).is_some_and(|window| window.palette.is_some());
+                let items = if open { Vec::new() } else { self.palette_items(id) };
+                if let Some(window) = self.windows.get_mut(&id) {
+                    window.palette = if open { None } else { Some(Palette::new(items)) };
+                }
+            }
+            Action::Find => {
+                if let Some(pane) = self.windows.get_mut(&id).and_then(BrisaWindow::focused_pane_mut) {
+                    match pane.search.as_mut() {
+                        Some(search) => search.editing = true,
+                        None => pane.search = Some(Search::new()),
+                    }
+                }
+            }
+            Action::FindNext | Action::FindPrevious => {
+                if let Some(pane) = self.windows.get_mut(&id).and_then(BrisaWindow::focused_pane_mut) {
+                    match pane.search.as_mut() {
+                        Some(search) if search.has_regex() => {
+                            let mut term = pane.session.term.lock();
+                            search.step(&term, action == Action::FindPrevious);
+                            if let Some(found) = search.current.clone() {
+                                term.scroll_to(*found.start());
+                            }
+                        }
+                        Some(search) => search.editing = true,
+                        None => pane.search = Some(Search::new()),
+                    }
+                }
+            }
+            Action::CheckForUpdates => self.start_update_check(true),
+            Action::Quit => {
+                self.request_close(event_loop, id, Closing::Quit);
+                return;
+            }
+            Action::FontBigger | Action::FontSmaller | Action::FontReset => {
+                if let Some(pane) = self.windows.get_mut(&id).and_then(BrisaWindow::focused_pane_mut) {
+                    let current = pane.font_size;
+                    pane.font_override = match action {
+                        Action::FontBigger => Some((current + 1.0).min(72.0)),
+                        Action::FontSmaller => Some((current - 1.0).max(6.0)),
+                        _ => None,
+                    };
+                }
+                self.apply_fonts(id);
+                self.session_changed();
+            }
+            Action::Settings => self.open_settings(event_loop),
+            Action::ReloadConfig => self.reload_config(event_loop, true),
+            Action::ToggleFullscreen => {
+                if let Some(window) = self.windows.get(&id) {
+                    let full = window.window.fullscreen().is_some();
+                    window.window.set_fullscreen((!full).then_some(winit::window::Fullscreen::Borderless(None)));
+                }
+            }
+            Action::ToggleSecureInput => {
+                self.config.secure_keyboard_entry = !self.config.secure_keyboard_entry;
+                let value = self.config.secure_keyboard_entry;
+                if let Err(error) = self.store_config(|root| {
+                    root.insert("secure_keyboard_entry".to_string(), value.into());
+                }) {
+                    eprintln!("brisa: cannot save secure_keyboard_entry: {error}");
+                }
+                self.update_secure_input();
+                self.refresh_menu_checks();
+            }
+            Action::CopyLastCommand => {
+                let text = self
+                    .windows
+                    .get(&id)
+                    .and_then(BrisaWindow::focused_pane)
+                    .and_then(|pane| pane.shell.last_command().map(str::to_string));
+                self.copy_text(text);
+            }
+            Action::SelectLastOutput => {
+                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
+                    if let Some(block) = pane.shell.last_finished {
+                        let pane_id = pane.id;
+                        self.run_popup_command(event_loop, id, PopupCommand::SelectOutput(pane_id, block));
+                    }
+                }
+            }
+            Action::ImportTheme => self.import_theme(id),
+            Action::About => {
+                let spanish = self.spanish();
+                let mut message: Vec<String> = vec![format!("{} {}", if spanish { "Versión" } else { "Version" }, update::current_version()), String::new()];
+                message.extend(update::about_credits(spanish).lines().map(str::to_string));
+                self.notice(id, if spanish { "Acerca de Brisa" } else { "About Brisa" }.to_string(), message);
+            }
+            Action::NewSshTab => {
+                let hosts = sources::ssh_hosts();
+                let spanish = self.spanish();
+                if hosts.is_empty() {
+                    let (title, detail) = if spanish {
+                        ("No hay hosts en ~/.ssh/config", "Añade entradas Host a ~/.ssh/config para verlas aquí.")
+                    } else {
+                        ("No hosts in ~/.ssh/config", "Add Host entries to ~/.ssh/config to see them here.")
+                    };
+                    self.notice(id, title.to_string(), vec![detail.to_string()]);
+                } else if let Some(window) = self.windows.get_mut(&id) {
+                    let items = hosts
+                        .into_iter()
+                        .map(|host| Item { title: format!("SSH: {host}"), detail: "~/.ssh/config".to_string(), command: Command::Ssh(host) })
+                        .collect();
+                    window.popup = None;
+                    window.palette = Some(Palette::new(items));
+                }
+            }
+            Action::RenameTab => self.start_rename(id),
+            Action::ToggleQuickTerminal => self.toggle_quick_terminal(event_loop),
+            Action::ToggleTabPosition => {
+                let side = !self.config.tabs_on_side();
+                self.config.tab_position = if side { "side" } else { "top" }.to_string();
+                let value = self.config.tab_position.clone();
+                if let Err(error) = self.store_config(|root| {
+                    root.insert("tab_position".to_string(), value.into());
+                }) {
+                    eprintln!("brisa: cannot save tab_position: {error}");
+                }
+                self.refresh_themes();
+            }
+            Action::ScrollPageUp | Action::ScrollPageDown | Action::ScrollTop | Action::ScrollBottom => {
+                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
+                    let scroll = match action {
+                        Action::ScrollPageUp => Scroll::PageUp,
+                        Action::ScrollPageDown => Scroll::PageDown,
+                        Action::ScrollTop => Scroll::Top,
+                        _ => Scroll::Bottom,
+                    };
+                    pane.session.term.lock().scroll(scroll);
+                }
+            }
+            Action::PreviousPrompt | Action::NextPrompt => {
+                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
+                    let mut term = pane.session.term.lock();
+                    match blocks::prompt_target(&term, action == Action::PreviousPrompt) {
+                        Some(line) => {
+                            let target = (-line).max(0);
+                            let current = term.display_offset() as i32;
+                            term.scroll(Scroll::Delta(target - current));
+                        }
+                        None if action == Action::NextPrompt => term.scroll(Scroll::Bottom),
+                        None => {}
+                    }
+                }
+            }
+            Action::CopyLastOutput => {
+                let text = self.windows.get(&id).and_then(BrisaWindow::focused_pane).and_then(|pane| {
+                    let block = pane.shell.last_finished?;
+                    blocks::output_text(&pane.session.term.lock(), block)
+                });
+                if !self.copy_text(text) {
+                    crate::secure::beep();
+                }
+            }
+            Action::RerunLastCommand => {
+                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
+                    let clear = pane.session.kind.clear_line();
+                    let fallback = match pane.session.kind {
+                        crate::shell::ShellKind::Zsh => Some("fc -e -"),
+                        crate::shell::ShellKind::Bash => Some("fc -s"),
+                        _ => None,
+                    };
+                    match (pane.shell.at_prompt, pane.shell.last_command().or(fallback)) {
+                        (true, Some(command)) => {
+                            pane.session.term.lock().scroll(Scroll::Bottom);
+                            pane.session.write(format!("{clear}{command}\r").into_bytes());
+                        }
+                        _ => crate::secure::beep(),
+                    }
+                }
+            }
+        }
+        if let Some(window) = self.windows.get(&id) {
+            window.window.request_redraw();
+        }
+    }
+
+    pub(super) fn keyboard(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: KeyEvent) {
+        if event.state != ElementState::Pressed {
+            return;
+        }
+        let Some(chord) = self.windows.get(&id).map(|window| Chord::from_modifiers(&window.modifiers)) else { return };
+        let bound = input::key_name(&event)
+            .and_then(|key| keymap::chord_of(&key, chord))
+            .and_then(|name| self.keymap.lookup(&name).cloned());
+        let Some(window) = self.windows.get_mut(&id) else { return };
+        window.wake_cursor();
+        let redraw = window.window.clone();
+
+        if let Some((dialog, _)) = window.dialog.as_ref() {
+            let choice = match &event.logical_key {
+                Key::Named(NamedKey::Enter) => Some(dialog.default),
+                Key::Named(NamedKey::Escape) => Some(dialog.cancel),
+                _ => None,
+            };
+            if let Some(choice) = choice {
+                self.dialog_choice(event_loop, id, choice);
+            }
+            return;
+        }
+        if window.popup.is_some() {
+            let key = match &event.logical_key {
+                Key::Named(NamedKey::ArrowUp) => Some(PopupKey::Up),
+                Key::Named(NamedKey::ArrowDown) => Some(PopupKey::Down),
+                Key::Named(NamedKey::ArrowLeft) => Some(PopupKey::Left),
+                Key::Named(NamedKey::ArrowRight) => Some(PopupKey::Right),
+                Key::Named(NamedKey::Enter | NamedKey::Space) => Some(PopupKey::Enter),
+                Key::Named(NamedKey::Escape) => Some(PopupKey::Escape),
+                _ => None,
+            };
+            let outcome = match (key, window.popup.as_mut()) {
+                (Some(key), Some(popup)) => popup.handle(key),
+                _ => PopupOutcome::Handled,
+            };
+            redraw.request_redraw();
+            match outcome {
+                PopupOutcome::Handled => {}
+                PopupOutcome::Close => window.popup = None,
+                PopupOutcome::Run(command) => {
+                    window.popup = None;
+                    self.run_popup_command(event_loop, id, command);
+                }
+            }
+            return;
+        }
+        if let Some(rename) = window.renaming.as_mut() {
+            redraw.request_redraw();
+            match &event.logical_key {
+                Key::Named(NamedKey::Enter) => self.finish_rename(id, true),
+                Key::Named(NamedKey::Escape) => self.finish_rename(id, false),
+                Key::Named(NamedKey::Backspace) => rename.backspace(),
+                Key::Named(NamedKey::Space) => rename.type_text(" "),
+                Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::End | NamedKey::Home) => rename.selected = false,
+                Key::Named(_) => {}
+                _ if chord.primary || chord.ctrl => {
+                    let action = match &bound {
+                        Some(KeyAction::App(action)) => Some(action.clone()),
+                        _ => None,
+                    };
+                    if action == Some(Action::Paste) {
+                        let pasted = self.clipboard.as_mut().and_then(|clipboard| clipboard.get_text().ok()).unwrap_or_default();
+                        if let Some(rename) = self.windows.get_mut(&id).and_then(|window| window.renaming.as_mut()) {
+                            rename.type_text(&pasted);
+                        }
+                    } else if action == Some(Action::SelectAll) {
+                        rename.selected = true;
+                    }
+                }
+                _ => {
+                    if let Some(typed) = input::text_of(&event) {
+                        rename.type_text(&typed);
+                    }
+                }
+            }
+            return;
+        }
+
+        if window.palette.is_some() {
+            redraw.request_redraw();
+            if let Some(key) = input::palette_key(&event, chord) {
+                let outcome = window.palette.as_mut().map_or(PaletteOutcome::Close, |palette| palette.handle(key));
+                match outcome {
+                    PaletteOutcome::Handled => {}
+                    PaletteOutcome::Close => window.palette = None,
+                    PaletteOutcome::Run(command) => {
+                        window.palette = None;
+                        self.run_palette_command(event_loop, id, command);
+                    }
+                }
+                return;
+            }
+            if bound.is_none() {
+                return;
+            }
+            window.palette = None;
+            if bound == Some(KeyAction::App(Action::CommandPalette)) {
+                return;
+            }
+        }
+
+        if let Some(pane) = window.focused_pane_mut() {
+            if let Some(search) = pane.search.as_mut().filter(|search| search.editing) {
+                if !chord.primary && !(chord.ctrl && chord.shift) {
+                    redraw.request_redraw();
+                    let mut term = pane.session.term.lock();
+                    match &event.logical_key {
+                        Key::Named(NamedKey::Escape) => {
+                            drop(term);
+                            pane.search = None;
+                            return;
+                        }
+                        Key::Named(NamedKey::Enter) => search.step(&term, !chord.shift),
+                        Key::Named(NamedKey::Backspace) => {
+                            let mut query = search.query.clone();
+                            query.pop();
+                            search.set_query(&term, query);
+                        }
+                        Key::Named(NamedKey::Space) => {
+                            let query = format!("{} ", search.query);
+                            search.set_query(&term, query);
+                        }
+                        Key::Named(_) => return,
+                        _ => match input::text_of(&event).filter(|_| !chord.ctrl) {
+                            Some(text) => {
+                                let query = format!("{}{text}", search.query);
+                                search.set_query(&term, query);
+                            }
+                            None => return,
+                        },
+                    }
+                    if let Some(found) = search.current.clone() {
+                        term.scroll_to(*found.start());
+                    }
+                    return;
+                }
+            }
+            if pane.menu.is_some() {
+                let Some(key) = input::menu_key(&event, chord) else { return };
+                let outcome = pane.menu.as_mut().map_or(MenuOutcome::Cancel, |menu| menu.handle(key));
+                redraw.request_redraw();
+                match &outcome {
+                    MenuOutcome::Handled => return,
+                    MenuOutcome::Accept { drill, .. } => {
+                        if let Some(answer) = outcome.answer() {
+                            pane.answer_menu(&answer, *drill);
+                        }
+                        return;
+                    }
+                    MenuOutcome::Cancel => {
+                        pane.answer_menu("x", false);
+                        return;
+                    }
+                    MenuOutcome::CancelAndForward => pane.answer_menu("x", false),
+                }
+            }
+        }
+
+        if let Some(bound) = bound {
+            self.run_key_action(event_loop, id, bound);
+            return;
+        }
+        let completion_menu = self.config.completion_menu;
+        let option_as_meta = self.config.option_as_meta;
+        let Some(window) = self.windows.get_mut(&id) else { return };
+        if window.ime_composing {
+            return;
+        }
+        let broadcast = window.active_tab().is_some_and(|tab| tab.broadcast);
+        let meta = input::alt_is_meta(&window.modifiers, option_as_meta);
+        let Some(pane) = window.focused_pane_mut() else { return };
+        let tab_key = matches!(event.logical_key, Key::Named(NamedKey::Tab)) && chord == Chord::default();
+        if tab_key && completion_menu && !broadcast && pane.menu.is_none() && pane.request_menu(EditorRequest::CompletionMenu, random_text(8)) {
+            return;
+        }
+        let history_key =
+            input::key_name(&event) == Some(input::KeyName::Char("r".to_string())) && chord == Chord { ctrl: true, ..Chord::default() };
+        if history_key && !broadcast && pane.menu.is_none() && pane.request_menu(EditorRequest::HistoryMenu, random_text(8)) {
+            return;
+        }
+        let accept_key = matches!(event.logical_key, Key::Named(NamedKey::ArrowRight | NamedKey::End)) && chord == Chord::default();
+        if accept_key && !broadcast {
+            let history = self.suggestion_history.as_ref().filter(|(file, _)| *file == pane.shell.history_file);
+            if let Some((_, _, rest)) = history.and_then(|(_, history)| pane.suggestion(history)) {
+                pane.session.write(rest.into_bytes());
+                return;
+            }
+        }
+        let mode = pane.session.term.lock().mode();
+        if let Some(bytes) = input::encode_key(&event, chord, meta, mode) {
+            self.write_input(id, bytes);
+        }
+    }
+
+    pub(super) fn type_text(&mut self, id: WindowId, text: String) {
+        let Some(window) = self.windows.get_mut(&id) else { return };
+        window.window.request_redraw();
+        if window.dialog.is_some() || window.popup.is_some() {
+            return;
+        }
+        if let Some(rename) = window.renaming.as_mut() {
+            rename.type_text(&text);
+            return;
+        }
+        if let Some(palette) = window.palette.as_mut() {
+            palette.handle(palette::Key::Text(text));
+            return;
+        }
+        if let Some(pane) = window.focused_pane_mut() {
+            if let Some(search) = pane.search.as_mut().filter(|search| search.editing) {
+                let mut term = pane.session.term.lock();
+                let query = format!("{}{text}", search.query);
+                search.set_query(&term, query);
+                if let Some(found) = search.current.clone() {
+                    term.scroll_to(*found.start());
+                }
+                return;
+            }
+        }
+        self.write_input(id, text.into_bytes());
+    }
+
+    pub(super) fn run_key_action(&mut self, event_loop: &ActiveEventLoop, id: WindowId, bound: KeyAction) {
+        match bound {
+            KeyAction::App(action) => self.perform(event_loop, id, action),
+            KeyAction::Send(bytes) => self.write_input(id, bytes),
+            KeyAction::Shell(bytes) => {
+                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
+                    if pane.session.zsh && pane.shell.at_prompt {
+                        pane.session.write(bytes);
+                    }
+                }
+            }
+            KeyAction::Snippet(name) => {
+                let snippet = self.config.snippets.iter().find(|snippet| snippet.name == name).cloned();
+                if let Some(snippet) = snippet {
+                    self.run_palette_command(event_loop, id, Command::Snippet { command: snippet.command, run: snippet.run });
+                }
+            }
+        }
+    }
+
+    pub(super) fn link_chord(chord: Chord) -> bool {
+        let wanted = if cfg!(target_os = "macos") {
+            Chord { primary: true, ..Chord::default() }
+        } else {
+            Chord { ctrl: true, ..Chord::default() }
+        };
+        chord == wanted
+    }
+}
