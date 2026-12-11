@@ -4,6 +4,17 @@ use crate::config::QuickPosition;
 
 pub const ANIMATION_IN: f32 = 0.16;
 pub const ANIMATION_OUT: f32 = 0.14;
+pub const TOGGLE_FLAG: &str = "--toggle-quick";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+pub enum Binding {
+    #[default]
+    App,
+    Asking,
+    Desktop(Option<String>),
+    Command(String),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -89,6 +100,48 @@ pub fn hotkey(text: &str) -> Option<HotKey> {
     Some(HotKey::new(Some(modifiers), code(key)?))
 }
 
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+pub fn portal_trigger(text: &str) -> Option<String> {
+    let normalized = normalize(text)?;
+    let (body, key) = normalized.rsplit_once('+')?;
+    let key = match key {
+        "space" => "space",
+        "return" | "enter" => "Return",
+        "escape" | "esc" => "Escape",
+        "tab" => "Tab",
+        "`" => "grave",
+        other if other.len() == 1 && other.chars().all(|character| character.is_ascii_alphanumeric()) => other,
+        _ => return None,
+    };
+    let mut parts: Vec<&str> = body
+        .split('+')
+        .map(|token| match token {
+            "ctrl" => "CTRL",
+            "opt" => "ALT",
+            "shift" => "SHIFT",
+            _ => "LOGO",
+        })
+        .collect();
+    parts.push(key);
+    Some(parts.join("+"))
+}
+
+#[cfg(any(test, not(target_os = "macos")))]
+pub fn toggle_item(token: Option<&str>) -> String {
+    match token.filter(|token| !token.is_empty() && !token.contains(char::is_whitespace)) {
+        Some(token) => format!("{TOGGLE_FLAG}={token}"),
+        None => TOGGLE_FLAG.to_string(),
+    }
+}
+
+pub fn toggle_request(item: &str) -> Option<Option<String>> {
+    let rest = item.strip_prefix(TOGGLE_FLAG)?;
+    match rest.strip_prefix('=') {
+        Some(token) => Some(Some(token.to_string()).filter(|token| !token.is_empty())),
+        None => rest.is_empty().then_some(None),
+    }
+}
+
 pub fn symbols(text: &str) -> String {
     let Some(normalized) = normalize(text) else { return text.to_string() };
     let Some((body, key)) = normalized.rsplit_once('+') else { return text.to_string() };
@@ -169,6 +222,28 @@ mod tests {
         assert_eq!(hotkey("ctrl+7"), Some(HotKey::new(Some(Modifiers::CONTROL), Code::Digit7)));
         assert_eq!(hotkey("ctrl+f5"), None);
         assert_eq!(hotkey("ctrl+shift++"), None);
+    }
+
+    #[test]
+    fn portal_triggers_use_the_xdg_shortcut_names() {
+        assert_eq!(portal_trigger("ctrl+opt+space").as_deref(), Some("CTRL+ALT+space"));
+        assert_eq!(portal_trigger("shift+cmd+k").as_deref(), Some("SHIFT+LOGO+k"));
+        assert_eq!(portal_trigger("ctrl+`").as_deref(), Some("CTRL+grave"));
+        assert_eq!(portal_trigger("ctrl+enter").as_deref(), Some("CTRL+Return"));
+        assert_eq!(portal_trigger("ctrl+f5"), None);
+        assert_eq!(portal_trigger("space"), None);
+    }
+
+    #[test]
+    fn toggle_items_carry_the_activation_token() {
+        assert_eq!(toggle_item(None), "--toggle-quick");
+        assert_eq!(toggle_item(Some("abc_1")), "--toggle-quick=abc_1");
+        assert_eq!(toggle_item(Some("bad token")), "--toggle-quick");
+        assert_eq!(toggle_request("--toggle-quick"), Some(None));
+        assert_eq!(toggle_request("--toggle-quick=abc_1"), Some(Some("abc_1".to_string())));
+        assert_eq!(toggle_request("--toggle-quick="), Some(None));
+        assert_eq!(toggle_request("--toggle-quickly"), None);
+        assert_eq!(toggle_request("/home/me/--toggle-quick"), None);
     }
 
     #[test]

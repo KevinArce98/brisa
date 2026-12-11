@@ -2,6 +2,13 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The quick terminal works on Linux with Wayland. Where the desktop offers global shortcuts (KDE Plasma, GNOME 48 or later, Hyprland), Brisa asks it for the shortcut and the desktop's keyboard settings can change it. Where it does not, Settings > Behavior shows the command to bind to a key in the desktop's keyboard settings, with a button to copy it. Wayland does not let apps place their windows, so the desktop decides where the quick terminal opens, and it shows without the slide animation. On desktops that cannot minimize windows, such as sway, the shortcut brings the quick terminal back but does not hide it.
+- `brisa --toggle-quick` shows or hides the quick terminal of the running Brisa on Linux and Windows, or starts Brisa and shows it. Bind it to a key in any desktop.
+
 ## [1.0.0-beta.2] - 2026-12-10
 
 Second beta of Brisa 1.0, focused on Windows: PowerShell gets what zsh has, Windows and Linux get an in-window menu, and fixes found on a real Windows 11 machine.

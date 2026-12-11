@@ -17,12 +17,14 @@ fn record() -> Option<PathBuf> {
     crate::session::data_directory().map(|directory| directory.join("instance"))
 }
 
-pub fn items(arguments: &[String], current: &Path) -> Vec<String> {
+pub fn items(arguments: &[String], current: &Path, activation: Option<&str>) -> Vec<String> {
     let items: Vec<String> = arguments
         .iter()
         .filter(|argument| !argument.is_empty() && !argument.starts_with("-psn"))
         .map(|argument| {
-            if argument.contains("://") || Path::new(argument).is_absolute() {
+            if argument == crate::quick::TOGGLE_FLAG {
+                crate::quick::toggle_item(activation)
+            } else if argument.contains("://") || Path::new(argument).is_absolute() {
                 argument.clone()
             } else {
                 current.join(argument).to_string_lossy().into_owned()
@@ -58,12 +60,27 @@ pub fn forward(arguments: &[String]) -> bool {
     let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(300)) else { return false };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let current = std::env::current_dir().unwrap_or_default();
-    if stream.write_all(encode(token, &items(arguments, &current)).as_bytes()).is_err() {
+    let activation = std::env::var("XDG_ACTIVATION_TOKEN").ok();
+    if stream.write_all(encode(token, &items(arguments, &current, activation.as_deref())).as_bytes()).is_err() {
         return false;
     }
     let mut reply = String::new();
     let _ = stream.read_to_string(&mut reply);
     reply.trim() == "ok"
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn toggle_command() -> String {
+    let executable = std::env::var("APPIMAGE")
+        .ok()
+        .filter(|path| !path.is_empty())
+        .or_else(|| std::env::current_exe().ok().map(|path| path.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "brisa".to_string());
+    if executable.contains(char::is_whitespace) {
+        format!("\"{executable}\" {}", crate::quick::TOGGLE_FLAG)
+    } else {
+        format!("{executable} {}", crate::quick::TOGGLE_FLAG)
+    }
 }
 
 pub fn claim() -> bool {
@@ -236,11 +253,12 @@ mod tests {
     #[test]
     fn arguments_become_absolute_items() {
         let current = Path::new("/home/me");
-        assert_eq!(items(&[], current), vec![NEW_WINDOW.to_string()]);
+        assert_eq!(items(&[], current, None), vec![NEW_WINDOW.to_string()]);
         assert_eq!(
-            items(&["code".to_string(), "/tmp".to_string(), "brisa://run?cmd=ls".to_string()], current),
+            items(&["code".to_string(), "/tmp".to_string(), "brisa://run?cmd=ls".to_string()], current, None),
             vec![current.join("code").to_string_lossy().into_owned(), "/tmp".to_string(), "brisa://run?cmd=ls".to_string()]
         );
+        assert_eq!(items(&["--toggle-quick".to_string()], current, Some("token_1")), vec!["--toggle-quick=token_1".to_string()]);
     }
 
     #[test]
