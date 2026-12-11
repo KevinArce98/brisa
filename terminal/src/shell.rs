@@ -44,6 +44,7 @@ impl ShellKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineEditor {
     Zsh,
+    Bash,
     PowerShell,
 }
 
@@ -65,11 +66,12 @@ macro_rules! ctrl_alt_shift_f12_then {
 impl LineEditor {
     pub fn sequence(self, request: EditorRequest) -> Option<&'static str> {
         Some(match (self, request) {
-            (Self::Zsh, EditorRequest::CompletionMenu) => "\x1b[7774~",
-            (Self::Zsh, EditorRequest::MenuAnswer) => "\x1b[7775~",
-            (Self::Zsh, EditorRequest::MouseEdit) => "\x1b[7773~",
+            (Self::Zsh | Self::Bash, EditorRequest::CompletionMenu) => "\x1b[7774~",
+            (Self::Zsh | Self::Bash, EditorRequest::MenuAnswer) => "\x1b[7775~",
+            (Self::Zsh | Self::Bash, EditorRequest::MouseEdit) => "\x1b[7773~",
             (Self::Zsh, EditorRequest::CopySelection) => "\x1b[33~",
-            (Self::Zsh, EditorRequest::HistoryMenu) => return None,
+            (Self::Zsh, EditorRequest::HistoryMenu) | (Self::Bash, EditorRequest::CopySelection) => return None,
+            (Self::Bash, EditorRequest::HistoryMenu) => "\x1b[7776~",
             (Self::PowerShell, EditorRequest::CompletionMenu) => ctrl_alt_shift_f12_then!("m"),
             (Self::PowerShell, EditorRequest::MenuAnswer) => ctrl_alt_shift_f12_then!("a"),
             (Self::PowerShell, EditorRequest::MouseEdit) => ctrl_alt_shift_f12_then!("e"),
@@ -301,6 +303,9 @@ mod tests {
     fn line_editors_have_their_own_requests() {
         assert_eq!(LineEditor::Zsh.sequence(EditorRequest::CompletionMenu), Some("\x1b[7774~"));
         assert_eq!(LineEditor::Zsh.sequence(EditorRequest::HistoryMenu), None);
+        assert_eq!(LineEditor::Bash.sequence(EditorRequest::HistoryMenu), Some("\x1b[7776~"));
+        assert_eq!(LineEditor::Bash.sequence(EditorRequest::CompletionMenu), LineEditor::Zsh.sequence(EditorRequest::CompletionMenu));
+        assert_eq!(LineEditor::Bash.sequence(EditorRequest::CopySelection), None);
         for request in [
             EditorRequest::CompletionMenu,
             EditorRequest::MenuAnswer,

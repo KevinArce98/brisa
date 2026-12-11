@@ -116,7 +116,9 @@ pub fn parse_history(text: &str) -> Vec<String> {
             }
         }
         let command = command.trim();
+        let timestamp = command.strip_prefix('#').is_some_and(|stamp| !stamp.is_empty() && stamp.bytes().all(|byte| byte.is_ascii_digit()));
         let usable = !command.is_empty()
+            && !timestamp
             && command.chars().count() <= 400
             && !command.ends_with('\\')
             && !command.chars().any(|character| (character as u32) < 0x20 || character == '\u{7f}' || character == '\u{fffd}');
@@ -253,6 +255,11 @@ mod tests {
     #[test]
     fn other_histories_keep_plain_utf8() {
         assert_eq!(parse_history("echo ă\ngit status\n"), vec!["git status", "echo ă"]);
+    }
+
+    #[test]
+    fn bash_history_timestamps_are_not_commands() {
+        assert_eq!(parse_history("#1700000000\nmake\n#1700000005\n# notes\n"), vec!["# notes", "make"]);
     }
 
     #[test]
