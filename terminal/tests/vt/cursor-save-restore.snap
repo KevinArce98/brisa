@@ -1,0 +1,10 @@
+size 20x6
+cursor 3,4 block steady
+modes alternate-scroll
+line 1 "  saved"
+  2-6 fg=1 bold
+line 3 "back"
+  0-3 fg=1 bold
+line 4 "         plain"
+line 5 "     moved"
+  5-9 fg=1 bold

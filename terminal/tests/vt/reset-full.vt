@@ -1,0 +1,4 @@
+#size 20x4
+\e[1;31mstyled\e[?1049h\e]0;t\a\e[?2004h\e[4 q
+\ec
+after

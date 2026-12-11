@@ -1,0 +1,7 @@
+size 20x3
+cursor 0,0 block steady
+modes alternate-scroll
+event color request 3 "\u{1b}]4;3;rgb:1111/2222/3333\u{7}"
+event color request 256 "\u{1b}]10;rgb:1111/2222/3333\u{7}"
+palette 1 #ff0000
+palette 256 #123456

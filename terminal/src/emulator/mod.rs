@@ -1,5 +1,7 @@
 mod pty;
 mod search;
+#[cfg(test)]
+mod snapshot;
 
 use std::fmt;
 use std::sync::Arc;
@@ -133,6 +135,9 @@ impl Color {
 pub struct Palette(Colors);
 
 impl Palette {
+    #[cfg(test)]
+    pub const SIZE: usize = term::color::COUNT;
+
     pub fn get(&self, index: usize) -> Option<Rgb> {
         self.0[index].map(Rgb::from_term)
     }

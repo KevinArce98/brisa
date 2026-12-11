@@ -1,0 +1,6 @@
+size 20x4
+cursor 2,2 block steady
+modes alternate-scroll
+line 0 "01   56789ABCDEFGHIJ"
+line 1 "01456789"
+line 2 "01    23456789"

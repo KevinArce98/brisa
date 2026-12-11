@@ -1,0 +1,6 @@
+size 40x3
+cursor 0,19 block steady
+modes alternate-scroll
+line 0 "see link and other."
+  4-7 link=https://example.com
+  13-17 link=https://example.org/docs

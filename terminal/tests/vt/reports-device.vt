@@ -1,0 +1,2 @@
+#size 20x5
+\e[c\e[>c\e[5n\e[3;7H\e[6n\e[14t\e[18t\e[?2004$p\e[?u\e[>q

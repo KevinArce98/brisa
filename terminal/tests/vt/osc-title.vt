@@ -1,0 +1,2 @@
+#size 20x3
+\e]0;first\a\e]2;second\e\\\e[22;0t\e]2;third\a\e[23;0t

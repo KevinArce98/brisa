@@ -1,0 +1,3 @@
+size 20x3
+cursor 0,0 block steady
+modes app-cursor alternate-scroll bracketed-paste focus-reports mouse-clicks sgr-mouse

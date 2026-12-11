@@ -1,0 +1,23 @@
+size 80x24
+cursor 23,10 block steady
+modes alt-screen app-cursor alternate-scroll
+line 0 "                    GNU GENERAL PUBLIC LICENSE"
+line 1 "                       Version 3, 29 June 2007"
+line 3 " Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>"
+line 4 " Everyone is permitted to copy and distribute verbatim copies"
+line 5 " of this license document, but changing it is not allowed."
+line 7 "                            Preamble"
+line 9 "  The GNU General Public License is a free, copyleft license for"
+line 10 "software and other kinds of works."
+line 12 "  The licenses for most software and other practical works are designed"
+line 13 "to take away your freedom to share and change the works.  By contrast,"
+line 14 "the GNU General Public License is intended to guarantee your freedom to"
+line 15 "share and change all versions of a program--to make sure it remains free"
+line 16 "software for all its users.  We, the Free Software Foundation, use the"
+line 17 "GNU General Public License for most of our software; it applies also to"
+line 18 "any other work released this way by its authors.  You can apply it to"
+line 19 "your programs, too."
+line 21 "  When we speak of free software, we are referring to freedom, not"
+line 22 "price.  Our General Public Licenses are designed to make sure that you"
+line 23 "../LICENSE"
+  0-9 inverse

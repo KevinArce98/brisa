@@ -1,0 +1,9 @@
+size 40x5
+cursor 1,11 block steady
+modes alternate-scroll
+line 0 "orange dark"
+  0-5 fg=#ff8000
+  7-10 bg=#0a141e
+line 1 "colon short"
+  0-4 fg=#010203
+  6-10 fg=#040506

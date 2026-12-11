@@ -1,0 +1,7 @@
+size 20x3
+cursor 0,0 block steady
+modes alternate-scroll
+event title "first"
+event title "second"
+event title "third"
+event title "second"

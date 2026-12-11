@@ -1,0 +1,3 @@
+#size 40x5
+\e[38;5;0ma\e[38;5;15mb\e[38;5;16mc\e[38;5;196md\e[38;5;231me\e[38;5;232mf\e[38;5;255mg\e[39m\r\n
+\e[48;5;21mblue bg\e[49m \e[38:5:208morange colon\e[0m

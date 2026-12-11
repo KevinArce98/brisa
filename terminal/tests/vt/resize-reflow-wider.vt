@@ -1,0 +1,5 @@
+#size 10x5
+0123456789abcdefghij\r\n
+short\r\n
+ABCDEFGHIJKLMNO
+#resize 20x5

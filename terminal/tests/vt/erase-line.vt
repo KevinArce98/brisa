@@ -1,0 +1,4 @@
+#size 10x4
+aaaaaaaaaabbbbbbbbbbcccccccccc
+\e[1;5H\e[K\e[2;5H\e[1K\e[3;5H\e[2K
+\e[4;1H\e[44mxx\e[K\e[0m

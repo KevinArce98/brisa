@@ -1,0 +1,119 @@
+size 80x24
+cursor 0,4 block steady
+modes alt-screen app-cursor alternate-scroll bracketed-paste focus-reports
+event cursor blinking change
+event cursor blinking change
+event reply "\u{1b}[2;2R"
+event reply "\u{1b}[3;1R"
+event reply "\u{1b}[>0;2600;1c"
+line 0 "  1 use global_hotkey::hotkey::{Code, HotKey, Modifiers};"
+  0-6 fg=130
+  8-30 fg=5
+line 1 "  2"
+  0-3 fg=130
+line 2 "  3 use crate::config::QuickPosition;"
+  0-6 fg=130
+  8-22 fg=5
+line 3 "  4"
+  0-3 fg=130
+line 4 "  5 pub const ANIMATION_IN: f32 = 0.16;"
+  0-6 fg=130
+  8-12 fg=2
+  28-30 fg=2
+  32 fg=130
+  34-37 fg=1
+line 5 "  6 pub const ANIMATION_OUT: f32 = 0.14;"
+  0-6 fg=130
+  8-12 fg=2
+  29-31 fg=2
+  33 fg=130
+  35-38 fg=1
+line 6 "  7"
+  0-3 fg=130
+line 7 "  8 #[derive(Clone, Copy, Debug, PartialEq)]"
+  0-3 fg=130
+  4-12 fg=5
+  13-17 fg=2
+  18-19 fg=5
+  20-23 fg=2
+  24-25 fg=5
+  26-30 fg=2
+  31-32 fg=5
+  33-41 fg=2
+  42-43 fg=5
+line 8 "  9 pub struct Frame {"
+  0-6 fg=130
+  8-13 fg=130
+  15-19 fg=6
+line 9 " 10     pub x: f64,"
+  0-3 fg=130
+  8-10 fg=130
+  15-17 fg=2
+line 10 " 11     pub y: f64,"
+  0-3 fg=130
+  8-10 fg=130
+  15-17 fg=2
+line 11 " 12     pub width: f64,"
+  0-3 fg=130
+  8-10 fg=130
+  19-21 fg=2
+line 12 " 13     pub height: f64,"
+  0-3 fg=130
+  8-10 fg=130
+  20-22 fg=2
+line 13 " 14 }"
+  0-3 fg=130
+line 14 " 15"
+  0-3 fg=130
+line 15 " 16 const MODIFIERS: [(&str, &[&str]); 4] = ["
+  0-3 fg=130
+  4-8 fg=2
+  23-26 fg=2
+  29 fg=2
+  31-34 fg=2
+  39 fg=1
+  42 fg=130
+line 16 " 17     (\"ctrl\", &[\"ctrl\", \"control\"]),"
+  0-3 fg=130
+  9-14 fg=1
+  17 fg=2
+  19-24 fg=1
+  27-35 fg=1
+line 17 " 18     (\"opt\", &[\"opt\", \"option\", \"alt\"]),"
+  0-3 fg=130
+  9-13 fg=1
+  16 fg=2
+  18-22 fg=1
+  25-32 fg=1
+  35-39 fg=1
+line 18 " 19     (\"shift\", &[\"shift\"]),"
+  0-3 fg=130
+  9-15 fg=1
+  18 fg=2
+  20-26 fg=1
+line 19 " 20     (\"cmd\", &[\"cmd\", \"command\", \"super\", \"win\"]),"
+  0-3 fg=130
+  9-13 fg=1
+  16 fg=2
+  18-22 fg=1
+  25-33 fg=1
+  36-42 fg=1
+  45-49 fg=1
+line 20 " 21 ];"
+  0-3 fg=130
+line 21 " 22"
+  0-3 fg=130
+line 22 " 23 fn split(text: &str) -> Option<(Vec<String>, String)> {"
+  0-5 fg=130
+  7-11 fg=6
+  19-22 fg=2
+  25-26 fg=130
+  28-33 fg=2
+  34 fg=130
+  36-38 fg=2
+  39 fg=130
+  40-45 fg=2
+  46 fg=130
+  49-54 fg=2
+  56 fg=130
+line 23 "\"src/quick.rs\" 198L, 7170B"

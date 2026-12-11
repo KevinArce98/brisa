@@ -2,3 +2,6 @@ terminal/resources/zsh/** text eol=lf
 terminal/resources/shell/** text eol=lf
 terminal/resources/bin/** text eol=lf
 *.sh text eol=lf
+terminal/tests/vt/*.bin binary
+terminal/tests/vt/*.vt text eol=lf
+terminal/tests/vt/*.snap text eol=lf

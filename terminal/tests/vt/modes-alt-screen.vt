@@ -1,0 +1,5 @@
+#size 20x4
+primary\r\n
+\e[?1049h
+alternate\r\n
+second

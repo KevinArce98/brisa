@@ -1,0 +1,7 @@
+size 20x5
+cursor 3,4 block steady
+modes alternate-scroll
+line 0 "a"
+line 1 " b"
+line 2 "  c"
+line 3 "   d"

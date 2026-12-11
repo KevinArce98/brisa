@@ -1,0 +1,6 @@
+#size 40x5
+a\tb\tc\r\n
+\e[3g
+\e[5G\eH\e[15G\eH\r
+x\ty\tz\r\n
+12345678901\e[1I*\e[2Z#

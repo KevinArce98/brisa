@@ -1,0 +1,17 @@
+size 40x8
+cursor 3,14 block steady
+modes alternate-scroll
+line 0 "bold dim italic under"
+  0-3 bold
+  5-7 dim
+  9-14 italic
+  16-20 underline
+line 1 "double double2 curly"
+  7-13 double-underline
+  15-19 underline
+line 2 "inverse hidden strike"
+  0-6 inverse
+  8-13 hidden
+  15-20 strike
+line 3 "all none blink"
+  0-2 bold italic underline strike

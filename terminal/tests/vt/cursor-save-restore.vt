@@ -1,0 +1,5 @@
+#size 20x6
+\e[2;3H\e[1;31m\e7
+\e[5;10H\e[0mplain
+\e8saved
+\e[4;1H\e[s\e[6;6Hmoved\e[uback

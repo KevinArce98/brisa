@@ -1,0 +1,7 @@
+size 20x5
+cursor 1,14 block steady
+modes alternate-scroll
+line 0 "e\u{301} n\u{303} a\u{200b}b"
+line 1 "👍🏽 🇨🇷 👨\u{200d}👩\u{200d}👧"
+  0-2 wide
+  8-12 wide

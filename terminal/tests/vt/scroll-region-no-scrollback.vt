@@ -1,0 +1,3 @@
+#size 10x4
+a\r\nb\r\nc\r\nd
+\e[2;4r\e[4;1H\nX\nY\nZ

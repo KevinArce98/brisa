@@ -1,0 +1,11 @@
+size 20x5
+cursor 2,6 block steady
+modes alternate-scroll
+event reply "\u{1b}[?6c"
+event reply "\u{1b}[>0;2600;1c"
+event reply "\u{1b}[0n"
+event reply "\u{1b}[3;7R"
+event size request "\u{1b}[4;100;200t"
+event reply "\u{1b}[8;5;20t"
+event reply "\u{1b}[?2004;2$y"
+event reply "\u{1b}[?0u"

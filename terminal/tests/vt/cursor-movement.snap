@@ -1,0 +1,9 @@
+size 20x8
+cursor 2,9 block steady
+modes alternate-scroll
+line 0 "G   HB          C"
+line 2 "    A   M"
+line 3 "       L      E  D"
+line 5 "     I"
+line 6 "K"
+line 7 "J                  F"

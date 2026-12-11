@@ -1,0 +1,5 @@
+size 20x5
+cursor 1,5 block steady
+modes alternate-scroll
+line 0 "hello"
+line 1 "world"

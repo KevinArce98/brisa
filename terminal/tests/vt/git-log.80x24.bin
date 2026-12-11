@@ -1,0 +1,69 @@
+*   [33m81397f8[m[33m ([m[1;33mtag: [m[1;33mv1.0.0-beta.2[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m, [m[1;32mmain[m[33m, [m[1;32mclaude/windows-signing-31251b[m[33m, [m[1;32mclaude/wayland-quick-terminal-4ee113[m[33m, [m[1;32mclaude/bash-parity-a581bf[m[33m)[m Merge pull request #22 from KevinArce98/release-1.0.0-beta.2
+[31m|[m[32m\[m  
+[31m|[m * [33m14f4c98[m[33m ([m[1;31morigin/release-1.0.0-beta.2[m[33m, [m[1;32mrelease-1.0.0-beta.2[m[33m)[m Release 1.0.0-beta.2
+[31m|[m[31m/[m  
+*   [33m651ad60[m Merge pull request #21 from KevinArce98/chore/drop-pr19-comments
+[33m|[m[34m\[m  
+[33m|[m * [33mba0ccf1[m[33m ([m[1;31morigin/chore/drop-pr19-comments[m[33m, [m[1;32mchore/drop-pr19-comments[m[33m)[m Remove the code comments added with PowerShell parity
+* [34m|[m   [33ma118f16[m Merge pull request #20 from KevinArce98/feat/window-menu
+[34m|[m[36m\[m [34m\[m  
+[34m|[m [36m|[m[34m/[m  
+[34m|[m[34m/[m[36m|[m   
+[34m|[m *   [33m0a86e66[m[33m ([m[1;31morigin/feat/window-menu[m[33m, [m[1;32mfeat/window-menu[m[33m)[m Merge remote-tracking branch 'origin/main' into feat/window-menu
+[34m|[m [1;31m|[m[34m\[m  
+[34m|[m [1;31m|[m[34m/[m  
+[34m|[m[34m/[m[1;31m|[m   
+* [1;31m|[m   [33m5d5b7b1[m[33m ([m[1;32mclaude/hungry-jemison-97cbfe[m[33m)[m Merge pull request #19 from KevinArce98/feat/windows-parity
+[1;33m|[m[1;34m\[m [1;31m\[m  
+[1;33m|[m * [1;31m|[m [33m41228da[m[33m ([m[1;31morigin/feat/windows-parity[m[33m)[m Give PowerShell on Windows what zsh has, and let people pick the shell
+[1;33m|[m * [1;31m|[m   [33macdefab[m Merge branch 'fix/powershell-history-markers' into feat/windows-parity
+[1;33m|[m [1;35m|[m[1;36m\[m [1;31m\[m  
+[1;33m|[m * [1;36m|[m [1;31m|[m [33m73993eb[m Add New Tab, Command Palette and Settings to the context menu off macOS
+* [1;36m|[m [1;36m|[m [1;31m|[m   [33mf2c4356[m Merge pull request #17 from KevinArce98/fix/powershell-history-markers
+[31m|[m[1;36m\[m [1;36m\[m [1;36m\[m [1;31m\[m  
+[31m|[m [1;36m|[m [1;36m|[m[1;36m/[m [1;31m/[m  
+[31m|[m [1;36m|[m[1;36m/[m[1;36m|[m [1;31m|[m   
+[31m|[m * [1;36m|[m [1;31m|[m [33m51b1d74[m[33m ([m[1;31morigin/fix/powershell-history-markers[m[33m)[m Ignore saved history lines in the PowerShell integration
+[31m|[m [1;36m|[m[1;36m/[m [1;31m/[m  
+[31m|[m [1;36m|[m * [33m6dcf958[m Add an in-window menu on Windows and Linux
+[31m|[m [1;36m|[m[31m/[m  
+[31m|[m[31m/[m[1;36m|[m   
+* [1;36m|[m   [33m0e2360f[m Merge pull request #18 from KevinArce98/readme-cross-platform-tagline
+[1;36m|[m[34m\[m [1;36m\[m  
+[1;36m|[m [34m|[m[1;36m/[m  
+[1;36m|[m[1;36m/[m[34m|[m   
+[1;36m|[m * [33mafa9ddf[m Describe Brisa as a terminal for macOS, Windows and Linux
+[1;36m|[m[1;36m/[m  
+*   [33m07fc9cd[m Merge pull request #16 from KevinArce98/fix/windows-experience
+[35m|[m[36m\[m  
+[35m|[m * [33mbc60373[m Make Brisa usable and look right on Windows
+* [36m|[m   [33mab7df6d[m Merge pull request #15 from KevinArce98/cursor-blink-timeout
+[36m|[m[1;32m\[m [36m\[m  
+[36m|[m [1;32m|[m[36m/[m  
+[36m|[m[36m/[m[1;32m|[m   
+[36m|[m * [33m7468484[m Stop the cursor blink after 15 seconds without input
+[36m|[m[36m/[m  
+*   [33m6accfce[m Merge pull request #14 from KevinArce98/ci-macos-tests-only
+[1;33m|[m[1;34m\[m  
+[1;33m|[m * [33m5ac0311[m Test macOS on pull requests without packaging it
+* [1;34m|[m   [33mcff5f47[m Merge pull request #13 from KevinArce98/beta-2-fixes
+[1;34m|[m[1;36m\[m [1;34m\[m  
+[1;34m|[m [1;36m|[m[1;34m/[m  
+[1;34m|[m[1;34m/[m[1;36m|[m   
+[1;34m|[m * [33made6ab0[m Prepare 1.0.0-beta.2 and guard the kitty keyboard stack
+[1;34m|[m[1;34m/[m  
+*   [33m58881a0[m Merge pull request #11 from KevinArce98/kitty-keyboard-protocol
+[31m|[m[32m\[m  
+[31m|[m * [33m6f3f3c6[m Support the kitty keyboard protocol so Shift+Enter reaches programs
+* [32m|[m   [33m3ab3936[m Merge pull request #12 from KevinArce98/readme-windows-linux-beta
+[32m|[m[34m\[m [32m\[m  
+[32m|[m [34m|[m[32m/[m  
+[32m|[m[32m/[m[34m|[m   
+[32m|[m * [33m9dd3ece[m Document the Windows and Linux beta in the READMEs
+[32m|[m[32m/[m  
+*   [33m8bd2631[m Merge pull request #10 from KevinArce98/release-1.0.0-beta.1
+[35m|[m[36m\[m  
+[35m|[m * [33m9af5ef6[m Release 1.0.0-beta.1
+[35m|[m[35m/[m  
+*   [33me4476a1[m[33m ([m[1;33mtag: [m[1;33mv1.0.0-beta.1[m[33m)[m Merge pull request #9 from KevinArce98/fix-mixed-font-families
+[1;31m|[m[1;32m\[m  
