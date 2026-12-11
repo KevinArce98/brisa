@@ -25,6 +25,8 @@ mod opener;
 mod pane;
 mod paste;
 mod popup;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod portal;
 mod progress;
 mod quick;
 mod render;

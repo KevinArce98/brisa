@@ -82,7 +82,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 - El título de la pestaña sigue al que pone el programa, como `ssh`, `vim` o `htop`. Se marcan los comandos en ejecución, los fallos y las campanas en pestañas de fondo.
 - La barra de pestañas va bajo la barra de título, o en una barra lateral con `"tab_position": "side"` que ensanchas arrastrando su borde. Arrastra las pestañas para reordenarlas, renómbralas con doble clic o Cmd+Shift+R, usa clic derecho para renombrarlas, darles color, moverlas o cerrar las demás, ciérralas con clic central, y mantén ⌘ un segundo para ver sus atajos.
 - Al reabrir, Brisa restaura ventanas, pestañas con su nombre y color, divisiones y sus tamaños, carpetas, tamaño de texto y el texto que había en pantalla.
-- Terminal rápida sobre cualquier app (Ctrl+Opción+Espacio), arriba, abajo o a los lados de la pantalla, y opcionalmente oculta al perder el foco. En Linux necesita X11.
+- Terminal rápida sobre cualquier app (Ctrl+Opción+Espacio), arriba, abajo o a los lados de la pantalla, y opcionalmente oculta al perder el foco. En Linux con Wayland, el escritorio asigna el atajo donde admite atajos globales (KDE Plasma, GNOME 48 o posterior); en los demás, asigna `brisa --toggle-quick` a una tecla en la configuración de teclado, y el escritorio decide dónde se abre la ventana.
 - Pregunta antes de cerrar con un comando en ejecución.
 
 ### Buscar y abrir

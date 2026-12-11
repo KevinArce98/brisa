@@ -38,6 +38,7 @@ pub enum Key {
     QuickSize,
     QuickAutohide,
     QuickAnimates,
+    QuickCommand,
     NotifyLong,
     NotifyAfter,
     ProgramNotifications,
@@ -200,7 +201,38 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("toggle_quick_terminal", "Terminal rápida", "Quick Terminal"),
 ];
 
-pub fn pages(config: &Config, spanish: bool, families: &[String], keymap: &Keymap, recording: Option<&str>) -> Vec<Page<Key>> {
+fn quick_shortcut(config: &Config, spanish: bool, binding: &quick::Binding) -> Vec<Line<Key>> {
+    match binding {
+        quick::Binding::App => vec![Line::Row {
+            key: Key::QuickHotkey,
+            label: pick(spanish, "Combinación", "Combination"),
+            field: Field::Text {
+                value: config.quick_terminal_hotkey.clone(),
+                placeholder: pick(spanish, "Atajo (Intro para aplicar)", "Shortcut (Return to apply)"),
+            },
+        }],
+        quick::Binding::Asking => vec![Line::Note(pick(spanish, "Pidiendo el atajo al escritorio…", "Asking the desktop for the shortcut…"))],
+        quick::Binding::Desktop(_) => vec![
+            Line::Note(pick(spanish, "El escritorio gestiona este atajo.", "The desktop manages this shortcut.")),
+            Line::Note(pick(spanish, "Cámbialo en su configuración de teclado.", "Change it in its keyboard settings.")),
+        ],
+        quick::Binding::Command(command) => vec![
+            Line::Note(pick(spanish, "Este escritorio no deja a las apps crear atajos globales.", "This desktop does not let apps add global shortcuts.")),
+            Line::Note(pick(spanish, "Crea uno en su configuración de teclado que ejecute:", "Add one in its keyboard settings that runs:")),
+            Line::Note(command.clone()),
+            Line::Row { key: Key::QuickCommand, label: String::new(), field: Field::Button(pick(spanish, "Copiar comando", "Copy Command")) },
+        ],
+    }
+}
+
+pub fn pages(
+    config: &Config,
+    spanish: bool,
+    families: &[String],
+    keymap: &Keymap,
+    recording: Option<&str>,
+    binding: &quick::Binding,
+) -> Vec<Page<Key>> {
     let themes = theme_names(config);
     let mut theme_options = themes.clone();
     let matched = config.themes.iter().position(|theme| {
@@ -365,17 +397,16 @@ pub fn pages(config: &Config, spanish: bool, families: &[String], keymap: &Keyma
         Line::Heading(pick(spanish, "Terminal rápida", "Quick Terminal")),
         toggle(
             Key::QuickTerminal,
-            format!("{} {}", pick(spanish, "Atajo global", "Global shortcut"), quick::symbols(&config.quick_terminal_hotkey)),
+            match binding {
+                quick::Binding::Desktop(Some(trigger)) => format!("{} {trigger}", pick(spanish, "Atajo global", "Global shortcut")),
+                quick::Binding::Desktop(None) | quick::Binding::Command(_) => pick(spanish, "Atajo global", "Global shortcut"),
+                _ => format!("{} {}", pick(spanish, "Atajo global", "Global shortcut"), quick::symbols(&config.quick_terminal_hotkey)),
+            },
             config.quick_terminal,
         ),
-        Line::Row {
-            key: Key::QuickHotkey,
-            label: pick(spanish, "Combinación", "Combination"),
-            field: Field::Text {
-                value: config.quick_terminal_hotkey.clone(),
-                placeholder: pick(spanish, "Atajo (Intro para aplicar)", "Shortcut (Return to apply)"),
-            },
-        },
+    ]);
+    behavior.extend(quick_shortcut(config, spanish, binding));
+    behavior.extend([
         choice(
             Key::QuickPosition,
             pick(spanish, "Posición", "Position"),
@@ -390,7 +421,13 @@ pub fn pages(config: &Config, spanish: bool, families: &[String], keymap: &Keyma
         ),
         number(Key::QuickSize, pick(spanish, "Tamaño", "Size"), (config.quick_terminal_size * 100.0).round(), (20.0, 100.0), 5.0, " %"),
         toggle(Key::QuickAutohide, pick(spanish, "Ocultar al perder el foco", "Hide when it loses focus"), config.quick_terminal_autohide),
-        toggle(Key::QuickAnimates, pick(spanish, "Animar", "Animate"), config.quick_terminal_animates),
+    ]);
+    if *binding == quick::Binding::App {
+        behavior.push(toggle(Key::QuickAnimates, pick(spanish, "Animar", "Animate"), config.quick_terminal_animates));
+    } else {
+        behavior.push(Line::Note(pick(spanish, "En Wayland el escritorio decide dónde se abre.", "On Wayland the desktop decides where it opens.")));
+    }
+    behavior.extend([
         Line::Heading(pick(spanish, "Notificaciones", "Notifications")),
         toggle(
             Key::NotifyLong,
@@ -757,7 +794,7 @@ pub fn apply(config: &mut Config, key: &Key, change: Change, families: &[String]
             (Effect::Saved, vec![("snippets".to_string(), snippets_json(&config.snippets))])
         }
         Key::OpenConfig => (Effect::OpenConfig, Vec::new()),
-        Key::Shortcut(_) | Key::ResetShortcuts => (Effect::Rejected, Vec::new()),
+        Key::Shortcut(_) | Key::ResetShortcuts | Key::QuickCommand => (Effect::Rejected, Vec::new()),
         Key::ImportTheme => (Effect::ImportTheme, Vec::new()),
         Key::Bell => {
             let Some((value, ..)) = index.and_then(|index| BELLS.get(index)) else { return (Effect::Rejected, Vec::new()) };
@@ -839,16 +876,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wayland_shortcuts_point_to_the_desktop() {
+        let config = Config::default();
+        let families = vec!["Menlo".to_string()];
+        let keymap = Keymap::default();
+        let has = |pages: &[Page<Key>], wanted: &Key| pages[1].lines.iter().any(|line| matches!(line, Line::Row { key, .. } if key == wanted));
+        let notes = |pages: &[Page<Key>]| -> Vec<String> {
+            pages[1].lines.iter().filter_map(|line| if let Line::Note(text) = line { Some(text.clone()) } else { None }).collect()
+        };
+        let native = pages(&config, false, &families, &keymap, None, &quick::Binding::App);
+        assert!(has(&native, &Key::QuickHotkey) && has(&native, &Key::QuickAnimates) && !has(&native, &Key::QuickCommand));
+        let desktop = pages(&config, false, &families, &keymap, None, &quick::Binding::Desktop(Some("Ctrl+Alt+Space".to_string())));
+        assert!(!has(&desktop, &Key::QuickHotkey) && !has(&desktop, &Key::QuickAnimates));
+        assert!(desktop[1].lines.iter().any(|line| matches!(line, Line::Row { key: Key::QuickTerminal, label, .. } if label.ends_with("Ctrl+Alt+Space"))));
+        let command = "/opt/Brisa/brisa --toggle-quick".to_string();
+        let fallback = pages(&config, true, &families, &keymap, None, &quick::Binding::Command(command.clone()));
+        assert!(has(&fallback, &Key::QuickCommand) && !has(&fallback, &Key::QuickHotkey));
+        assert!(notes(&fallback).contains(&command));
+    }
+
+    #[test]
     fn pages_follow_the_language_and_dependent_rows() {
         let mut config = Config::default();
         let families = vec!["DM Mono".to_string(), "Menlo".to_string()];
         let keymap = Keymap::default();
-        let english = pages(&config, false, &families, &keymap, None);
+        let english = pages(&config, false, &families, &keymap, None, &quick::Binding::App);
         assert_eq!(english.iter().map(|page| page.title.as_str()).collect::<Vec<_>>(), ["Appearance", "Behavior", "Shortcuts", "Snippets"]);
         assert!(!english[0].lines.iter().any(|line| matches!(line, Line::Row { key: Key::LightTheme, .. })));
         config.follow_system_appearance = true;
         config.notify_after_seconds = 0;
-        let spanish = pages(&config, true, &families, &keymap, Some("new_tab"));
+        let spanish = pages(&config, true, &families, &keymap, Some("new_tab"), &quick::Binding::App);
         assert_eq!(spanish[0].title, "Apariencia");
         assert!(spanish[0].lines.iter().any(|line| matches!(line, Line::Row { key: Key::LightTheme, .. })));
         assert!(!spanish[1].lines.iter().any(|line| matches!(line, Line::Row { key: Key::NotifyAfter, .. })));

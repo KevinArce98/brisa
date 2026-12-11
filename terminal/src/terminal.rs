@@ -39,6 +39,8 @@ pub enum UserEvent {
     Reopen,
     FocusPane(PaneId),
     Access(accesskit_winit::Event),
+    #[cfg(all(unix, not(target_os = "macos")))]
+    Portal(crate::portal::PortalEvent),
 }
 
 impl From<accesskit_winit::Event> for UserEvent {
