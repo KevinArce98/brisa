@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::emulator::{Point, Screen};
+use crate::shell::LineEditor;
 use crate::shell_stream::{ShellEvent, is_failure, parse_block_uri};
 
 const BLOCK_LIMIT: usize = 1000;
@@ -18,7 +19,7 @@ pub struct ShellState {
     pub running: bool,
     pub blocks: BTreeMap<u64, Block>,
     pub last_finished: Option<u64>,
-    pub powershell_editor: bool,
+    pub editor: Option<LineEditor>,
     pub draw_suggestions: bool,
     pub history_file: Option<std::path::PathBuf>,
 }
@@ -34,6 +35,7 @@ impl ShellState {
             ShellEvent::CommandStarted { block } => {
                 self.at_prompt = false;
                 self.running = true;
+                self.editor = None;
                 self.block(block);
             }
             ShellEvent::CommandFinished { block, status, seconds } => {
@@ -42,8 +44,8 @@ impl ShellState {
                 self.last_finished = Some(block);
                 return seconds;
             }
-            ShellEvent::Editor { draw_suggestions, history_file } => {
-                self.powershell_editor = true;
+            ShellEvent::Editor { editor, draw_suggestions, history_file } => {
+                self.editor = Some(editor);
                 self.draw_suggestions = draw_suggestions;
                 self.history_file = history_file;
             }
@@ -73,7 +75,11 @@ impl ShellState {
     }
 
     pub fn last_command(&self) -> Option<&str> {
-        self.blocks.values().rev().find_map(|block| block.command.as_deref())
+        self.commands().next()
+    }
+
+    pub fn commands(&self) -> impl Iterator<Item = &str> {
+        self.blocks.values().rev().filter_map(|block| block.command.as_deref())
     }
 }
 
@@ -150,11 +156,11 @@ pub fn input_ending_at_cursor(term: &Screen) -> Option<String> {
     Some(text)
 }
 
-pub fn suggestion_for(typed: &str, history: &[String]) -> Option<String> {
+pub fn suggestion_for<'a>(typed: &str, history: impl IntoIterator<Item = &'a str>) -> Option<String> {
     if typed.trim().is_empty() {
         return None;
     }
-    history.iter().find_map(|entry| {
+    history.into_iter().find_map(|entry| {
         let head = entry.get(..typed.len())?;
         (entry.len() > typed.len() && head.eq_ignore_ascii_case(typed)).then(|| entry[typed.len()..].to_string())
     })
@@ -242,13 +248,13 @@ mod suggestion_tests {
 
     #[test]
     fn suggests_the_newest_entry_that_continues_the_typed_text() {
-        let history = vec!["git status".to_string(), "git stash pop".to_string(), "GIT LOG".to_string()];
-        assert_eq!(suggestion_for("git st", &history).as_deref(), Some("atus"));
-        assert_eq!(suggestion_for("git sta", &history[1..]).as_deref(), Some("sh pop"));
-        assert_eq!(suggestion_for("git l", &history).as_deref(), Some("OG"));
-        assert_eq!(suggestion_for("git status", &history), None);
-        assert_eq!(suggestion_for("  ", &history), None);
-        assert_eq!(suggestion_for("é", &["éa".to_string(), "e".to_string()]).as_deref(), Some("a"));
+        let history = ["git status", "git stash pop", "GIT LOG"];
+        assert_eq!(suggestion_for("git st", history).as_deref(), Some("atus"));
+        assert_eq!(suggestion_for("git sta", history[1..].iter().copied()).as_deref(), Some("sh pop"));
+        assert_eq!(suggestion_for("git l", history).as_deref(), Some("OG"));
+        assert_eq!(suggestion_for("git status", history), None);
+        assert_eq!(suggestion_for("  ", history), None);
+        assert_eq!(suggestion_for("é", ["éa", "e"]).as_deref(), Some("a"));
     }
 }
 
@@ -331,5 +337,17 @@ mod tests {
         assert_eq!(state.last_command(), Some("make"));
         state.apply(ShellEvent::CommandFinished { block: 5, status: 130, seconds: None });
         assert!(!state.failed(5));
+    }
+
+    #[test]
+    fn the_line_editor_is_announced_again_at_each_prompt() {
+        let mut state = ShellState::default();
+        state.apply(ShellEvent::Editor { editor: LineEditor::Bash, draw_suggestions: true, history_file: None });
+        assert_eq!(state.editor, Some(LineEditor::Bash));
+        state.apply(ShellEvent::CommandText { block: 1, text: "exec zsh".into() });
+        state.apply(ShellEvent::CommandStarted { block: 1 });
+        assert_eq!(state.editor, None);
+        state.apply(ShellEvent::CommandText { block: 2, text: "make".into() });
+        assert_eq!(state.commands().collect::<Vec<_>>(), ["make", "exec zsh"]);
     }
 }

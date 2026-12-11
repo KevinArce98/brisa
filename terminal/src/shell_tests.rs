@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::blocks;
@@ -37,6 +37,32 @@ fn zsh() -> Option<PathBuf> {
     ["/bin/zsh", "/usr/bin/zsh"].into_iter().map(PathBuf::from).find(|path| path.is_file())
 }
 
+fn bash_programs() -> &'static [(PathBuf, u32)] {
+    static FOUND: OnceLock<Vec<(PathBuf, u32)>> = OnceLock::new();
+    FOUND.get_or_init(|| {
+        if cfg!(windows) {
+            return Vec::new();
+        }
+        let mut candidates: Vec<PathBuf> =
+            std::env::var_os("PATH").map(|path| std::env::split_paths(&path).map(|directory| directory.join("bash")).collect()).unwrap_or_default();
+        candidates.extend(["/opt/homebrew/bin/bash", "/usr/local/bin/bash", "/bin/bash", "/usr/bin/bash"].map(PathBuf::from));
+        let mut seen = HashSet::new();
+        candidates
+            .into_iter()
+            .filter(|program| program.is_file() && seen.insert(program.canonicalize().unwrap_or_else(|_| program.clone())))
+            .filter_map(|program| {
+                let output = std::process::Command::new(&program).args(["-c", "echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))"]).output().ok()?;
+                let version = String::from_utf8_lossy(&output.stdout).trim().parse().ok()?;
+                Some((program, version))
+            })
+            .collect()
+    })
+}
+
+fn modern_bash(minimum: u32) -> Option<&'static Path> {
+    bash_programs().iter().find(|(_, version)| *version >= minimum).map(|(program, _)| program.as_path())
+}
+
 fn temporary(prefix: &str) -> PathBuf {
     let mut bytes = [0u8; 8];
     let _ = getrandom::fill(&mut bytes);
@@ -62,6 +88,7 @@ struct Setup<'a> {
     brisa_prompt: bool,
     directory: Option<&'a Path>,
     zshrc: &'a str,
+    bash: Option<(&'a Path, &'a str)>,
 }
 
 struct Harness {
@@ -70,41 +97,61 @@ struct Harness {
     events: Arc<Mutex<Vec<ShellEvent>>>,
     home: PathBuf,
     state_file: PathBuf,
+    bash: bool,
+    reports_state: bool,
 }
 
 impl Harness {
     fn start(setup: Setup) -> Option<Self> {
-        let zsh = zsh()?;
         let home = temporary("brisa-shell");
         let state_file = home.join("line-state");
-        let prompt = if setup.brisa_prompt { "" } else { "BRISA_PROMPT=0\nPROMPT='$ '" };
-        let startup = format!(
-            "{prompt}\nHISTFILE=/dev/null\nHISTSIZE=100\n\
-             orig-harness-report-state() {{\n  print -rn -- \"$REGION_ACTIVE\"$'\\0'\"$MARK\"$'\\0'\"$CURSOR\"$'\\0'\"$POSTDISPLAY\"$'\\0'\"$BUFFER\" >| {}\n}}\n\
-             zle -N orig-harness-report-state\nbindkey '^[[7799~' orig-harness-report-state\n{}\n",
-            state_file.display(),
-            setup.zshrc
-        );
-        std::fs::write(home.join(".zshrc"), startup).ok()?;
-
-        let integration = format!("{RESOURCES}/zsh");
-        let env: HashMap<String, String> = [
+        let mut env: HashMap<String, String> = [
             ("TERM", "xterm-256color".to_string()),
             ("LANG", "en_US.UTF-8".to_string()),
             ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin".to_string()),
             ("HOME", home.to_string_lossy().into_owned()),
-            ("ZDOTDIR", integration.clone()),
-            ("BRISA_ZSH", integration),
-            ("BRISA_USER_ZDOTDIR", home.to_string_lossy().into_owned()),
             ("BRISA_LANGUAGE", "en".to_string()),
             ("BRISA_TOKEN", "harness".to_string()),
         ]
         .into_iter()
         .map(|(key, value)| (key.to_string(), value))
         .collect();
+        let (program, arguments, reports_state) = if let Some((bash, profile)) = setup.bash {
+            let prompt = if setup.brisa_prompt { "" } else { "BRISA_PROMPT=0\nPS1='$ '" };
+            let startup = format!(
+                "{prompt}\nHISTSIZE=100\nbind 'set enable-bracketed-paste on' 2>/dev/null\n\
+                 _harness_state() {{\n  printf '%s\\0%s\\0%s\\0%s\\0%s' 0 \"${{READLINE_MARK:-0}}\" \"$READLINE_POINT\" '' \"$READLINE_LINE\" > '{}'\n}}\n\
+                 (( BASH_VERSINFO[0] < 4 )) || bind -x '\"\\e[7799~\": _harness_state'\n{profile}\n",
+                state_file.display(),
+            );
+            std::fs::write(home.join(".bash_profile"), startup).ok()?;
+            env.insert("BASH_SILENCE_DEPRECATION_WARNING".to_string(), "1".to_string());
+            if cfg!(target_os = "linux") {
+                env.insert("LANG".to_string(), "C.UTF-8".to_string());
+            }
+            let version = bash_programs().iter().find(|(program, _)| program == bash).map_or(0, |(_, version)| *version);
+            let arguments = vec!["--rcfile".to_string(), format!("{RESOURCES}/shell/brisa.bash"), "-i".to_string()];
+            (bash.to_path_buf(), arguments, version >= 400)
+        } else {
+            let zsh = zsh()?;
+            let prompt = if setup.brisa_prompt { "" } else { "BRISA_PROMPT=0\nPROMPT='$ '" };
+            let startup = format!(
+                "{prompt}\nHISTFILE=/dev/null\nHISTSIZE=100\n\
+                 orig-harness-report-state() {{\n  print -rn -- \"$REGION_ACTIVE\"$'\\0'\"$MARK\"$'\\0'\"$CURSOR\"$'\\0'\"$POSTDISPLAY\"$'\\0'\"$BUFFER\" >| {}\n}}\n\
+                 zle -N orig-harness-report-state\nbindkey '^[[7799~' orig-harness-report-state\n{}\n",
+                state_file.display(),
+                setup.zshrc
+            );
+            std::fs::write(home.join(".zshrc"), startup).ok()?;
+            let integration = format!("{RESOURCES}/zsh");
+            env.insert("ZDOTDIR".to_string(), integration.clone());
+            env.insert("BRISA_ZSH".to_string(), integration);
+            env.insert("BRISA_USER_ZDOTDIR".to_string(), home.to_string_lossy().into_owned());
+            (zsh, vec!["-l".to_string()], true)
+        };
         let command = Command {
-            program: zsh.to_string_lossy().into_owned(),
-            args: vec!["-l".to_string()],
+            program: program.to_string_lossy().into_owned(),
+            args: arguments,
             working_directory: Some(setup.directory.map(Path::to_path_buf).unwrap_or_else(|| home.clone())),
             env,
         };
@@ -123,15 +170,44 @@ impl Harness {
             sink_events.lock().unwrap().extend(filter.take_events());
         });
         let pty = term.spawn(command, size, 0, sink).ok()?;
-        let harness = Self { term, pty, events, home, state_file };
+        let harness = Self { term, pty, events, home, state_file, bash: setup.bash.is_some(), reports_state };
         harness.wait_for_prompt().then_some(harness)
     }
 
     fn wait_for_prompt(&self) -> bool {
-        let ready = wait_until(Duration::from_secs(10), || {
+        let ready = wait_until(Duration::from_secs(20), || {
             self.events.lock().unwrap().iter().any(|event| *event == ShellEvent::AtPrompt)
         });
-        ready && self.state().is_some()
+        ready && (!self.reports_state || self.state().is_some())
+    }
+
+    fn screen(&self) -> String {
+        let term = self.term.lock();
+        let mut text = String::new();
+        for cell in term.renderable().cells {
+            text.push(cell.cell.character());
+            if cell.column + 1 == COLUMNS {
+                text.push('\n');
+            }
+        }
+        text
+    }
+
+    fn finished(&self, count: usize) -> bool {
+        wait_until(Duration::from_secs(10), || {
+            self.events.lock().unwrap().iter().filter(|event| matches!(event, ShellEvent::CommandFinished { seconds: Some(_), .. })).count() >= count
+        })
+    }
+
+    fn command_texts(&self) -> Vec<String> {
+        let events = self.events.lock().unwrap();
+        events
+            .iter()
+            .filter_map(|event| match event {
+                ShellEvent::CommandText { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     fn write(&self, text: &str) {
@@ -139,7 +215,8 @@ impl Harness {
     }
 
     fn replace_input(&self, text: &str) {
-        self.write(&format!("\x15\x1b[200~{text}\x1b[201~"));
+        let clear = if self.bash { "\x01\x0b" } else { "\x15" };
+        self.write(&format!("{clear}\x1b[200~{text}\x1b[201~"));
     }
 
     fn state(&self) -> Option<LineState> {
@@ -190,7 +267,7 @@ impl Harness {
 
     fn enter(&self, text: &str) -> usize {
         self.replace_input(text);
-        assert!(self.buffer(text), "input never reached zsh: {text:?}");
+        assert!(self.buffer(text), "input never reached the shell: {text:?}");
         self.cursor().1
     }
 
@@ -549,7 +626,7 @@ mod mouse_editing {
             std::fs::set_permissions(&slow_git, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let zshrc = format!("path=({} $path)", bin.display());
-        let prompted = harness!(Setup { brisa_prompt: true, directory: Some(&repository), zshrc: &zshrc });
+        let prompted = harness!(Setup { brisa_prompt: true, directory: Some(&repository), zshrc: &zshrc, ..Setup::default() });
         prompted.replace_input("echo hello world");
         assert!(prompted.buffer("echo hello world"));
         let (column, row) = prompted.cursor();
@@ -761,5 +838,446 @@ precmd_functions+=(_harness_register)";
         shell.answer(&menu.handle(MenuKey::Enter));
         shell.settle(0.3);
         assert!(shell.wait_state(|state| state.buffer == "git status " && state.suggestion == "-sb").is_some());
+    }
+}
+
+mod bash {
+    use super::*;
+    use crate::shell::LineEditor;
+    use std::process::Command;
+
+    fn start(minimum: u32, profile: &str, directory: Option<&Path>) -> Option<Harness> {
+        let program = modern_bash(minimum)?;
+        Harness::start(Setup { bash: Some((program, profile)), directory, ..Setup::default() })
+    }
+
+    macro_rules! bash {
+        ($minimum:expr, $profile:expr) => {
+            bash!($minimum, $profile, None)
+        };
+        ($minimum:expr, $profile:expr, $directory:expr) => {
+            match start($minimum, $profile, $directory) {
+                Some(harness) => harness,
+                None => {
+                    eprintln!("skipped: no bash {} or newer reached its prompt", $minimum);
+                    return;
+                }
+            }
+        };
+    }
+
+    fn history(shell: &Harness, token: &str) {
+        shell.write(&format!("\x1b[7776~{token};"));
+    }
+
+    const SCRIPT: &str = r#"
+source "$1/shell/brisa.bash"
+imgcat
+imgcat /no/such/image.png
+_brisa_git_parse '## HEAD (no branch)'
+echo "branch=$_brisa_git_branch"
+_brisa_git_parse $'## main...origin/main [ahead 2, behind 1]\nM  staged\n M changed\n?? new'
+echo "status=$_brisa_git_branch$_brisa_git_marks"
+_brisa_cli --help
+z nowhere-at-all
+"#;
+
+    fn run(language: &str) -> Option<String> {
+        let (program, _) = bash_programs().first()?;
+        let output = Command::new(program)
+            .args(["-c", SCRIPT, "bash", RESOURCES])
+            .env_clear()
+            .env("BRISA_LANGUAGE", language)
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", std::env::temp_dir())
+            .env("BRISA_DIRS_FILE", "/no/such/dirs")
+            .output()
+            .ok()?;
+        Some(format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)))
+    }
+
+    #[test]
+    fn messages_and_git_status_follow_the_app_language() {
+        let Some(english) = run("en") else { return };
+        for expected in [
+            "usage: imgcat file.png",
+            "imgcat: cannot read /no/such/image.png",
+            "branch=detached HEAD",
+            "brisa new-window [folder]",
+            "z: no matches for: nowhere-at-all",
+            "status=main \\[\\e[37m\\]↑2\\[\\e[0m\\] \\[\\e[37m\\]↓1\\[\\e[0m\\] \\[\\e[34m\\]+\\[\\e[0m\\] \\[\\e[33m\\]●\\[\\e[0m\\] \\[\\e[90m\\]?\\[\\e[0m\\]",
+        ] {
+            assert!(english.contains(expected), "{expected:?} missing in:\n{english}");
+        }
+        assert!(!english.contains("command not found") && !english.contains("syntax error"), "{english}");
+        let spanish = run("es").unwrap();
+        for expected in ["uso: imgcat archivo.png", "imgcat: no se puede leer /no/such/image.png", "branch=HEAD suelto", "brisa new-window [carpeta]", "z: sin coincidencias para:"] {
+            assert!(spanish.contains(expected), "{expected:?} missing in:\n{spanish}");
+        }
+    }
+
+    #[test]
+    fn prompts_get_marks_and_only_default_ones_are_replaced() {
+        let Some((program, _)) = bash_programs().first() else { return };
+        let script = r#"
+source "$1/shell/brisa.bash"
+_brisa_system_ps1=system
+for PS1 in '\s-\v\$ ' '[\u@\h \W]\$ ' '${debian_chroot:+($debian_chroot)}\u@\h:\w\$ ' system '\w ❯ '; do
+  _brisa_prompt_is_default && echo "default:$PS1" || echo "custom:$PS1"
+done
+PS1='\u@\h:\w\n\$ '
+_brisa_mark_prompt
+_brisa_mark_prompt
+printf 'marked:%s\n' "$PS1"
+"#;
+        let output = Command::new(program).args(["-c", script, "bash", RESOURCES]).env_clear().env("PATH", "/usr/bin:/bin").output().unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        for expected in [
+            "default:\\s-\\v\\$ ",
+            "default:[\\u@\\h \\W]\\$ ",
+            "default:${debian_chroot:+($debian_chroot)}\\u@\\h:\\w\\$ ",
+            "default:system",
+            "custom:\\w ❯ ",
+            "marked:\\[\\e]133;A\\a\\]\\u@\\h:\\w\\n\\[\\e]133;P\\a\\]\\$ \\[\\e]133;B\\a\\e]7770;prompt\\a\\]\n",
+        ] {
+            assert!(text.contains(expected), "{expected:?} missing in:\n{text}");
+        }
+    }
+
+    #[test]
+    fn z_prefers_frequent_and_recent_folders() {
+        let Some((program, _)) = bash_programs().first() else { return };
+        let workspace = temporary("jump");
+        for folder in ["work/brisa", "old/brisa-notes", "work/other"] {
+            std::fs::create_dir_all(workspace.join(folder)).unwrap();
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let entries = format!(
+            "9|{}|{}\n2|{now}|{}\n50|{now}|{}\nbroken line\n",
+            now - 30 * 86400,
+            workspace.join("old/brisa-notes").display(),
+            workspace.join("work/brisa").display(),
+            workspace.join("work/other").display(),
+        );
+        std::fs::write(workspace.join("dirs"), entries).unwrap();
+        let output = Command::new(program)
+            .args(["-c", "source \"$1/shell/brisa.bash\"; z BRISA && pwd; z notes && pwd; z work bri && pwd", "bash", RESOURCES])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &workspace)
+            .env("BRISA_DIRS_FILE", workspace.join("dirs"))
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines,
+            [workspace.join("work/brisa"), workspace.join("old/brisa-notes"), workspace.join("work/brisa")]
+                .iter()
+                .map(|path| path.to_str().unwrap())
+                .collect::<Vec<_>>(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let _ = std::fs::remove_dir_all(workspace);
+    }
+
+    #[test]
+    fn every_bash_starts_cleanly_and_marks_commands() {
+        for (program, _) in bash_programs() {
+            let Some(shell) = Harness::start(Setup { bash: Some((program, "")), brisa_prompt: true, ..Setup::default() }) else {
+                panic!("{} did not reach its prompt", program.display());
+            };
+            shell.write("echo ready\r");
+            assert!(shell.finished(1), "{}: no end mark", program.display());
+            let screen = shell.screen();
+            assert!(screen.contains("❯") && screen.contains("ready"), "{}:\n{screen}", program.display());
+            for problem in ["bash:", "syntax error", "command not found", "warning:", "unbound variable"] {
+                assert!(!screen.contains(problem), "{}:\n{screen}", program.display());
+            }
+            assert_eq!(shell.command_texts(), ["echo ready"]);
+            let events = shell.events.lock().unwrap();
+            assert!(events.contains(&ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(0) }), "{events:?}");
+        }
+    }
+
+    #[test]
+    fn the_line_editor_and_its_history_file_are_announced() {
+        let shell = bash!(400, "");
+        let history = shell.home.join(".bash_history");
+        let events = shell.events.lock().unwrap();
+        assert!(
+            events.contains(&ShellEvent::Editor { editor: LineEditor::Bash, draw_suggestions: true, history_file: Some(history) }),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn commands_bash_does_not_remember_keep_no_text() {
+        let shell = bash!(500, "HISTCONTROL=ignoreboth");
+        shell.write("echo shown\r");
+        assert!(shell.finished(1));
+        shell.write(" echo secret\r");
+        assert!(shell.finished(2));
+        shell.write("echo shown\r");
+        assert!(shell.finished(3));
+        shell.write("echo again\r");
+        assert!(shell.finished(4));
+        assert_eq!(shell.command_texts(), ["echo shown", "echo again"]);
+    }
+
+    #[test]
+    fn earlier_debug_traps_prompt_commands_and_widgets_keep_working() {
+        let profile = "trap 'hits=$((hits + 1))' DEBUG\nPROMPT_COMMAND='prompts=$((prompts + 1));'\nbind -x '\"\\C-xa\": widget_ran=yes'";
+        let shell = bash!(400, profile);
+        shell.write("true\r");
+        assert!(shell.finished(1));
+        shell.write("\x18a");
+        shell.settle(0.3);
+        shell.write("echo \"debug:$((hits > 0)) prompt:$((prompts > 0)) widget:$widget_ran\"\r");
+        assert!(shell.finished(2));
+        assert!(shell.screen().contains("debug:1 prompt:1 widget:yes"), "{}", shell.screen());
+        let events = shell.events.lock().unwrap();
+        assert_eq!(events.iter().filter(|event| matches!(event, ShellEvent::CommandStarted { .. })).count(), 2, "{events:?}");
+    }
+
+    struct Project {
+        shell: Harness,
+        directory: PathBuf,
+    }
+
+    impl Drop for Project {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.directory);
+        }
+    }
+
+    const COMPLETIONS: &str = "_harness_fruit() { COMPREPLY=($(compgen -W 'apple apricot banana' -- \"$2\")); }\n\
+complete -F _harness_fruit fruit\n\
+harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\nHARNESS_VALUE_TWO=2";
+
+    fn project() -> Option<Project> {
+        let directory = temporary("brisa-menu");
+        std::fs::create_dir_all(directory.join("alpine")).unwrap();
+        for file in ["alpha.txt", "beta.md", "space name.txt", "alpine/inner-one", "alpine/inner-two"] {
+            std::fs::write(directory.join(file), "x").unwrap();
+        }
+        let shell = start(400, COMPLETIONS, Some(&directory))?;
+        Some(Project { shell, directory })
+    }
+
+    macro_rules! project {
+        () => {
+            match project() {
+                Some(project) => project,
+                None => {
+                    eprintln!("skipped: no bash 4 or newer reached its prompt");
+                    return;
+                }
+            }
+        };
+    }
+
+    fn choose(menu: &mut Menu, keys: Vec<MenuKey>) -> MenuOutcome {
+        let mut outcome = MenuOutcome::Handled;
+        for key in keys {
+            outcome = menu.handle(key);
+        }
+        outcome
+    }
+
+    fn typed(text: &str) -> Vec<MenuKey> {
+        text.chars().map(|character| MenuKey::Text(character.to_string())).collect()
+    }
+
+    fn no_menu(shell: &Harness) -> bool {
+        shell.events.lock().unwrap().iter().all(|event| !matches!(event, ShellEvent::Menu { .. }))
+    }
+
+    #[test]
+    fn ambiguous_files_open_the_menu_after_the_common_prefix() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("cat al");
+        assert!(shell.buffer("cat al"));
+        shell.tab("first");
+        assert!(shell.buffer("cat alp"));
+        assert!(no_menu(shell));
+        shell.tab("second");
+        let candidates = shell.menu("second").expect("menu");
+        assert_eq!(texts(&candidates), ["alpha.txt", "alpine/"]);
+        shell.answer(&choose(&mut Menu::new(candidates), vec![MenuKey::Down, MenuKey::Enter]));
+        assert!(shell.buffer("cat alpine/"));
+    }
+
+    #[test]
+    fn typing_filters_and_insertion_is_quoted() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("cat ");
+        assert!(shell.buffer("cat "));
+        shell.tab("filter");
+        let candidates = shell.menu("filter").expect("menu");
+        assert_eq!(texts(&candidates), ["alpha.txt", "alpine/", "beta.md", "space name.txt"]);
+        let mut menu = Menu::new(candidates);
+        choose(&mut menu, typed("spc"));
+        shell.answer(&menu.handle(MenuKey::Enter));
+        assert!(shell.buffer("cat space\\ name.txt "));
+    }
+
+    #[test]
+    fn tab_on_a_directory_opens_its_contents() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("cat 'alp");
+        assert!(shell.buffer("cat 'alp"));
+        shell.tab("drill");
+        let candidates = shell.menu("drill").expect("menu");
+        assert_eq!(texts(&candidates), ["alpha.txt", "alpine/"]);
+        let outcome = choose(&mut Menu::new(candidates), vec![MenuKey::Down, MenuKey::Tab]);
+        assert!(matches!(outcome, MenuOutcome::Accept { drill: true, .. }));
+        shell.answer(&outcome);
+        let inner = shell.menu("drill").expect("menu inside the folder");
+        assert_eq!(texts(&inner), ["inner-one", "inner-two"]);
+        shell.answer(&choose(&mut Menu::new(inner), vec![MenuKey::Down, MenuKey::Enter]));
+        assert!(shell.buffer("cat alpine/inner-two "));
+    }
+
+    #[test]
+    fn completion_functions_commands_and_variables_use_the_menu() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("fruit ap");
+        assert!(shell.buffer("fruit ap"));
+        shell.tab("fruit");
+        let candidates = shell.menu("fruit").expect("menu");
+        assert_eq!(texts(&candidates), ["apple", "apricot"]);
+        shell.answer(&Menu::new(candidates).handle(MenuKey::Enter));
+        assert!(shell.buffer("fruit apple "));
+
+        shell.replace_input("harness_command_");
+        assert!(shell.buffer("harness_command_"));
+        shell.tab("command");
+        let candidates = shell.menu("command").expect("menu");
+        assert_eq!(texts(&candidates), ["harness_command_one", "harness_command_two"]);
+        shell.answer(&choose(&mut Menu::new(candidates), vec![MenuKey::Down, MenuKey::Enter]));
+        assert!(shell.buffer("harness_command_two "));
+
+        shell.replace_input("echo $HARNESS_VALUE_");
+        assert!(shell.buffer("echo $HARNESS_VALUE_"));
+        shell.tab("variable");
+        let candidates = shell.menu("variable").expect("menu");
+        assert_eq!(texts(&candidates), ["$HARNESS_VALUE_ONE", "$HARNESS_VALUE_TWO"]);
+        shell.answer(&Menu::new(candidates).handle(MenuKey::Enter));
+        assert!(shell.buffer("echo $HARNESS_VALUE_ONE"));
+    }
+
+    #[test]
+    fn escape_and_backspace_leave_the_shell_responsive() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("cat ");
+        assert!(shell.buffer("cat "));
+        shell.tab("escape");
+        let candidates = shell.menu("escape").expect("menu");
+        shell.answer(&Menu::new(candidates).handle(MenuKey::Escape));
+        shell.write("x");
+        assert!(shell.buffer("cat x"));
+        shell.write("\x7f");
+        assert!(shell.buffer("cat "));
+        shell.tab("erase");
+        let candidates = shell.menu("erase").expect("menu");
+        let outcome = Menu::new(candidates).handle(MenuKey::Backspace);
+        assert_eq!(outcome, MenuOutcome::CancelAndForward);
+        shell.answer(&outcome);
+        shell.write("\x7f");
+        assert!(shell.buffer("cat"));
+    }
+
+    #[test]
+    fn a_single_match_completes_without_the_menu() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("cat be");
+        assert!(shell.buffer("cat be"));
+        shell.tab("single");
+        assert!(shell.buffer("cat beta.md "));
+        assert!(no_menu(shell));
+    }
+
+    #[test]
+    fn nothing_to_offer_falls_back_to_bash_completion() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("echo ~roo");
+        assert!(shell.buffer("echo ~roo"));
+        shell.tab("native");
+        assert!(shell.buffer("echo ~root/"));
+        assert!(no_menu(shell));
+    }
+
+    #[test]
+    fn history_search_opens_a_menu_of_matching_commands() {
+        let shell = bash!(400, "");
+        for command in ["echo alpha one", "echo beta", "echo alpha two", "echo alpha one"] {
+            shell.write(&format!("{command}\r"));
+        }
+        assert!(shell.finished(4));
+        shell.write("ALPHA");
+        assert!(shell.buffer("ALPHA"));
+        history(&shell, "history");
+        let candidates = shell.menu("history").expect("menu");
+        assert_eq!(texts(&candidates), ["echo alpha one", "echo alpha two"]);
+        shell.answer(&choose(&mut Menu::new(candidates), vec![MenuKey::Down, MenuKey::Enter]));
+        assert!(shell.wait_state(|state| state.buffer == "echo alpha two" && state.cursor == 14).is_some());
+        history(&shell, "escape");
+        let candidates = shell.menu("escape").expect("menu");
+        shell.answer(&Menu::new(candidates).handle(MenuKey::Escape));
+        shell.write("!");
+        assert!(shell.buffer("echo alpha two!"));
+    }
+
+    #[test]
+    fn clicks_move_the_caret_after_wide_characters() {
+        let shell = bash!(400, "");
+        let row = shell.enter("echo 漢字 x");
+        shell.click((12, row));
+        assert!(shell.wait_state(|state| state.cursor == 8).is_some());
+        shell.write("y");
+        assert!(shell.buffer("echo 漢字 yx"));
+    }
+
+    #[test]
+    fn selecting_words_and_lines_moves_the_caret_and_mark() {
+        let shell = bash!(501, "");
+        let row = shell.enter("git commit --amend");
+        shell.double_click((8, row));
+        assert!(shell.wait_state(|state| (state.mark, state.cursor) == (4, 10)).is_some());
+        shell.click((7, row));
+        assert!(shell.wait_state(|state| state.cursor == 5).is_some());
+        shell.shift_click((12, row));
+        assert!(shell.wait_state(|state| (state.mark, state.cursor) == (5, 10)).is_some());
+        let row = shell.enter("echo alpha\necho beta");
+        shell.triple_click((3, row - 1));
+        assert!(shell.wait_state(|state| (state.mark, state.cursor) == (0, 10)).is_some());
+        shell.drag((7, row - 1), (4, row));
+        assert!(shell.wait_state(|state| (state.mark, state.cursor) == (5, 15)).is_some());
+        let filler = "a".repeat(COLUMNS - 7);
+        let row = shell.enter(&format!("echo {filler}漢字 end"));
+        shell.drag((0, row), (4, row));
+        assert!(shell.wait_state(|state| (state.mark, state.cursor) == (62, 64)).is_some());
+        assert!(shell.events.lock().unwrap().iter().all(|event| *event != ShellEvent::Region(true)));
+    }
+
+    #[test]
+    fn clicks_find_the_input_after_the_two_line_prompt_is_redrawn() {
+        let Some(program) = modern_bash(400) else { return };
+        let shell = Harness::start(Setup { bash: Some((program, "")), brisa_prompt: true, ..Setup::default() }).expect("prompt");
+        let row = shell.enter("echo 漢字 x");
+        assert!(shell.screen().contains("╰ ❯ echo"), "{}", shell.screen());
+        shell.click((14, row));
+        assert!(shell.wait_state(|state| state.cursor == 8).is_some());
+        shell.click((4, row));
+        assert!(shell.wait_state(|state| state.cursor == 0).is_some());
     }
 }

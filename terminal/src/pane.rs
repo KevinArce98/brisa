@@ -119,11 +119,12 @@ impl Pane {
 
     pub fn line_editor(&self) -> Option<LineEditor> {
         if self.session.zsh {
-            Some(LineEditor::Zsh)
-        } else if self.shell.powershell_editor && self.session.kind == ShellKind::PowerShell {
-            Some(LineEditor::PowerShell)
-        } else {
-            None
+            return Some(LineEditor::Zsh);
+        }
+        match (self.shell.editor, self.session.kind) {
+            (Some(LineEditor::PowerShell), ShellKind::PowerShell) => Some(LineEditor::PowerShell),
+            (Some(LineEditor::Bash), ShellKind::Bash) => Some(LineEditor::Bash),
+            _ => None,
         }
     }
 
@@ -138,7 +139,10 @@ impl Pane {
     }
 
     pub fn draws_suggestions(&self) -> bool {
-        self.shell.draw_suggestions && self.line_editor() == Some(LineEditor::PowerShell) && self.menu.is_none() && self.shell_input_ready()
+        self.shell.draw_suggestions
+            && matches!(self.line_editor(), Some(LineEditor::PowerShell | LineEditor::Bash))
+            && self.menu.is_none()
+            && self.shell_input_ready()
     }
 
     pub fn suggestion(&self, history: &[String]) -> Option<(usize, usize, String)> {
@@ -147,7 +151,8 @@ impl Pane {
         }
         let term = self.session.term.lock();
         let typed = blocks::input_ending_at_cursor(&term)?;
-        let rest = blocks::suggestion_for(&typed, history)?;
+        let session = self.shell.commands().filter(|_| self.line_editor() == Some(LineEditor::Bash));
+        let rest = blocks::suggestion_for(&typed, session.chain(history.iter().map(String::as_str)))?;
         let point = term.cursor_point();
         Some((point.line.max(0) as usize, point.column, rest))
     }

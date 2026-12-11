@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 
 use crate::images::{self, Geometry, ImageStore};
+use crate::shell::LineEditor;
 
 pub const BLOCK_URI: &str = "brisa:block/";
 const PREFIXES: [&[u8]; 6] = [b"133;", b"7770;", b"1337;", b"7;", b"9;", b"777;"];
@@ -30,7 +31,7 @@ pub enum ShellEvent {
     Request(Request),
     Menu { token: String, items: Vec<String> },
     Region(bool),
-    Editor { draw_suggestions: bool, history_file: Option<PathBuf> },
+    Editor { editor: LineEditor, draw_suggestions: bool, history_file: Option<PathBuf> },
     Directory(PathBuf),
     Notify { title: Option<String>, body: String },
     Progress(Option<Progress>),
@@ -210,6 +211,7 @@ pub struct ShellFilter {
     keyboard: KeyboardDepth,
     overflow: bool,
     block: u64,
+    prompt_open: bool,
     token: String,
     geometry: Arc<Mutex<Geometry>>,
     images: Arc<Mutex<ImageStore>>,
@@ -226,6 +228,7 @@ impl ShellFilter {
             keyboard: KeyboardDepth::default(),
             overflow: false,
             block: 0,
+            prompt_open: false,
             token,
             geometry,
             images,
@@ -457,15 +460,18 @@ impl ShellFilter {
         match fields.next() {
             Some("A") => {
                 self.block += 1;
-                let block = self.block;
-                output.extend_from_slice(format!("\x1b]8;id=brisa-block-{block};{BLOCK_URI}{block}\x07").as_bytes());
+                self.prompt_open = true;
+                self.open_block_link(output);
             }
+            Some("P") if self.prompt_open => self.open_block_link(output),
             Some("B") => output.extend_from_slice(b"\x1b]8;;\x07"),
             Some("C") => {
+                self.prompt_open = false;
                 output.extend_from_slice(b"\x1b]8;;\x07");
                 self.events.push(ShellEvent::CommandStarted { block: self.block });
             }
             Some("D") => {
+                self.prompt_open = false;
                 output.extend_from_slice(b"\x1b]8;;\x07");
                 output.extend_from_slice(RESET_KEYBOARD_MODES);
                 self.keyboard.pop(usize::MAX);
@@ -477,6 +483,11 @@ impl ShellFilter {
         }
     }
 
+    fn open_block_link(&self, output: &mut Vec<u8>) {
+        let block = self.block;
+        output.extend_from_slice(format!("\x1b]8;id=brisa-block-{block};{BLOCK_URI}{block}\x07").as_bytes());
+    }
+
     fn shell_integration(&mut self, message: &str) {
         let (kind, rest) = message.split_once(';').unwrap_or((message, ""));
         match kind {
@@ -484,11 +495,17 @@ impl ShellFilter {
             "region" => self.events.push(ShellEvent::Region(rest == "1")),
             "editor" => {
                 let mut fields = rest.split(';');
-                if self.authentic(fields.next().unwrap_or_default()) && fields.next() == Some("powershell") {
-                    let draw_suggestions = fields.next() == Some("suggest");
-                    let history_file = fields.next().map(crate::menu::decode).filter(|path| !path.is_empty()).map(PathBuf::from);
-                    self.events.push(ShellEvent::Editor { draw_suggestions, history_file });
+                if !self.authentic(fields.next().unwrap_or_default()) {
+                    return;
                 }
+                let editor = match fields.next() {
+                    Some("powershell") => LineEditor::PowerShell,
+                    Some("bash") => LineEditor::Bash,
+                    _ => return,
+                };
+                let draw_suggestions = fields.next() == Some("suggest");
+                let history_file = fields.next().map(crate::menu::decode).filter(|path| !path.is_empty()).map(PathBuf::from);
+                self.events.push(ShellEvent::Editor { editor, draw_suggestions, history_file });
             }
             "menu" => {
                 let mut fields = rest.split(';');
@@ -624,6 +641,17 @@ mod tests {
     }
 
     #[test]
+    fn later_prompt_lines_rejoin_the_current_block() {
+        let mut filter = filter("t");
+        let link = b"\x1b]8;id=brisa-block-1;brisa:block/1\x07";
+        let output = run(&mut filter, &[b"\x1b]133;P\x07out\x1b]133;A\x07top\r\n\x1b]133;P\x07> \x1b]133;B\x07ls\r\x1b]133;P\x07> \x1b]133;B\x07"]);
+        let expected = [b"out".as_slice(), link, b"top\r\n", link, b"> \x1b]8;;\x07ls\r", link, b"> \x1b]8;;\x07"].concat();
+        assert_eq!(output, expected);
+        let output = run(&mut filter, &[b"\x1b]133;C\x07\x1b]133;P\x07x"]);
+        assert_eq!(output, b"\x1b]8;;\x07x");
+    }
+
+    #[test]
     fn prompts_without_an_end_marker_close_at_command_start() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"\x1b]133;A\x07> ls\r\n\x1b]133;C\x07out"]);
@@ -677,15 +705,25 @@ mod tests {
     #[test]
     fn only_the_session_can_announce_its_line_editor() {
         let mut filter = filter("secret");
-        run(&mut filter, &[b"\x1b]7770;editor;forged;powershell;suggest;\x07\x1b]7770;editor;secret;bash\x07"]);
+        run(&mut filter, &[b"\x1b]7770;editor;forged;powershell;suggest;\x07\x1b]7770;editor;forged;bash;suggest;\x07\x1b]7770;editor;secret;fish\x07"]);
         assert!(filter.take_events().is_empty());
         run(&mut filter, &[b"\x1b]7770;editor;secret;powershell;suggest;C:\\Users\\me\\h%3Bistory.txt\x07"]);
         assert_eq!(
             filter.take_events(),
-            vec![ShellEvent::Editor { draw_suggestions: true, history_file: Some(PathBuf::from("C:\\Users\\me\\h;istory.txt")) }]
+            vec![ShellEvent::Editor {
+                editor: LineEditor::PowerShell,
+                draw_suggestions: true,
+                history_file: Some(PathBuf::from("C:\\Users\\me\\h;istory.txt"))
+            }]
         );
-        run(&mut filter, &[b"\x1b]7770;editor;secret;powershell;;\x07"]);
-        assert_eq!(filter.take_events(), vec![ShellEvent::Editor { draw_suggestions: false, history_file: None }]);
+        run(&mut filter, &[b"\x1b]7770;editor;secret;powershell;;\x07\x1b]7770;editor;secret;bash;suggest;/home/me/.bash_history\x07"]);
+        assert_eq!(
+            filter.take_events(),
+            vec![
+                ShellEvent::Editor { editor: LineEditor::PowerShell, draw_suggestions: false, history_file: None },
+                ShellEvent::Editor { editor: LineEditor::Bash, draw_suggestions: true, history_file: Some(PathBuf::from("/home/me/.bash_history")) },
+            ]
+        );
     }
 
     #[test]

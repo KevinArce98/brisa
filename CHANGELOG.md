@@ -2,6 +2,20 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- bash gets what zsh has, on Linux, in Git Bash and with a newer bash on macOS: gray suggestions from history (Right or End accepts them), the Tab completion menu with bash's own completions, history search in a menu with Ctrl+R, clicking to move the cursor, Brisa's prompt with the git branch and the last command's duration when the prompt is still the system's default one (`BRISA_PROMPT=1` always uses it, `BRISA_PROMPT=0` never), `z` to jump to frequent folders, `imgcat`, and the `brisa` command where zsh is not installed. The suggestions, menus and clicks need bash 4 or newer, so the `/bin/bash` 3.2 that comes with macOS gets the prompt, `z` and `imgcat`.
+
+### Fixed
+
+- bash keeps the `DEBUG` trap, `PROMPT_COMMAND` (also as an array) and bash-preexec hooks from your own startup files instead of replacing them, and key bindings made with `bind -x` no longer start an empty command block.
+- With bash 5, a command that bash keeps out of its history, such as one starting with a space, no longer shows the previous command in notifications or for Run Last Command Again.
+- bash reads `~/.bashrc` when there is no `~/.bash_profile`, `~/.bash_login` or `~/.profile`.
+- Git Bash reports its folder as a Windows path, so tab titles, new tabs and splits follow it.
+- Timestamps that bash writes to its history file when `HISTTIMEFORMAT` is set no longer show up as commands.
+
 ## [1.0.0-beta.2] - 2026-12-10
 
 Second beta of Brisa 1.0, focused on Windows: PowerShell gets what zsh has, Windows and Linux get an in-window menu, and fixes found on a real Windows 11 machine.
