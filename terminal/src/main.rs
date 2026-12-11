@@ -2,6 +2,8 @@
 
 mod access;
 mod app;
+#[cfg(test)]
+mod bench;
 mod blocks;
 mod config;
 mod emulator;
