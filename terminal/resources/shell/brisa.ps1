@@ -396,12 +396,24 @@ function global:__brisaSelect([int]$mark, [int]$cursor) {
     }
     $changedCountKeepsSelection = $before + 2
     [void](__brisaSelectionCount $changedCountKeepsSelection)
-    [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor)
+    if ($cursor -gt $mark) {
+        [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor - 1)
+        [Microsoft.PowerShell.PSConsoleReadLine]::SelectForwardChar()
+    } else {
+        [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor + 1)
+        [Microsoft.PowerShell.PSConsoleReadLine]::SelectBackwardChar()
+    }
+}
+
+function global:__brisaRender {
+    try { [void]$global:__brisaReadLine.GetMethod('Render', [Reflection.BindingFlags]'NonPublic,Instance').Invoke((__brisaSingleton), $null) } catch {}
 }
 
 function global:__brisaPlace([int]$cursor) {
+    $selected = (__brisaSelectionCount) -gt 0
     [void](__brisaSelectionCount 0)
     [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor)
+    if ($selected) { __brisaRender }
 }
 
 function global:__brisaPublish([string]$token, $labels) {
