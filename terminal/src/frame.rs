@@ -468,10 +468,10 @@ mod tests {
 
     #[test]
     fn cached_frames_match_frames_built_from_scratch() {
-        use crate::emulator::{Emulator, Engine, GridSize, Scroll, Settings};
+        use crate::emulator::{Emulator, GridSize, Scroll, Settings};
         let themes = builtin_themes();
         let shell = ShellState::default();
-        let settings = Settings { engine: Engine::Brisa, scrollback: 20, ..Settings::default() };
+        let settings = Settings { scrollback: 20, ..Settings::default() };
         let emulator = Emulator::new(&settings, GridSize { columns: 12, lines: 6, cell_width: 8.0, cell_height: 16.0 }, |_| {});
         let mut cache = FrameCache::default();
         let mut seed = 0x9e37_79b9_7f4a_7c15u64;

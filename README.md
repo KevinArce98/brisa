@@ -149,7 +149,7 @@ Settings covers the common options. Everything else lives in `~/.config/brisa/co
 }
 ```
 
-Panes run on Brisa's own terminal engine, which processes output several times faster than alacritty_terminal and keeps a pane in about a third of the memory; the numbers are in [terminal/BENCHMARK.md](terminal/BENCHMARK.md). If something looks wrong, `"engine": "alacritty"` runs new tabs and splits on alacritty_terminal instead.
+Panes run on Brisa's own terminal engine, which processes output several times faster than alacritty_terminal and keeps a pane in about a third of the memory; the numbers are in [terminal/BENCHMARK.md](terminal/BENCHMARK.md).
 
 ## Project structure
 

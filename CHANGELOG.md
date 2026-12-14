@@ -6,8 +6,13 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ### Changed
 
-- Panes run on Brisa's own terminal engine instead of alacritty_terminal. Through a shell it reads 30 MB of plain output in 0.09 s instead of 0.22 s, keeps a full pane with 10 000 lines of scrollback in 16.6 MB instead of 51 MB, and redraws only the lines that changed. Selection, search, scrollback, links, images and the shell integration work as before. To go back to alacritty_terminal, set `"engine": "alacritty"` in config.json; new tabs and splits use it.
+- Panes run on Brisa's own terminal engine instead of alacritty_terminal. Through a shell it reads 30 MB of plain output in 0.09 s instead of 0.22 s, keeps a full pane with 10 000 lines of scrollback in 16.6 MB instead of 51 MB, and redraws only the lines that changed. Selection, search, scrollback, links, images and the shell integration work as before.
+- Brisa starts the shell with its own pseudoterminal code, adapted from alacritty_terminal, on macOS, Linux and Windows (ConPTY). alacritty_terminal is no longer part of the app, which is about 200 KB smaller.
 - Drawing a pane takes about half the time, because Brisa no longer creates a string for every cell of every frame.
+
+### Fixed
+
+- Copying a selection that ends where a wide character (such as a CJK character or an emoji) wrapped to the next line copies that character, instead of the first character of the line above.
 
 ## [1.0.0-beta.3] - 2026-12-14
 

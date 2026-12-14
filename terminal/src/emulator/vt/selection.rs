@@ -229,11 +229,22 @@ fn push_line(terminal: &Terminal, line: i32, mut first: usize, last: usize, incl
     if length == columns
         && length >= 2
         && include_wrapped_wide
-        && line > terminal.topmost_line()
+        && line < terminal.bottommost_line()
         && terminal.cell(Point::new(line, length - 1)).is_leading_spacer()
     {
-        text.push(terminal.cell(Point::new(line - 1, 0)).character());
+        let wrapped = terminal.cell(Point::new(line + 1, 0));
+        text.push(wrapped.character());
+        text.extend(wrapped.zerowidth());
     }
+}
+
+#[cfg(test)]
+pub fn ends_on_leading_spacer(terminal: &Terminal, end: Point) -> bool {
+    let columns = terminal.columns();
+    columns >= 2
+        && end.column == columns - 1
+        && line_length(terminal, end.line) == columns
+        && terminal.cell(Point::new(end.line, columns - 1)).is_leading_spacer()
 }
 
 fn line_length(terminal: &Terminal, line: i32) -> usize {
@@ -519,9 +530,10 @@ mod tests {
     }
 
     #[test]
-    fn leading_spacer_on_the_topmost_line_adds_nothing() {
+    fn a_selection_ending_on_a_leading_spacer_takes_the_wrapped_wide_character() {
         let terminal = terminal(5, 2, "abcd日".as_bytes());
-        assert_eq!(bounds_to_string(&terminal, Point::new(0, 0), Point::new(0, 4)), "abcd");
+        assert_eq!(bounds_to_string(&terminal, Point::new(0, 0), Point::new(0, 4)), "abcd日");
+        assert_eq!(bounds_to_string(&terminal, Point::new(0, 0), Point::new(1, 1)), "abcd日");
     }
 
     #[test]
@@ -774,6 +786,9 @@ mod tests {
             .or_else(|| compared("range", expected_range.map(converted), actual_range))
             .or_else(|| intersection_difference(expected, actual, core))
             .or_else(|| {
+                if actual_range.is_some_and(|range| ends_on_leading_spacer(core, range.end)) {
+                    return None;
+                }
                 let text = catch_unwind(AssertUnwindSafe(|| screen.selection_text())).ok()?;
                 compared("selection text", text, selection_to_string(core, actual))
             })
@@ -827,6 +842,9 @@ mod tests {
             Operation::WordAt(point) => compared("word", screen.word_at(*point), word_at(core, *point)),
             Operation::Text(start, end) => {
                 if !is_inside(core, *start) || !is_inside(core, *end) {
+                    return None;
+                }
+                if ends_on_leading_spacer(core, *end) {
                     return None;
                 }
                 let expected = catch_unwind(AssertUnwindSafe(|| screen.text(*start, *end))).ok()?;

@@ -9,7 +9,6 @@ publish = false
 [dependencies]
 accesskit = "0.25.2"
 accesskit_winit = "0.34"
-alacritty_terminal = "0.26.0"
 arboard = "3.7.0"
 base64 = "0.23.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
@@ -33,6 +32,9 @@ unicode-width = "0.2.3"
 wgpu = "30"
 winit = "0.30.13"
 
+[dev-dependencies]
+alacritty_terminal = "0.26.0"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
@@ -50,12 +52,22 @@ notify-rust = "4.19.0"
 
 [target."cfg(unix)".dependencies]
 libc = "0.2.191"
+signal-hook = "0.4.6"
 
 [target."cfg(windows)".build-dependencies]
 winresource = "0.1"
 
 [target."cfg(windows)".dependencies]
 windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_Foundation"] }
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Console",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+] }
+piper = "0.2.5"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 zbus = "6"

@@ -1,0 +1,12 @@
+Brisa adapts code from alacritty_terminal 0.26 (https://github.com/alacritty/alacritty),
+licensed under the Apache License 2.0 (alacritty_terminal-LICENSE-APACHE.txt).
+
+Files adapted and changed by Brisa:
+
+- terminal/src/emulator/tty/ (starting the shell in a pseudoterminal on Unix and with
+  ConPTY on Windows, child exit events and non-blocking pipes), from src/tty/.
+- terminal/src/emulator/event_loop.rs (reading and writing the pseudoterminal), modeled
+  on src/event_loop.rs.
+- terminal/src/emulator/fair_mutex.rs, from src/sync.rs.
+- terminal/src/emulator/vt/selection.rs and terminal/src/emulator/vt/search.rs, which
+  follow the behavior of src/selection.rs and src/term/search.rs.
