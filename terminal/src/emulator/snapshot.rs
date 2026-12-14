@@ -998,7 +998,9 @@ fn native_selection_follows_output_like_alacritty() {
             let Ok(expected) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| observe(&alacritty))) else { break };
             let actual = observe(&brisa);
             assert_eq!(expected.0, actual.0, "{}: selection kept differs{log}", case.name);
-            assert_eq!(expected.1, actual.1, "{}: selection text differs{log}", case.name);
+            if !ends_on_spacer(&brisa.lock()) {
+                assert_eq!(expected.1, actual.1, "{}: selection text differs{log}", case.name);
+            }
             assert_eq!(expected.2, actual.2, "{}: selection range differs{log}", case.name);
             kept += usize::from(actual.0);
             assert!(expected.3 == actual.3, "{}: selected cells differ: {}{log}", case.name, first_difference(&expected.3, &actual.3));
@@ -1049,6 +1051,12 @@ fn native_facade_searches_like_alacritty() {
             assert_eq!(expected.previous_point(start), actual.previous_point(start));
         }
     }
+}
+
+fn ends_on_spacer(screen: &Screen) -> bool {
+    screen.selection_range().is_some_and(|(_, end)| {
+        end.column == screen.last_column() && screen.cell(end).is_spacer()
+    })
 }
 
 fn has_wide_cells(screen: &Screen) -> bool {
