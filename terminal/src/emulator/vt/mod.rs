@@ -1518,9 +1518,8 @@ impl Perform for State {
             (b'T', []) => self.scroll_down(arguments.next_or(1) as usize),
             (b't', []) => match arguments.next_or(1) {
                 14 => self.send(Event::TextAreaSizeRequest(Reply::new(|size: GridSize| {
-                    let window = size.window_size();
-                    let height = window.num_lines as u32 * window.cell_height as u32;
-                    let width = window.num_cols as u32 * window.cell_width as u32;
+                    let height = size.lines as u16 as u32 * size.cell_height as u16 as u32;
+                    let width = size.columns as u16 as u32 * size.cell_width as u16 as u32;
                     format!("\x1b[4;{height};{width}t")
                 }))),
                 18 => {

@@ -5,25 +5,17 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
-use alacritty_terminal::event::{OnResize, WindowSize};
-use alacritty_terminal::tty::{ChildEvent, EventedPty};
-#[cfg(windows)]
-use alacritty_terminal::tty::{PTY_CHILD_EVENT_TOKEN, PTY_READ_WRITE_TOKEN};
 use polling::{Event as PollingEvent, Events, PollMode, Poller};
 
+use super::tty::{ChildEvent, EventedPty, OnResize, PTY_CHILD_EVENT_TOKEN, PTY_READ_WRITE_TOKEN};
 use super::{Event, GridSize};
 
 const READ_BUFFER_SIZE: usize = 0x10_0000;
 const MAX_BYTES_PER_BATCH: usize = u16::MAX as usize;
 
-#[cfg(not(windows))]
-const PTY_READ_WRITE_TOKEN: usize = 0;
-#[cfg(not(windows))]
-const PTY_CHILD_EVENT_TOKEN: usize = 1;
-
 enum Message {
     Input(Cow<'static, [u8]>),
-    Resize(WindowSize),
+    Resize(GridSize),
     Shutdown,
 }
 
@@ -41,7 +33,7 @@ impl Sender {
     }
 
     pub(super) fn resize(&self, size: GridSize) {
-        self.send(Message::Resize(size.window_size()));
+        self.send(Message::Resize(size));
     }
 
     pub(super) fn shutdown(&self) {
@@ -135,7 +127,7 @@ where
             for event in events.iter() {
                 match event.key {
                     PTY_CHILD_EVENT_TOKEN => {
-                        if let Some(ChildEvent::Exited(_)) = self.pty.next_child_event() {
+                        if let Some(ChildEvent::Exited) = self.pty.next_child_event() {
                             return Stop::Closed;
                         }
                     }

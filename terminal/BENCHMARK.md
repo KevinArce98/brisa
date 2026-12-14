@@ -15,7 +15,7 @@ Run it from `terminal/`. The benchmarks are ignored tests, so `cargo test` and C
 | Line | Measures |
 | --- | --- |
 | `parse plain`, `parse colored` | Parser and grid only, no PTY and no window. Feeds the data in 64 KiB chunks, the most alacritty's PTY loop parses per lock. 120x40 grid, 10 000 lines of scrollback. Median of 5 runs. |
-| `pty plain`, `pty colored` | End to end without rendering: spawns `/bin/sh`, `cat`s the data through a real PTY and Brisa's shell filter, then times until the terminal answers `ESC[6n`. Unix only. Median of 3 runs. |
+| `pty plain`, `pty colored` | End to end without rendering: spawns `/bin/sh`, `cat`s the data through a real PTY and Brisa's shell filter, then times until the terminal answers `ESC[6n`. Unix only. Median of 3 runs. These now run only on the core, through Brisa's own PTY code; the alacritty numbers below were measured before the app stopped using alacritty_terminal. |
 | `memory plain`, `memory colored` | Live heap bytes for one pane, 200x50 with 10 000 lines of scrollback filled edge to edge. `parser` is one parser's state, `empty` is parser plus a fresh terminal, `full` is after filling the scrollback. `bytes/cell` excludes the parser. |
 | `frame plain`, `frame colored` | `frame::build` over a full 200x50 screen. Covers turning the grid into draw data, not glyph shaping or the GPU. Median of 300 builds. The first number builds every line from scratch, `redrawn` rebuilds every line with the pane's cache kept (as after a focus change), and `unchanged` builds again with nothing changed. The `native frame` lines do the same on Brisa's core. |
 | `unicode`, `tui`, `region` | Parser and grid only, like `parse`, for both engines: `parse ...` lines are alacritty, `native ...` lines are Brisa's core. `unicode` mixes accented, CJK and emoji words with log words (~28 MB). `tui` redraws a 120x40 screen 3 000 times with cursor moves, colors and line erases, like htop or vim (~26 MB). `region` sets a scrolling region one line short of the screen at each end and prints the plain data through it, as vim and less do when they scroll part of the screen (~31 MB). `truecolor` gives every word its own 24-bit color (~52 MB), like lolcat or images drawn with colored blocks. |
@@ -45,7 +45,7 @@ Notes:
 
 ## Brisa's core
 
-`terminal/src/emulator/vt/` is Brisa's own emulation core. Panes run on it by default; `"engine": "alacritty"` in config.json switches new panes back to alacritty_terminal. The `native` lines measure it the same way as the alacritty lines, on the same machine, 2026-12-14:
+`terminal/src/emulator/vt/` is Brisa's own emulation core, and every pane runs on it. alacritty_terminal is no longer part of the app: the tests and these benchmarks keep it as the reference the core is compared with. The `native` lines measure it the same way as the alacritty lines, on the same machine, 2026-12-14:
 
 | Line | alacritty_terminal | Brisa's core |
 | --- | --- | --- |

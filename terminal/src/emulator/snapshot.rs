@@ -5,13 +5,6 @@ use std::sync::{Arc, Mutex};
 use crate::emulator::vt::Terminal;
 use crate::emulator::{Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Scroll, Settings};
 
-const ALACRITTY: Settings = Settings {
-    scrollback: 10_000,
-    cursor_shape: CursorShape::Block,
-    cursor_blinks: false,
-    clipboard_read: false,
-    engine: crate::emulator::Engine::Alacritty,
-};
 
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vt");
 const UPDATE_VARIABLE: &str = "BRISA_UPDATE_SNAPSHOTS";
@@ -302,7 +295,7 @@ impl Engine for Alacritty {
         let size = Arc::new(Mutex::new(grid(columns, lines)));
         let recorded = events.clone();
         let current_size = size.clone();
-        let emulator = Emulator::new(&ALACRITTY, grid(columns, lines), move |event| {
+        let emulator = Emulator::alacritty(&Settings::default(), grid(columns, lines), move |event| {
             let size = *current_size.lock().unwrap();
             if let Some(line) = describe(event, size) {
                 recorded.lock().unwrap().push(line);
@@ -823,8 +816,8 @@ fn native_core_viewport_matches_alacritty() {
     for seed in 0..300u64 {
         let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         let (mut columns, mut lines) = (2 + random.below(20), 1 + random.below(8));
-        let settings = Settings { scrollback: random.below(40), ..ALACRITTY };
-        let emulator = Emulator::new(&settings, grid(columns, lines), |_| {});
+        let settings = Settings { scrollback: random.below(40), ..Settings::default() };
+        let emulator = Emulator::alacritty(&settings, grid(columns, lines), |_| {});
         let mut parser = Parser::default();
         let mut terminal = Terminal::new(&settings, grid(columns, lines));
         let mut log = format!("seed {seed}, {columns}x{lines}, scrollback {}", settings.scrollback);
@@ -915,10 +908,10 @@ fn rendered(screen: &Screen) -> String {
 
 #[test]
 fn native_facade_renders_like_alacritty() {
-    let native = Settings { engine: crate::emulator::Engine::Brisa, ..Settings::default() };
+    let native = Settings::default();
     for seed in 0..400u64 {
         let case = generated_case(seed);
-        let alacritty = Emulator::new(&ALACRITTY, grid(case.columns, case.lines), |_| {});
+        let alacritty = Emulator::alacritty(&Settings::default(), grid(case.columns, case.lines), |_| {});
         let brisa = Emulator::new(&native, grid(case.columns, case.lines), |_| {});
         let mut parser = Parser::default();
         let mut native_parser = Parser::default();
@@ -949,13 +942,13 @@ fn native_facade_renders_like_alacritty() {
 #[test]
 fn native_selection_follows_output_like_alacritty() {
     use crate::emulator::{SelectionKind, Side};
-    let native = Settings { engine: crate::emulator::Engine::Brisa, ..Settings::default() };
+    let native = Settings::default();
     let kinds = [SelectionKind::Simple, SelectionKind::Word, SelectionKind::Lines];
     let mut kept = 0;
     for seed in 0..1_000u64 {
         let case = generated_case(seed);
         let mut random = Random(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
-        let alacritty = Emulator::new(&ALACRITTY, grid(case.columns, case.lines), |_| {});
+        let alacritty = Emulator::alacritty(&Settings::default(), grid(case.columns, case.lines), |_| {});
         let brisa = Emulator::new(&native, grid(case.columns, case.lines), |_| {});
         let mut parser = Parser::default();
         let mut native_parser = Parser::default();
@@ -1012,11 +1005,11 @@ fn native_selection_follows_output_like_alacritty() {
 #[test]
 fn native_facade_searches_like_alacritty() {
     use crate::emulator::Regex;
-    let native = Settings { engine: crate::emulator::Engine::Brisa, ..Settings::default() };
+    let native = Settings::default();
     let patterns = ["a", "[0-9]+", "\\w+", "x|y", "^.", "Ab"];
     for seed in 0..300u64 {
         let case = generated_case(seed);
-        let alacritty = Emulator::new(&ALACRITTY, grid(case.columns, case.lines), |_| {});
+        let alacritty = Emulator::alacritty(&Settings::default(), grid(case.columns, case.lines), |_| {});
         let brisa = Emulator::new(&native, grid(case.columns, case.lines), |_| {});
         let mut parser = Parser::default();
         for step in &case.steps {

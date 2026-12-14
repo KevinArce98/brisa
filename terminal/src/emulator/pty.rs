@@ -4,11 +4,9 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use alacritty_terminal::event::{OnResize, WindowSize};
-use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
-use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite, Options, Shell};
 use polling::{Event as PollingEvent, PollMode, Poller};
 
+use super::tty::{self, ChildEvent, EventedPty, EventedReadWrite, OnResize};
 use super::{Backend, Emulator, Event, GridSize, event_loop};
 
 pub struct Command {
@@ -20,75 +18,43 @@ pub struct Command {
 
 pub type Filter = Box<dyn FnMut(&[u8], &mut Vec<u8>) + Send>;
 
-enum Channel {
-    Alacritty(EventLoopSender),
-    Native(event_loop::Sender),
-}
-
 pub struct Pty {
-    channel: Channel,
+    sender: event_loop::Sender,
 }
 
 impl Pty {
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
-        let bytes = bytes.into();
-        if bytes.is_empty() {
-            return;
-        }
-        match &self.channel {
-            Channel::Alacritty(sender) => {
-                let _ = sender.send(Msg::Input(bytes));
-            }
-            Channel::Native(sender) => sender.write(bytes),
-        }
+        self.sender.write(bytes);
     }
 
     pub fn resize(&self, size: GridSize) {
-        match &self.channel {
-            Channel::Alacritty(sender) => {
-                let _ = sender.send(Msg::Resize(size.window_size()));
-            }
-            Channel::Native(sender) => sender.resize(size),
-        }
+        self.sender.resize(size);
     }
 
     pub fn shutdown(&self) {
-        match &self.channel {
-            Channel::Alacritty(sender) => {
-                let _ = sender.send(Msg::Shutdown);
-            }
-            Channel::Native(sender) => sender.shutdown(),
-        }
+        self.sender.shutdown();
     }
 }
 
 impl Emulator {
     pub fn spawn(&self, command: Command, size: GridSize, id: u64, filter: Filter) -> io::Result<Pty> {
-        match &self.backend {
-            Backend::Alacritty { term, listener } => {
-                let pty = open(command, size, id, filter)?;
-                let event_loop = EventLoop::new(term.clone(), listener.clone(), pty, false, false)?;
-                let sender = event_loop.channel();
-                event_loop.spawn();
-                Ok(Pty { channel: Channel::Alacritty(sender) })
+        let (terminal, listener) = match &self.backend {
+            #[cfg(test)]
+            Backend::Alacritty { .. } => return Err(io::Error::other("alacritty panes cannot run a shell")),
+            Backend::Native { terminal, listener } => (terminal.clone(), listener.clone()),
+        };
+        let notify = listener.clone();
+        let parse = move |bytes: &[u8]| {
+            let events = {
+                let mut terminal = terminal.lock_unfair();
+                terminal.advance(bytes);
+                terminal.take_events()
+            };
+            for event in events {
+                (listener.0)(event);
             }
-            Backend::Native { terminal, listener } => {
-                let terminal = terminal.clone();
-                let parsed = listener.clone();
-                let notify = listener.clone();
-                let parse = move |bytes: &[u8]| {
-                    let events = {
-                        let mut terminal = terminal.lock_unfair();
-                        terminal.advance(bytes);
-                        terminal.take_events()
-                    };
-                    for event in events {
-                        (parsed.0)(event);
-                    }
-                };
-                spawn_native(command, size, id, filter, parse, move |event| (notify.0)(event))
-            }
-        }
+        };
+        spawn_native(command, size, id, filter, parse, move |event| (notify.0)(event))
     }
 }
 
@@ -100,21 +66,8 @@ pub(super) fn spawn_native(
     parse: impl FnMut(&[u8]) + Send + 'static,
     events: impl Fn(Event) + Send + 'static,
 ) -> io::Result<Pty> {
-    let pty = open(command, size, id, filter)?;
-    let sender = event_loop::spawn(pty, parse, events)?;
-    Ok(Pty { channel: Channel::Native(sender) })
-}
-
-fn open(command: Command, size: GridSize, id: u64, filter: Filter) -> io::Result<FilteredPty> {
-    let options = Options {
-        shell: Some(Shell::new(command.program, command.args)),
-        working_directory: command.working_directory,
-        drain_on_exit: false,
-        env: command.env,
-        #[cfg(windows)]
-        escape_args: true,
-    };
-    Ok(FilteredPty::new(tty::new(&options, size.window_size(), id)?, filter))
+    let pty = FilteredPty::new(tty::new(&command, size, id)?, filter);
+    Ok(Pty { sender: event_loop::spawn(pty, parse, events)? })
 }
 
 struct FilteredReader {
@@ -187,7 +140,7 @@ impl EventedPty for FilteredPty {
 }
 
 impl OnResize for FilteredPty {
-    fn on_resize(&mut self, window_size: WindowSize) {
-        self.reader.pty.on_resize(window_size);
+    fn on_resize(&mut self, size: GridSize) {
+        self.reader.pty.on_resize(size);
     }
 }

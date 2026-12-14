@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use crate::blocks::ShellState;
 use crate::config::builtin_themes;
 use crate::emulator::vt::Terminal;
-use crate::emulator::{Emulator, Engine, GridSize, Parser, Settings};
+use crate::emulator::{Emulator, GridSize, Parser, Settings};
 use crate::frame::{self, CellMetrics, FrameCache, FrameInput};
 
 const WORDS: [&str; 17] = [
@@ -30,13 +30,6 @@ const WORDS: [&str; 17] = [
     "hit",
 ];
 const COLORS: [u8; 7] = [31, 32, 33, 34, 35, 36, 90];
-const ALACRITTY: Settings = Settings {
-    scrollback: 10_000,
-    cursor_shape: crate::emulator::CursorShape::Block,
-    cursor_blinks: false,
-    clipboard_read: false,
-    engine: Engine::Alacritty,
-};
 const PLAIN_LINES: usize = 400_000;
 const COLORED_LINES: usize = 200_000;
 const READ_CHUNK: usize = 64 * 1024;
@@ -237,7 +230,7 @@ fn report_throughput(label: &str, bytes: usize, timing: Timing) {
 }
 
 fn parse_once(output: &[u8]) -> Duration {
-    let emulator = Emulator::new(&ALACRITTY, grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
+    let emulator = Emulator::alacritty(&Settings::default(), grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
     let mut parser = Parser::default();
     let start = Instant::now();
     for chunk in output.chunks(READ_CHUNK) {
@@ -275,7 +268,7 @@ fn native_parse_colored() {
 
 fn compare_engines(label: &str, output: &[u8]) {
     let alacritty = measure(PARSE_RUNS, || {
-        let emulator = Emulator::new(&ALACRITTY, grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
+        let emulator = Emulator::alacritty(&Settings::default(), grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
         let mut parser = Parser::default();
         let start = Instant::now();
         for chunk in output.chunks(READ_CHUNK) {
@@ -335,7 +328,7 @@ fn truecolor_memory() {
     };
     let before = live_bytes();
     let mut parser = Parser::default();
-    let emulator = Emulator::new(&ALACRITTY, grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
+    let emulator = Emulator::alacritty(&Settings::default(), grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
     for chunk in output.chunks(READ_CHUNK) {
         parser.advance(&emulator, chunk);
     }
@@ -421,7 +414,7 @@ fn report_pane_memory(label: &str, colored: bool) {
     let before = live_bytes();
     let mut parser = Parser::default();
     let parser_bytes = live_bytes().saturating_sub(before);
-    let emulator = Emulator::new(&ALACRITTY, grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
+    let emulator = Emulator::alacritty(&Settings::default(), grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
     let empty = live_bytes().saturating_sub(before);
     for chunk in output.chunks(READ_CHUNK) {
         parser.advance(&emulator, chunk);
@@ -445,8 +438,13 @@ fn pane_memory() {
     report_pane_memory("memory colored", true);
 }
 
-fn report_frame_build(label: &str, colored: bool, engine: Engine) {
-    let emulator = Emulator::new(&Settings { engine, ..Settings::default() }, grid(FRAME_COLUMNS, FRAME_LINES), |_| {});
+fn report_frame_build(label: &str, colored: bool, alacritty: bool) {
+    let size = grid(FRAME_COLUMNS, FRAME_LINES);
+    let emulator = if alacritty {
+        Emulator::alacritty(&Settings::default(), size, |_| {})
+    } else {
+        Emulator::new(&Settings::default(), size, |_| {})
+    };
     emulator.feed(&full_width_output(FRAME_COLUMNS, FRAME_LINES * 2, colored));
     let themes = builtin_themes();
     let shell = ShellState::default();
@@ -494,10 +492,10 @@ fn report_frame_build(label: &str, colored: bool, engine: Engine) {
 #[test]
 #[ignore]
 fn frame_build() {
-    report_frame_build("frame plain", false, Engine::Alacritty);
-    report_frame_build("frame colored", true, Engine::Alacritty);
-    report_frame_build("native frame plain", false, Engine::Brisa);
-    report_frame_build("native frame color", true, Engine::Brisa);
+    report_frame_build("frame plain", false, true);
+    report_frame_build("frame colored", true, true);
+    report_frame_build("native frame plain", false, false);
+    report_frame_build("native frame color", true, false);
 }
 
 #[cfg(unix)]
@@ -509,7 +507,7 @@ mod pty {
     use std::time::{Duration, Instant};
 
     use super::{PARSE_COLUMNS, PARSE_LINES, colored_output, grid, measure, plain_output, report_throughput};
-    use crate::emulator::{Command, Emulator, Engine, Event, Settings};
+    use crate::emulator::{Command, Emulator, Event, Settings};
     use crate::images::{Geometry, ImageStore};
     use crate::shell_stream::ShellFilter;
 
@@ -531,10 +529,10 @@ mod pty {
         }
     }
 
-    fn cat_until_cursor_report(path: &Path, engine: Engine) -> Duration {
+    fn cat_until_cursor_report(path: &Path) -> Duration {
         let (replied, reply) = mpsc::channel();
         let size = grid(PARSE_COLUMNS, PARSE_LINES);
-        let emulator = Emulator::new(&Settings { engine, ..Settings::default() }, size, move |event| {
+        let emulator = Emulator::new(&Settings::default(), size, move |event| {
             if let Event::PtyWrite(_) = event {
                 let _ = replied.send(());
             }
@@ -579,8 +577,7 @@ mod pty {
     fn pty_plain() {
         let output = plain_output("\n");
         let file = DataFile::write("plain", &output);
-        report_throughput("pty plain", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Alacritty)));
-        report_throughput("native pty plain", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Brisa)));
+        report_throughput("native pty plain", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0)));
     }
 
     #[test]
@@ -588,7 +585,6 @@ mod pty {
     fn pty_colored() {
         let output = colored_output("\n");
         let file = DataFile::write("colored", &output);
-        report_throughput("pty colored", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Alacritty)));
-        report_throughput("native pty color", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Brisa)));
+        report_throughput("native pty color", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0)));
     }
 }

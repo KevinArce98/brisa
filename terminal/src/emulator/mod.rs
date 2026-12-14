@@ -1,6 +1,8 @@
 mod event_loop;
+mod fair_mutex;
 mod pty;
 mod search;
+mod tty;
 #[cfg(test)]
 mod snapshot;
 pub mod vt;
@@ -8,16 +10,25 @@ pub mod vt;
 use std::fmt;
 use std::sync::Arc;
 
+#[cfg(test)]
 use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
+#[cfg(test)]
 use alacritty_terminal::grid::{Dimensions, GridIterator, Scroll as TermScroll};
+#[cfg(test)]
 use alacritty_terminal::index::{Column, Line, Point as TermPoint, Side as TermSide};
+#[cfg(test)]
 use alacritty_terminal::selection::{Selection, SelectionRange, SelectionType};
-use alacritty_terminal::sync::FairMutex;
+#[cfg(test)]
 use alacritty_terminal::term::cell::{Cell as TermCell, Flags, Hyperlink as TermHyperlink};
+#[cfg(test)]
 use alacritty_terminal::term::color::Colors;
+#[cfg(test)]
 use alacritty_terminal::term::{self, Osc52, Term, TermMode, point_to_viewport};
+#[cfg(test)]
 use alacritty_terminal::vte::ansi::{self, ClearMode, CursorStyle, Handler, Processor};
 use parking_lot::MutexGuard;
+
+use self::fair_mutex::FairMutex;
 
 pub use pty::{Command, Pty};
 pub use search::{Match, Regex};
@@ -33,10 +44,12 @@ impl Point {
         Self { line, column }
     }
 
+    #[cfg(test)]
     fn to_term(self) -> TermPoint {
         TermPoint::new(Line(self.line), Column(self.column))
     }
 
+    #[cfg(test)]
     fn from_term(point: TermPoint) -> Self {
         Self::new(point.line.0, point.column.0)
     }
@@ -49,6 +62,7 @@ pub enum Side {
 }
 
 impl Side {
+    #[cfg(test)]
     fn to_term(self) -> TermSide {
         match self {
             Side::Left => TermSide::Left,
@@ -83,6 +97,7 @@ pub enum CursorShape {
 }
 
 impl CursorShape {
+    #[cfg(test)]
     fn to_term(self) -> ansi::CursorShape {
         match self {
             CursorShape::Block => ansi::CursorShape::Block,
@@ -93,6 +108,7 @@ impl CursorShape {
         }
     }
 
+    #[cfg(test)]
     fn from_term(shape: ansi::CursorShape) -> Self {
         match shape {
             ansi::CursorShape::Block => CursorShape::Block,
@@ -112,6 +128,7 @@ pub struct Rgb {
 }
 
 impl Rgb {
+    #[cfg(test)]
     fn from_term(rgb: ansi::Rgb) -> Self {
         Self { r: rgb.r, g: rgb.g, b: rgb.b }
     }
@@ -124,6 +141,7 @@ pub enum Color {
 }
 
 impl Color {
+    #[cfg(test)]
     fn from_term(color: ansi::Color) -> Self {
         match color {
             ansi::Color::Spec(rgb) => Color::Rgb(Rgb::from_term(rgb)),
@@ -133,23 +151,26 @@ impl Color {
     }
 }
 
+const PALETTE_COLORS: usize = 269;
+
 #[derive(Clone, Copy, PartialEq)]
-pub struct Palette([Option<Rgb>; term::color::COUNT]);
+pub struct Palette([Option<Rgb>; PALETTE_COLORS]);
 
 impl Default for Palette {
     fn default() -> Self {
-        Self([None; term::color::COUNT])
+        Self([None; PALETTE_COLORS])
     }
 }
 
 impl Palette {
     #[cfg(test)]
-    pub const SIZE: usize = term::color::COUNT;
+    pub const SIZE: usize = PALETTE_COLORS;
 
     pub fn get(&self, index: usize) -> Option<Rgb> {
         self.0[index]
     }
 
+    #[cfg(test)]
     fn from_term(colors: &Colors) -> Self {
         let mut palette = Self::default();
         for (index, slot) in palette.0.iter_mut().enumerate() {
@@ -183,6 +204,7 @@ pub struct Mode {
 
 impl Mode {
     pub const KITTY_DISAMBIGUATE: u8 = 1;
+    #[cfg(test)]
     pub const KITTY_ALTERNATE_KEYS: u8 = 4;
     pub const KITTY_ALL_KEYS: u8 = 8;
 
@@ -194,6 +216,7 @@ impl Mode {
         self.kitty_flags & (Self::KITTY_DISAMBIGUATE | Self::KITTY_ALL_KEYS) != 0
     }
 
+    #[cfg(test)]
     fn from_term(mode: TermMode) -> Self {
         let kitty = [
             (TermMode::DISAMBIGUATE_ESC_CODES, Self::KITTY_DISAMBIGUATE),
@@ -225,6 +248,7 @@ pub struct GridSize {
     pub cell_height: f32,
 }
 
+#[cfg(test)]
 impl Dimensions for GridSize {
     fn total_lines(&self) -> usize {
         self.lines
@@ -240,6 +264,7 @@ impl Dimensions for GridSize {
 }
 
 impl GridSize {
+    #[cfg(test)]
     fn window_size(&self) -> WindowSize {
         WindowSize {
             num_lines: self.lines as u16,
@@ -250,22 +275,6 @@ impl GridSize {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Engine {
-    Alacritty,
-    #[default]
-    Brisa,
-}
-
-impl Engine {
-    #[cfg(all(test, unix))]
-    pub fn for_tests() -> Self {
-        match std::env::var("BRISA_TEST_ENGINE").as_deref() {
-            Ok("alacritty") => Engine::Alacritty,
-            _ => Engine::Brisa,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -273,7 +282,6 @@ pub struct Settings {
     pub cursor_shape: CursorShape,
     pub cursor_blinks: bool,
     pub clipboard_read: bool,
-    pub engine: Engine,
 }
 
 impl Default for Settings {
@@ -283,12 +291,12 @@ impl Default for Settings {
             cursor_shape: CursorShape::Block,
             cursor_blinks: false,
             clipboard_read: false,
-            engine: Engine::default(),
         }
     }
 }
 
 impl Settings {
+    #[cfg(test)]
     fn to_term(self) -> term::Config {
         term::Config {
             scrolling_history: self.scrollback,
@@ -335,6 +343,7 @@ pub enum Event {
 }
 
 impl Event {
+    #[cfg(test)]
     fn from_term(event: TermEvent) -> Option<Self> {
         Some(match event {
             TermEvent::Wakeup => Event::Wakeup,
@@ -376,6 +385,7 @@ impl Clone for Listener {
     }
 }
 
+#[cfg(test)]
 impl EventListener for Listener {
     fn send_event(&self, event: TermEvent) {
         if let Some(event) = Event::from_term(event) {
@@ -389,6 +399,7 @@ pub struct Hyperlink(HyperlinkKind);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum HyperlinkKind {
+    #[cfg(test)]
     Alacritty(TermHyperlink),
     Native(u32, String),
 }
@@ -396,6 +407,7 @@ enum HyperlinkKind {
 impl Hyperlink {
     pub fn uri(&self) -> &str {
         match &self.0 {
+            #[cfg(test)]
             HyperlinkKind::Alacritty(link) => link.uri(),
             HyperlinkKind::Native(_, uri) => uri,
         }
@@ -407,6 +419,7 @@ pub struct Cell<'a>(CellKind<'a>);
 
 #[derive(Clone, Copy)]
 enum CellKind<'a> {
+    #[cfg(test)]
     Alacritty(&'a TermCell),
     Native(vt::CellRef<'a>),
 }
@@ -414,6 +427,7 @@ enum CellKind<'a> {
 impl<'a> Cell<'a> {
     pub fn character(&self) -> char {
         match self.0 {
+            #[cfg(test)]
             CellKind::Alacritty(cell) => cell.c,
             CellKind::Native(cell) => cell.character(),
         }
@@ -421,6 +435,7 @@ impl<'a> Cell<'a> {
 
     pub fn zerowidth(&self) -> &'a [char] {
         match self.0 {
+            #[cfg(test)]
             CellKind::Alacritty(cell) => cell.zerowidth().unwrap_or_default(),
             CellKind::Native(cell) => cell.zerowidth(),
         }
@@ -428,6 +443,7 @@ impl<'a> Cell<'a> {
 
     pub fn foreground(&self) -> Color {
         match self.0 {
+            #[cfg(test)]
             CellKind::Alacritty(cell) => Color::from_term(cell.fg),
             CellKind::Native(cell) => cell.foreground(),
         }
@@ -435,6 +451,7 @@ impl<'a> Cell<'a> {
 
     pub fn background(&self) -> Color {
         match self.0 {
+            #[cfg(test)]
             CellKind::Alacritty(cell) => Color::from_term(cell.bg),
             CellKind::Native(cell) => cell.background(),
         }
@@ -442,6 +459,7 @@ impl<'a> Cell<'a> {
 
     pub fn underline_color(&self) -> Option<Color> {
         match self.0 {
+            #[cfg(test)]
             CellKind::Alacritty(cell) => cell.underline_color().map(Color::from_term),
             CellKind::Native(cell) => cell.underline_color(),
         }
@@ -449,6 +467,7 @@ impl<'a> Cell<'a> {
 
     pub fn hyperlink(&self) -> Option<Hyperlink> {
         match self.0 {
+            #[cfg(test)]
             CellKind::Alacritty(cell) => cell.hyperlink().map(|link| Hyperlink(HyperlinkKind::Alacritty(link))),
             CellKind::Native(cell) => {
                 cell.hyperlink().map(|uri| Hyperlink(HyperlinkKind::Native(cell.hyperlink_id(), uri.to_string())))
@@ -463,6 +482,7 @@ impl<'a> Cell<'a> {
 
     pub fn is_wide(&self) -> bool {
         match self.0 {
+            #[cfg(test)]
             CellKind::Alacritty(cell) => cell.flags.contains(Flags::WIDE_CHAR),
             CellKind::Native(cell) => cell.is_wide(),
         }
@@ -470,55 +490,83 @@ impl<'a> Cell<'a> {
 
     pub fn is_spacer(&self) -> bool {
         match self.0 {
+            #[cfg(test)]
             CellKind::Alacritty(cell) => cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER),
             CellKind::Native(cell) => cell.is_spacer(),
         }
     }
 
+    #[cfg(test)]
     pub fn wraps(&self) -> bool {
         match self.0 {
+            #[cfg(test)]
             CellKind::Alacritty(cell) => cell.flags.contains(Flags::WRAPLINE),
             CellKind::Native(cell) => cell.wraps(),
         }
     }
 
-    fn has(&self, flag: Flags, native: impl Fn(&vt::CellRef<'a>) -> bool) -> bool {
+    pub fn bold(&self) -> bool {
         match &self.0 {
-            CellKind::Alacritty(cell) => cell.flags.intersects(flag),
-            CellKind::Native(cell) => native(cell),
+            #[cfg(test)]
+            CellKind::Alacritty(cell) => cell.flags.contains(Flags::BOLD),
+            CellKind::Native(cell) => cell.bold(),
         }
     }
 
-    pub fn bold(&self) -> bool {
-        self.has(Flags::BOLD, vt::CellRef::bold)
-    }
-
     pub fn italic(&self) -> bool {
-        self.has(Flags::ITALIC, vt::CellRef::italic)
+        match &self.0 {
+            #[cfg(test)]
+            CellKind::Alacritty(cell) => cell.flags.contains(Flags::ITALIC),
+            CellKind::Native(cell) => cell.italic(),
+        }
     }
 
     pub fn dim(&self) -> bool {
-        self.has(Flags::DIM, vt::CellRef::dim)
+        match &self.0 {
+            #[cfg(test)]
+            CellKind::Alacritty(cell) => cell.flags.contains(Flags::DIM),
+            CellKind::Native(cell) => cell.dim(),
+        }
     }
 
     pub fn inverse(&self) -> bool {
-        self.has(Flags::INVERSE, vt::CellRef::inverse)
+        match &self.0 {
+            #[cfg(test)]
+            CellKind::Alacritty(cell) => cell.flags.contains(Flags::INVERSE),
+            CellKind::Native(cell) => cell.inverse(),
+        }
     }
 
     pub fn hidden(&self) -> bool {
-        self.has(Flags::HIDDEN, vt::CellRef::hidden)
+        match &self.0 {
+            #[cfg(test)]
+            CellKind::Alacritty(cell) => cell.flags.contains(Flags::HIDDEN),
+            CellKind::Native(cell) => cell.hidden(),
+        }
     }
 
     pub fn underlined(&self) -> bool {
-        self.has(Flags::ALL_UNDERLINES, vt::CellRef::underlined)
+        match &self.0 {
+            #[cfg(test)]
+            CellKind::Alacritty(cell) => cell.flags.intersects(Flags::ALL_UNDERLINES),
+            CellKind::Native(cell) => cell.underlined(),
+        }
     }
 
     pub fn double_underline(&self) -> bool {
-        self.has(Flags::DOUBLE_UNDERLINE, vt::CellRef::double_underline)
+        match &self.0 {
+            #[cfg(test)]
+            CellKind::Alacritty(cell) => cell.flags.contains(Flags::DOUBLE_UNDERLINE),
+            CellKind::Native(cell) => cell.double_underline(),
+        }
     }
 
     pub fn strikeout(&self) -> bool {
-        self.has(Flags::STRIKEOUT, vt::CellRef::strikeout)
+        match &self.0 {
+            #[cfg(test)]
+            CellKind::Alacritty(cell) => cell.flags.contains(Flags::STRIKEOUT),
+            CellKind::Native(cell) => cell.strikeout(),
+        }
     }
 }
 
@@ -540,10 +588,12 @@ pub struct VisibleCell<'a> {
 pub struct VisibleCells<'a>(VisibleKind<'a>);
 
 enum VisibleKind<'a> {
+    #[cfg(test)]
     Alacritty(AlacrittyCells<'a>),
     Native(NativeCells<'a>),
 }
 
+#[cfg(test)]
 struct AlacrittyCells<'a> {
     cells: GridIterator<'a, TermCell>,
     selection: Option<SelectionRange>,
@@ -567,8 +617,10 @@ struct NativeCells<'a> {
 
 impl VisibleCells<'_> {
     pub fn skip_rest_of_line(&mut self) {
-        if let VisibleKind::Native(cells) = &mut self.0 {
-            cells.column = cells.columns;
+        match &mut self.0 {
+            #[cfg(test)]
+            VisibleKind::Alacritty(_) => {}
+            VisibleKind::Native(cells) => cells.column = cells.columns,
         }
     }
 }
@@ -578,12 +630,14 @@ impl<'a> Iterator for VisibleCells<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         match &mut self.0 {
+            #[cfg(test)]
             VisibleKind::Alacritty(cells) => cells.next(),
             VisibleKind::Native(cells) => cells.next(),
         }
     }
 }
 
+#[cfg(test)]
 impl<'a> AlacrittyCells<'a> {
     fn next(&mut self) -> Option<VisibleCell<'a>> {
         loop {
@@ -634,12 +688,16 @@ pub struct Renderable<'a> {
 }
 
 #[derive(Default)]
-pub struct Parser(Processor);
+pub struct Parser {
+    #[cfg(test)]
+    processor: Processor,
+}
 
 impl Parser {
     pub fn advance(&mut self, emulator: &Emulator, bytes: &[u8]) {
         match &emulator.backend {
-            Backend::Alacritty { term, .. } => self.0.advance(&mut *term.lock(), bytes),
+            #[cfg(test)]
+            Backend::Alacritty { term, .. } => self.processor.advance(&mut *term.lock(), bytes),
             Backend::Native { terminal, listener } => {
                 let events = {
                     let mut terminal = terminal.lock();
@@ -656,7 +714,7 @@ impl Parser {
     #[cfg(test)]
     pub fn flush(&mut self, emulator: &Emulator) {
         if let Backend::Alacritty { term, .. } = &emulator.backend {
-            self.0.stop_sync(&mut *term.lock());
+            self.processor.stop_sync(&mut *term.lock());
         }
     }
 }
@@ -666,23 +724,21 @@ pub struct Emulator {
 }
 
 enum Backend {
-    Alacritty { term: Arc<FairMutex<Term<Listener>>>, listener: Listener },
+    #[cfg(test)]
+    Alacritty { term: Arc<FairMutex<Term<Listener>>> },
     Native { terminal: Arc<FairMutex<vt::Terminal>>, listener: Listener },
 }
 
 impl Emulator {
     pub fn new(settings: &Settings, size: GridSize, events: impl Fn(Event) + Send + Clone + 'static) -> Self {
         let listener = Listener(Box::new(events));
-        let backend = match settings.engine {
-            Engine::Alacritty => {
-                let term = Term::new(settings.to_term(), &size, listener.clone());
-                Backend::Alacritty { term: Arc::new(FairMutex::new(term)), listener }
-            }
-            Engine::Brisa => {
-                Backend::Native { terminal: Arc::new(FairMutex::new(vt::Terminal::new(settings, size))), listener }
-            }
-        };
-        Self { backend }
+        Self { backend: Backend::Native { terminal: Arc::new(FairMutex::new(vt::Terminal::new(settings, size))), listener } }
+    }
+
+    #[cfg(test)]
+    pub fn alacritty(settings: &Settings, size: GridSize, events: impl Fn(Event) + Send + Clone + 'static) -> Self {
+        let term = Term::new(settings.to_term(), &size, Listener(Box::new(events)));
+        Self { backend: Backend::Alacritty { term: Arc::new(FairMutex::new(term)) } }
     }
 
     #[cfg(test)]
@@ -692,12 +748,12 @@ impl Emulator {
 
     #[cfg(test)]
     pub fn alacritty_headless(columns: usize, lines: usize) -> Self {
-        let settings = Settings { engine: Engine::Alacritty, ..Settings::default() };
-        Self::new(&settings, GridSize { columns, lines, cell_width: 10.0, cell_height: 20.0 }, |_| {})
+        Self::alacritty(&Settings::default(), GridSize { columns, lines, cell_width: 10.0, cell_height: 20.0 }, |_| {})
     }
 
     pub fn lock(&self) -> Screen<'_> {
         Screen(match &self.backend {
+            #[cfg(test)]
             Backend::Alacritty { term, .. } => ScreenKind::Alacritty(term.lock()),
             Backend::Native { terminal, listener } => ScreenKind::Native(terminal.lock(), listener),
         })
@@ -709,6 +765,7 @@ impl Emulator {
 
     pub fn resize(&self, size: GridSize) {
         match &self.backend {
+            #[cfg(test)]
             Backend::Alacritty { term, .. } => term.lock().resize(size),
             Backend::Native { terminal, .. } => terminal.lock().resize(size),
         }
@@ -718,6 +775,7 @@ impl Emulator {
 pub struct Screen<'a>(ScreenKind<'a>);
 
 enum ScreenKind<'a> {
+    #[cfg(test)]
     Alacritty(MutexGuard<'a, Term<Listener>>),
     Native(MutexGuard<'a, vt::Terminal>, &'a Listener),
 }
@@ -726,6 +784,7 @@ impl Screen<'_> {
     #[cfg(test)]
     pub(in crate::emulator) fn alacritty(&self) -> &Term<Listener> {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term,
             ScreenKind::Native(..) => panic!("this screen runs on Brisa's core"),
         }
@@ -734,21 +793,27 @@ impl Screen<'_> {
     #[cfg(test)]
     pub(in crate::emulator) fn alacritty_mut(&mut self) -> &mut Term<Listener> {
         match &mut self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term,
             ScreenKind::Native(..) => panic!("this screen runs on Brisa's core"),
         }
     }
 
     fn send_native_events(&mut self) {
-        if let ScreenKind::Native(terminal, listener) = &mut self.0 {
-            for event in terminal.take_events() {
-                (listener.0)(event);
+        match &mut self.0 {
+            #[cfg(test)]
+            ScreenKind::Alacritty(_) => {}
+            ScreenKind::Native(terminal, listener) => {
+                for event in terminal.take_events() {
+                    (listener.0)(event);
+                }
             }
         }
     }
 
     pub fn mode(&self) -> Mode {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => Mode::from_term(*term.mode()),
             ScreenKind::Native(terminal, _) => terminal.mode(),
         }
@@ -756,6 +821,7 @@ impl Screen<'_> {
 
     pub fn columns(&self) -> usize {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.columns(),
             ScreenKind::Native(terminal, _) => terminal.columns(),
         }
@@ -763,6 +829,7 @@ impl Screen<'_> {
 
     pub fn screen_lines(&self) -> usize {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.screen_lines(),
             ScreenKind::Native(terminal, _) => terminal.screen_lines(),
         }
@@ -774,6 +841,7 @@ impl Screen<'_> {
 
     pub fn topmost_line(&self) -> i32 {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.grid().topmost_line().0,
             ScreenKind::Native(terminal, _) => terminal.topmost_line(),
         }
@@ -781,6 +849,7 @@ impl Screen<'_> {
 
     pub fn bottommost_line(&self) -> i32 {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.grid().bottommost_line().0,
             ScreenKind::Native(terminal, _) => terminal.bottommost_line(),
         }
@@ -788,6 +857,7 @@ impl Screen<'_> {
 
     pub fn display_offset(&self) -> usize {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.grid().display_offset(),
             ScreenKind::Native(terminal, _) => terminal.display_offset(),
         }
@@ -799,6 +869,7 @@ impl Screen<'_> {
 
     pub fn cursor_point(&self) -> Point {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => Point::from_term(term.grid().cursor.point),
             ScreenKind::Native(terminal, _) => terminal.cursor_point(),
         }
@@ -806,6 +877,7 @@ impl Screen<'_> {
 
     pub fn cell(&self, point: Point) -> Cell<'_> {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => Cell(CellKind::Alacritty(&term.grid()[Line(point.line)][Column(point.column)])),
             ScreenKind::Native(terminal, _) => Cell(CellKind::Native(terminal.cell(point))),
         }
@@ -813,6 +885,7 @@ impl Screen<'_> {
 
     pub fn wraps(&self, line: i32) -> bool {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(_) => self.cell(Point::new(line, self.last_column())).wraps(),
             ScreenKind::Native(terminal, _) => terminal.wraps(line),
         }
@@ -820,6 +893,7 @@ impl Screen<'_> {
 
     pub fn text(&self, start: Point, end: Point) -> String {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.bounds_to_string(start.to_term(), end.to_term()),
             ScreenKind::Native(terminal, _) => vt::selection::bounds_to_string(terminal, start, end),
         }
@@ -827,6 +901,7 @@ impl Screen<'_> {
 
     pub fn palette(&self) -> Palette {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => Palette::from_term(term.colors()),
             ScreenKind::Native(terminal, _) => Palette::from_native(terminal),
         }
@@ -834,6 +909,7 @@ impl Screen<'_> {
 
     pub fn renderable(&self) -> Renderable<'_> {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => {
                 let content = term.renderable_content();
                 let cursor = Cursor {
@@ -883,6 +959,7 @@ impl Screen<'_> {
 
     pub fn line_stamp(&self, line: i32) -> Option<u64> {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(_) => None,
             ScreenKind::Native(terminal, _) => Some(terminal.line_stamp(line)),
         }
@@ -890,6 +967,7 @@ impl Screen<'_> {
 
     pub fn selection_range(&self) -> Option<(Point, Point)> {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => {
                 let range = term.selection.as_ref()?.to_range(&**term)?;
                 Some((Point::from_term(range.start), Point::from_term(range.end)))
@@ -903,6 +981,7 @@ impl Screen<'_> {
 
     pub fn has_selection(&self) -> bool {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.selection.as_ref().is_some_and(|selection| !selection.is_empty()),
             ScreenKind::Native(terminal, _) => terminal.selection().is_some_and(|selection| !selection.is_empty()),
         }
@@ -910,6 +989,7 @@ impl Screen<'_> {
 
     pub fn selection_text(&self) -> Option<String> {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.selection_to_string(),
             ScreenKind::Native(terminal, _) => vt::selection::selection_to_string(terminal, terminal.selection()?),
         }
@@ -917,6 +997,7 @@ impl Screen<'_> {
 
     pub fn word_at(&self, point: Point) -> Option<(Point, Point)> {
         match &self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => {
                 let range = Selection::new(SelectionType::Semantic, point.to_term(), TermSide::Left).to_range(&**term)?;
                 Some((Point::from_term(range.start), Point::from_term(range.end)))
@@ -927,6 +1008,7 @@ impl Screen<'_> {
 
     pub fn select(&mut self, kind: SelectionKind, point: Point, side: Side) {
         match &mut self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => {
                 let kind = match kind {
                     SelectionKind::Simple => SelectionType::Simple,
@@ -948,6 +1030,7 @@ impl Screen<'_> {
 
     pub fn extend_selection(&mut self, point: Point, side: Side) {
         match &mut self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => {
                 if let Some(selection) = term.selection.as_mut() {
                     selection.update(point.to_term(), side.to_term());
@@ -973,6 +1056,7 @@ impl Screen<'_> {
 
     pub fn clear_selection(&mut self) {
         match &mut self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.selection = None,
             ScreenKind::Native(terminal, _) => terminal.set_selection(None),
         }
@@ -980,6 +1064,7 @@ impl Screen<'_> {
 
     pub fn scroll(&mut self, scroll: Scroll) {
         match &mut self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.scroll_display(match scroll {
                 Scroll::Delta(lines) => TermScroll::Delta(lines),
                 Scroll::PageUp => TermScroll::PageUp,
@@ -993,6 +1078,7 @@ impl Screen<'_> {
 
     pub fn scroll_to(&mut self, point: Point) {
         match &mut self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.scroll_to_point(point.to_term()),
             ScreenKind::Native(terminal, _) => terminal.scroll_to_point(point),
         }
@@ -1000,6 +1086,7 @@ impl Screen<'_> {
 
     pub fn clear_scrollback(&mut self) {
         match &mut self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.clear_screen(ClearMode::Saved),
             ScreenKind::Native(terminal, _) => terminal.clear_scrollback(),
         }
@@ -1007,20 +1094,23 @@ impl Screen<'_> {
 
     pub fn reset_cursor_style(&mut self) {
         match &mut self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.set_cursor_style(None),
             ScreenKind::Native(terminal, _) => terminal.reset_cursor_style(),
         }
         self.send_native_events();
     }
 
-    pub fn set_focused(&mut self, focused: bool) {
+    pub fn set_focused(&mut self, _focused: bool) {
+        #[cfg(test)]
         if let ScreenKind::Alacritty(term) = &mut self.0 {
-            term.is_focused = focused;
+            term.is_focused = _focused;
         }
     }
 
     pub fn configure(&mut self, settings: &Settings) {
         match &mut self.0 {
+            #[cfg(test)]
             ScreenKind::Alacritty(term) => term.set_options(settings.to_term()),
             ScreenKind::Native(terminal, _) => terminal.configure(settings),
         }
