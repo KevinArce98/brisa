@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use winit::event_loop::EventLoopProxy;
 
+use crate::i18n::Language;
 use crate::terminal::UserEvent;
 
 const NEW_WINDOW: &str = "brisa://new-window";
@@ -168,14 +169,14 @@ pub fn forget() {
 }
 
 #[cfg(windows)]
-pub fn register(spanish: bool) {
+pub fn register(language: Language) {
     // reg.exe is slow to start (and antivirus scans make it slower); running it on
     // the event loop froze the first window for seconds, leaving it blank.
-    std::thread::spawn(move || register_now(spanish));
+    std::thread::spawn(move || register_now(language));
 }
 
 #[cfg(windows)]
-fn register_now(spanish: bool) {
+fn register_now(language: Language) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let Ok(executable) = std::env::current_exe() else { return };
@@ -184,7 +185,7 @@ fn register_now(spanish: bool) {
     if marker.as_ref().and_then(|marker| std::fs::read_to_string(marker).ok()).as_deref() == Some(executable.as_str()) {
         return;
     }
-    let label = if spanish { "Abrir en Brisa" } else { "Open in Brisa" };
+    let label = language.tr("Open in Brisa");
     let quoted = format!("\"{executable}\"");
     let entries: Vec<Vec<String>> = vec![
         vec![r"HKCU\Software\Classes\brisa".into(), "/ve".into(), "/d".into(), "URL:Brisa".into()],
@@ -216,11 +217,11 @@ fn register_now(spanish: bool) {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-pub fn register(spanish: bool) {
+pub fn register(language: Language) {
     let Ok(executable) = std::env::current_exe() else { return };
     let Some(applications) = dirs::data_dir().map(|directory| directory.join("applications")) else { return };
     let file = applications.join("brisa.desktop");
-    let comment = if spanish { "Terminal ligera" } else { "Lightweight terminal" };
+    let comment = language.tr("Lightweight terminal");
     let text = format!(
         "[Desktop Entry]\nType=Application\nName=Brisa\nComment={comment}\nExec=\"{}\" %u\nTerminal=false\nCategories=System;TerminalEmulator;\nMimeType=x-scheme-handler/brisa;inode/directory;\nStartupWMClass=brisa\n",
         executable.display()

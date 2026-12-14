@@ -46,14 +46,14 @@ impl App {
             .and_then(BrisaWindow::focused_pane)
             .is_some_and(|pane| pane.session.term.lock().mode().alt_screen);
         if self.config.confirm_risky_paste && !alternate {
-            let spanish = self.spanish();
-            if let Some(risk) = crate::paste::assess(&text, spanish) {
-                let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+            let language = self.language();
+            if let Some(risk) = crate::paste::assess(&text, language) {
+                let tr = |english: &'static str| language.tr(english).to_string();
                 let dialog = Dialog {
-                    title: pick("¿Pegar este texto?", "Paste this text?"),
+                    title: tr("Paste this text?"),
                     message: risk.reasons,
                     preview: risk.preview,
-                    buttons: vec![pick("Cancelar", "Cancel"), pick("Pegar", "Paste")],
+                    buttons: vec![tr("Cancel"), tr("Paste")],
                     default: 1,
                     cancel: 0,
                 };
@@ -296,20 +296,16 @@ impl App {
             }
             Action::ImportTheme => self.import_theme(id),
             Action::About => {
-                let spanish = self.spanish();
-                let mut message: Vec<String> = vec![format!("{} {}", if spanish { "Versión" } else { "Version" }, update::current_version()), String::new()];
-                message.extend(update::about_credits(spanish).lines().map(str::to_string));
-                self.notice(id, if spanish { "Acerca de Brisa" } else { "About Brisa" }.to_string(), message);
+                let language = self.language();
+                let mut message: Vec<String> = vec![format!("{} {}", language.tr("Version"), update::current_version()), String::new()];
+                message.extend(update::about_credits(language).lines().map(str::to_string));
+                self.notice(id, language.tr("About Brisa").to_string(), message);
             }
             Action::NewSshTab => {
                 let hosts = sources::ssh_hosts();
-                let spanish = self.spanish();
+                let language = self.language();
                 if hosts.is_empty() {
-                    let (title, detail) = if spanish {
-                        ("No hay hosts en ~/.ssh/config", "Añade entradas Host a ~/.ssh/config para verlas aquí.")
-                    } else {
-                        ("No hosts in ~/.ssh/config", "Add Host entries to ~/.ssh/config to see them here.")
-                    };
+                    let (title, detail) = (language.tr("No hosts in ~/.ssh/config"), language.tr("Add Host entries to ~/.ssh/config to see them here."));
                     self.notice(id, title.to_string(), vec![detail.to_string()]);
                 } else if let Some(window) = self.windows.get_mut(&id) {
                     let items = hosts

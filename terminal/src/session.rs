@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Language;
 use crate::emulator::{Point, Screen};
 use crate::layout::{Axis, Node, PaneId};
 
@@ -136,12 +137,12 @@ pub fn read_scrollback(id: &str) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-pub fn restored_text(saved: &str, spanish: bool) -> String {
+pub fn restored_text(saved: &str, language: Language) -> String {
     let safe: String = saved
         .chars()
         .filter(|character| *character == '\n' || (!character.is_control() && !('\u{80}'..='\u{9f}').contains(character)))
         .collect();
-    let note = if spanish { "sesión restaurada" } else { "session restored" };
+    let note = language.tr("session restored");
     format!("{}\r\n\x1b[2m── {note} ──\x1b[0m\r\n", safe.replace('\n', "\r\n"))
 }
 
@@ -272,7 +273,7 @@ mod tests {
 
     #[test]
     fn restored_text_drops_escape_sequences_and_marks_the_end() {
-        let text = restored_text("ls\n\x1b[31mred\x07", true);
+        let text = restored_text("ls\n\x1b[31mred\x07", Language::Spanish);
         assert!(text.starts_with("ls\r\n[31mred\r\n"));
         assert!(text.contains("sesión restaurada"));
     }

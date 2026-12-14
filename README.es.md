@@ -96,7 +96,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 
 - Cuatro temas incluidos (Bruma, Tinta, Grafito, Papel). Sigue el modo claro u oscuro del sistema con un tema para cada uno.
 - Importa temas de iTerm2 (`.itermcolors`), Ghostty, base16 y Brisa; se guardan en `~/.config/brisa/themes/`.
-- Ajustes (Cmd+,) para tema y todos sus colores, fuente, cursor, opacidad, margen, pestañas, idioma de la interfaz (español o inglés, que también siguen los mensajes de la shell), línea de comando, terminal rápida, campana, avisos, atajos y snippets. Todo se guarda en `~/.config/brisa/config.json` (`%APPDATA%\Brisa\config.json` en Windows), que se recarga solo al editarlo y avisa de los errores.
+- Ajustes (Cmd+,) para tema y todos sus colores, fuente, cursor, opacidad, margen, pestañas, idioma de la interfaz (uno de nueve, que también siguen los mensajes de la shell), línea de comando, terminal rápida, campana, avisos, atajos y snippets. Todo se guarda en `~/.config/brisa/config.json` (`%APPDATA%\Brisa\config.json` en Windows), que se recarga solo al editarlo y avisa de los errores.
 - Los perfiles dan a una pestaña su propio tema, fuente, tamaño de texto, comando inicial y carpeta, elegidos desde la paleta o al entrar en una carpeta.
 - Los snippets son comandos guardados que lanzas desde la paleta o con un atajo.
 - Opción como Meta en macOS, copiar al seleccionar y estilo de campana.

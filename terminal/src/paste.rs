@@ -1,3 +1,5 @@
+use crate::i18n::Language;
+
 pub struct Risk {
     pub reasons: Vec<String>,
     pub preview: Vec<String>,
@@ -49,25 +51,21 @@ fn has_forced_removal(text: &str) -> bool {
     })
 }
 
-pub fn assess(text: &str, spanish: bool) -> Option<Risk> {
+pub fn assess(text: &str, language: Language) -> Option<Risk> {
     let lines = lines(text);
     let mut reasons = Vec::new();
     if lines.len() > 1 {
-        reasons.push(if spanish {
-            format!("Tiene {} líneas; cada salto de línea puede ejecutar un comando.", lines.len())
-        } else {
-            format!("It has {} lines; each line break can run a command.", lines.len())
-        });
+        reasons.push(language.tr_with("It has {count} lines; each line break can run a command.", &[("count", &lines.len())]));
     }
     let joined = lines.join("\n");
     if joined.chars().any(|character| hidden(character) && character != '\n' && character != '\t') {
-        reasons.push(if spanish { "Contiene caracteres de control." } else { "It contains control characters." }.to_string());
+        reasons.push(language.tr("It contains control characters.").to_string());
     }
     if has_word(&joined, "sudo") {
-        reasons.push(if spanish { "Contiene sudo." } else { "It contains sudo." }.to_string());
+        reasons.push(language.tr("It contains sudo.").to_string());
     }
     if has_forced_removal(&joined) {
-        reasons.push(if spanish { "Contiene un borrado con rm." } else { "It contains a deletion with rm." }.to_string());
+        reasons.push(language.tr("It contains a deletion with rm.").to_string());
     }
     if reasons.is_empty() {
         return None;
@@ -94,30 +92,30 @@ mod tests {
 
     #[test]
     fn plain_single_lines_are_safe() {
-        assert!(assess("ls -la\n", false).is_none());
-        assert!(assess("echo sudoku; rmdir x; echo farm -rf", false).is_none());
+        assert!(assess("ls -la\n", Language::English).is_none());
+        assert!(assess("echo sudoku; rmdir x; echo farm -rf", Language::English).is_none());
     }
 
     #[test]
     fn several_lines_sudo_rm_and_controls_are_reported() {
-        let risk = assess("sudo apt update\r\nrm -rf /tmp/x\n\n", false).unwrap();
+        let risk = assess("sudo apt update\r\nrm -rf /tmp/x\n\n", Language::English).unwrap();
         assert_eq!(risk.reasons.len(), 3);
         assert!(risk.reasons[0].contains("2 lines"));
         assert_eq!(risk.preview, vec!["sudo apt update", "rm -rf /tmp/x"]);
-        let risk = assess("echo hi\x1b[31m", true).unwrap();
+        let risk = assess("echo hi\x1b[31m", Language::Spanish).unwrap();
         assert_eq!(risk.reasons, vec!["Contiene caracteres de control."]);
         assert_eq!(risk.preview, vec!["echo hi·[31m"]);
-        assert!(assess("x && sudo -i", false).is_some());
-        assert!(assess("rm -Rf build", false).is_some());
+        assert!(assess("x && sudo -i", Language::English).is_some());
+        assert!(assess("rm -Rf build", Language::English).is_some());
         for text in ["ls\x7f\x7frm", "echo \u{9b}31m", "echo \u{202e}txt.exe"] {
-            assert_eq!(assess(text, false).unwrap().reasons, vec!["It contains control characters."]);
+            assert_eq!(assess(text, Language::English).unwrap().reasons, vec!["It contains control characters."]);
         }
     }
 
     #[test]
     fn long_pastes_are_cut() {
         let text: String = (0..20).map(|index| format!("line {index}\n")).collect();
-        let risk = assess(&text, false).unwrap();
+        let risk = assess(&text, Language::English).unwrap();
         assert_eq!(risk.preview.len(), 9);
         assert_eq!(risk.preview.last().unwrap(), "…");
     }

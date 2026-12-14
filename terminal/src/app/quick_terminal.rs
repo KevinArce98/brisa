@@ -43,21 +43,13 @@ impl App {
             _ => {
                 self.hotkey_warned = Some(text.clone());
                 let text = quick::symbols(&text);
-                let spanish = self.spanish();
-                let title = if spanish { "Atajo global no disponible" } else { "Global shortcut unavailable" }.to_string();
-                let message = if spanish {
-                    vec![
-                        format!("No se pudo registrar {text} para la terminal rápida."),
-                        "Otra app lo usa o la combinación no es válida.".to_string(),
-                        "Cámbialo en Ajustes o en quick_terminal_hotkey.".to_string(),
-                    ]
-                } else {
-                    vec![
-                        format!("Could not register {text} for the quick terminal."),
-                        "Another app uses it or the combination is not valid.".to_string(),
-                        "Change it in Settings or in quick_terminal_hotkey.".to_string(),
-                    ]
-                };
+                let language = self.language();
+                let title = language.tr("Global shortcut unavailable").to_string();
+                let message = vec![
+                    language.tr_with("Could not register {text} for the quick terminal.", &[("text", &text)]),
+                    language.tr("Another app uses it or the combination is not valid.").to_string(),
+                    language.tr("Change it in Settings or in quick_terminal_hotkey.").to_string(),
+                ];
                 match self.windows.iter().find(|(_, window)| !window.quick).map(|(id, _)| *id) {
                     Some(id) => self.notice(id, title, message),
                     None => eprintln!("brisa: {title}: {text}"),
@@ -70,7 +62,7 @@ impl App {
         #[cfg(all(unix, not(target_os = "macos")))]
         if self.config.quick_terminal && self.binding == quick::Binding::App {
             self.binding = quick::Binding::Asking;
-            let description = if self.spanish() { "Mostrar u ocultar la terminal rápida" } else { "Show or hide the quick terminal" };
+            let description = self.language().tr("Show or hide the quick terminal");
             crate::portal::start(self.proxy.clone(), quick::portal_trigger(&self.config.quick_terminal_hotkey), description.to_string());
         }
     }

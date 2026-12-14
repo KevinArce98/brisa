@@ -52,7 +52,7 @@ Distribution: free and open source under GPL-3.0 (`LICENSE`). Source at https://
 - App icon: `terminal/resources/Brisa.icns`. Two wind streaks, a prompt chevron and a mint cursor block on a navy-to-teal ground.
 - Default palette (theme Bruma) from `terminal/src/config.rs`: background `#12161b`, foreground `#d6dde6`, cursor `#8fd0ea`, selection `#26384a`, plus its 16 ANSI colors. The owner asked the site to use the app's palette.
 - Typeface bundled with the app: DM Mono.
-- The app's own interface is in Spanish and English.
+- The app's own interface is in English, Spanish, Brazilian Portuguese, French, German, Italian, Japanese, Simplified Chinese and Korean.
 
 ## Evidence on Hand
 

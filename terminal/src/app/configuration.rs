@@ -39,11 +39,7 @@ impl App {
     }
 
     pub(super) fn import_theme(&mut self, id: WindowId) {
-        let title = if self.spanish() {
-            "Elige temas de iTerm2 (.itermcolors), Ghostty, base16 (.yaml) o Brisa (.json)."
-        } else {
-            "Choose iTerm2 (.itermcolors), Ghostty, base16 (.yaml) or Brisa (.json) themes."
-        };
+        let title = self.language().tr("Choose iTerm2 (.itermcolors), Ghostty, base16 (.yaml) or Brisa (.json) themes.");
         let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
         if let Some(settings) = self.settings.as_ref().filter(|settings| settings.window.has_focus()) {
             dialog = dialog.set_parent(&*settings.window);
@@ -77,14 +73,9 @@ impl App {
             self.apply_theme(theme);
         }
         if !failures.is_empty() {
-            let spanish = self.spanish();
-            let title = if spanish { "No se pudo importar el tema" } else { "Could not import the theme" }.to_string();
-            let mut message = vec![if spanish {
-                "El archivo no tiene fondo, texto y 16 colores ANSI en un formato reconocido."
-            } else {
-                "The file does not have a background, a foreground and 16 ANSI colors in a known format."
-            }
-            .to_string()];
+            let language = self.language();
+            let title = language.tr("Could not import the theme").to_string();
+            let mut message = vec![language.tr("The file does not have a background, a foreground and 16 ANSI colors in a known format.").to_string()];
             message.extend(failures.into_iter().take(4));
             if let Some(id) = self.windows.iter().find(|(_, window)| !window.quick).map(|(id, _)| *id) {
                 self.notice(id, title, message);
@@ -94,7 +85,7 @@ impl App {
 
     pub(super) fn reload_config(&mut self, event_loop: &ActiveEventLoop, manual: bool) {
         self.config_stamp = Config::modified();
-        let spanish = self.spanish();
+        let language = self.language();
         let loaded = match Config::read() {
             Ok(config) => config,
             Err(_) => {
@@ -143,17 +134,17 @@ impl App {
             settings.window.request_redraw();
         }
         if manual {
-            self.report_config_problems(problems.iter().map(|problem| problem.message(spanish)).collect());
+            self.report_config_problems(problems.iter().map(|problem| problem.message(language)).collect());
         }
         let _ = event_loop;
     }
 
     pub(super) fn report_config_problems(&mut self, mut problems: Vec<String>) {
-        let spanish = self.spanish();
-        problems.splice(0..0, Config::read_problems(spanish));
+        let language = self.language();
+        problems.splice(0..0, Config::read_problems(language));
         let family = &self.config.font_family;
         if !family.is_empty() && !self.fonts.has_family(family) {
-            problems.push(if spanish { format!("Fuente no encontrada: {family}") } else { format!("Font not found: {family}") });
+            problems.push(language.tr_with("Font not found: {family}", &[("family", family)]));
         }
         if problems.is_empty() {
             return;
@@ -163,9 +154,9 @@ impl App {
         };
         let path = crate::config::config_path().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
         problems.push(String::new());
-        problems.push(if spanish { "Se usan los valores por defecto donde aplica." } else { "Defaults are used where applicable." }.to_string());
+        problems.push(language.tr("Defaults are used where applicable.").to_string());
         problems.push(path);
-        let title = if spanish { "Problema en config.json" } else { "Problem in config.json" };
+        let title = language.tr("Problem in config.json");
         self.notice(id, title.to_string(), problems);
     }
 

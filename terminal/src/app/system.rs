@@ -38,13 +38,13 @@ impl App {
         }
         let Some(id) = self.key_window() else { return };
         self.confirming.push(command.clone());
-        let spanish = self.spanish();
-        let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+        let language = self.language();
+        let tr = |english: &'static str| language.tr(english).to_string();
         let dialog = Dialog {
-            title: pick("¿Ejecutar este comando?", "Run this command?"),
-            message: vec![pick("Un enlace abierto fuera de Brisa quiere ejecutar:", "A link opened outside Brisa wants to run:"), String::new(), command],
+            title: tr("Run this command?"),
+            message: vec![tr("A link opened outside Brisa wants to run:"), String::new(), command],
             preview: Vec::new(),
-            buttons: vec![pick("Cancelar", "Cancel"), pick("Ejecutar", "Run")],
+            buttons: vec![tr("Cancel"), tr("Run")],
             default: 0,
             cancel: 0,
         };
@@ -129,7 +129,7 @@ impl App {
         });
         Some(crate::access::Snapshot {
             title: window.title(),
-            spanish: self.spanish(),
+            language: self.language(),
             tabs,
             panes,
             announcement: window.announcement.clone(),

@@ -25,6 +25,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{CursorIcon, Theme as WindowTheme, UserAttentionType, Window, WindowId, WindowLevel};
 
+use crate::i18n::Language;
 use crate::blocks;
 use crate::config::{Config, QuickPosition};
 use crate::emulator::{self, Event as TermEvent, Mode, Point, Scroll, SelectionKind, Side};
@@ -222,8 +223,8 @@ impl App {
         }
     }
 
-    fn spanish(&self) -> bool {
-        self.config.resolved_language() == "es"
+    fn language(&self) -> Language {
+        self.config.resolved_language()
     }
 }
 
@@ -259,8 +260,8 @@ impl ApplicationHandler<UserEvent> for App {
         self.register_hotkey();
         self.update_secure_input();
         self.watch_config();
-        let spanish = self.spanish();
-        let problems = Keymap::from_json(self.config.keys.as_ref()).1.iter().map(|problem| problem.message(spanish)).collect();
+        let language = self.language();
+        let problems = Keymap::from_json(self.config.keys.as_ref()).1.iter().map(|problem| problem.message(language)).collect();
         self.report_config_problems(problems);
         #[cfg(target_os = "macos")]
         {
@@ -275,7 +276,7 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(not(target_os = "macos"))]
         if crate::instance::owner() {
             crate::instance::listen(self.proxy.clone());
-            crate::instance::register(self.spanish());
+            crate::instance::register(self.language());
         }
         self.launched = true;
         let pending = std::mem::take(&mut self.pending_opens);

@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::i18n::Language;
+
 impl App {
     pub(super) fn session_changed(&mut self) {
         if self.session_due.is_none() {
@@ -73,16 +75,16 @@ impl App {
         }
     }
 
-    pub(super) fn restore_tree(&mut self, window_id: WindowId, tree: Restored, spanish: bool) -> Option<crate::layout::Node> {
+    pub(super) fn restore_tree(&mut self, window_id: WindowId, tree: Restored, language: Language) -> Option<crate::layout::Node> {
         match tree {
             Restored::Pane { directory, text, font_size } => {
-                let text = text.filter(|_| self.config.restore_scrollback).map(|text| session::restored_text(&text, spanish));
+                let text = text.filter(|_| self.config.restore_scrollback).map(|text| session::restored_text(&text, language));
                 let font_override = font_size.filter(|size| *size != self.config.font_size);
                 self.spawn_pane_with(window_id, directory, None, text, font_override).map(crate::layout::Node::Leaf)
             }
             Restored::Split { axis, ratio, first, second } => {
-                let first = self.restore_tree(window_id, *first, spanish);
-                let second = self.restore_tree(window_id, *second, spanish);
+                let first = self.restore_tree(window_id, *first, language);
+                let second = self.restore_tree(window_id, *second, language);
                 match (first, second) {
                     (Some(first), Some(second)) => {
                         Some(crate::layout::Node::Split { axis, ratio, first: Box::new(first), second: Box::new(second) })
@@ -96,7 +98,7 @@ impl App {
 
     pub(super) fn restore_session(&mut self, event_loop: &ActiveEventLoop) -> bool {
         let Some(saved) = session::load() else { return false };
-        let spanish = self.spanish();
+        let language = self.language();
         let monitors: Vec<(f64, f64, f64, f64)> = event_loop
             .available_monitors()
             .map(|monitor| {
@@ -129,7 +131,7 @@ impl App {
             };
             for (index, node) in saved_window.tabs.iter().enumerate() {
                 let Some(tree) = session::restore_node(node) else { continue };
-                if let Some(root) = self.restore_tree(id, tree, spanish) {
+                if let Some(root) = self.restore_tree(id, tree, language) {
                     let focused = root.panes()[0];
                     if let Some(window) = self.windows.get_mut(&id) {
                         let mut tab = Tab::with_root(root, focused);
