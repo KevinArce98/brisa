@@ -42,6 +42,8 @@ mod shell;
 mod shell_stream;
 #[cfg(all(test, unix))]
 mod shell_tests;
+#[cfg(all(test, windows))]
+mod powershell_tests;
 mod sources;
 mod tabbar;
 mod terminal;
