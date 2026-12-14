@@ -258,7 +258,7 @@ pub enum Engine {
 }
 
 impl Engine {
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn for_tests() -> Self {
         match std::env::var("BRISA_TEST_ENGINE").as_deref() {
             Ok("brisa") => Engine::Brisa,

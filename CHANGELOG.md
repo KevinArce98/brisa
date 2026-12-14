@@ -2,6 +2,16 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Brisa's own terminal engine can run panes instead of alacritty_terminal: set `"engine": "brisa"` in config.json and new tabs and splits use it. Through a shell it reads 30 MB of plain output in 0.09 s instead of 0.21 s, keeps a full pane with 10 000 lines of scrollback in 16.6 MB instead of 51 MB, and redraws only the lines that changed. Selection, search, scrollback, links, images and the shell integration work as on alacritty, which stays the default for now.
+
+### Changed
+
+- Drawing a pane takes about half the time, because Brisa no longer creates a string for every cell of every frame.
+
 ## [1.0.0-beta.3] - 2026-12-14
 
 Third beta of Brisa 1.0, focused on bash and Linux: bash gets what zsh has, and the quick terminal works on Linux with Wayland.

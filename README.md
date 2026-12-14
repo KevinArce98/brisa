@@ -149,6 +149,8 @@ Settings covers the common options. Everything else lives in `~/.config/brisa/co
 }
 ```
 
+Panes can run on Brisa's own terminal engine instead of alacritty_terminal: set `"engine": "brisa"`, and new tabs and splits use it (`"alacritty"`, the default, switches back). It processes output several times faster and keeps a pane in about a third of the memory; the numbers are in [terminal/BENCHMARK.md](terminal/BENCHMARK.md).
+
 ## Project structure
 
 - `terminal/`: the app (Rust), for macOS, Windows and Linux. The shell integration, the `brisa` command, the fonts and the icon are in `terminal/resources/`.

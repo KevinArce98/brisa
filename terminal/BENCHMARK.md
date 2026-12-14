@@ -45,7 +45,7 @@ Notes:
 
 ## Brisa's core
 
-`terminal/src/emulator/vt/` is Brisa's own emulation core, built only for tests so far. The `native` lines measure it the same way as the alacritty lines, on the same machine, 2026-12-14:
+`terminal/src/emulator/vt/` is Brisa's own emulation core. Panes run on it with `"engine": "brisa"` in config.json; alacritty is still the default. The `native` lines measure it the same way as the alacritty lines, on the same machine, 2026-12-14:
 
 | Line | alacritty_terminal | Brisa's core |
 | --- | --- | --- |
