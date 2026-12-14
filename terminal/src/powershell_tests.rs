@@ -501,6 +501,28 @@ mod mouse_editing {
     }
 
     #[test]
+    fn clicking_after_a_selection_clears_its_highlight() {
+        let shell = shell!();
+        let row = shell.enter("echo hola x");
+        shell.double_click((7, row));
+        assert!(shell.highlights(row, "hola"));
+        shell.click((12, row));
+        assert!(shell.wait_state(|state| state.cursor == 10 && !state.region).is_some());
+        assert!(shell.highlights(row, ""));
+    }
+
+    #[test]
+    fn moving_the_caret_with_a_key_clears_the_highlight() {
+        let shell = shell!();
+        let row = shell.enter("echo hola x");
+        shell.double_click((7, row));
+        assert!(shell.highlights(row, "hola"));
+        shell.write("[F");
+        assert!(shell.wait_state(|state| state.cursor == 11 && !state.region).is_some());
+        assert!(shell.highlights(row, ""));
+    }
+
+    #[test]
     fn click_places_the_caret_and_shift_click_extends_from_it() {
         let shell = shell!();
         let row = shell.enter("echo hello world");

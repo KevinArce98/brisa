@@ -405,9 +405,15 @@ function global:__brisaSelect([int]$mark, [int]$cursor) {
     }
 }
 
+function global:__brisaRender {
+    try { [void]$global:__brisaReadLine.GetMethod('Render', [Reflection.BindingFlags]'NonPublic,Instance').Invoke((__brisaSingleton), $null) } catch {}
+}
+
 function global:__brisaPlace([int]$cursor) {
+    $selected = (__brisaSelectionCount) -gt 0
     [void](__brisaSelectionCount 0)
     [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor)
+    if ($selected) { __brisaRender }
 }
 
 function global:__brisaPublish([string]$token, $labels) {
