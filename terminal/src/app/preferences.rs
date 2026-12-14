@@ -116,7 +116,7 @@ impl App {
         settings.content_height = drawn.content_height;
         if settings.titlebar > 0.0 {
             let title = language.tr("Settings");
-            let width = crate::frame::text_width(&title, cell);
+            let width = crate::frame::text_width(title, cell);
             chrome.rects.insert(
                 0,
                 frame::Rect { x: 0.0, y: 0.0, width: size.width as f32, height: settings.titlebar, color: theme.background, alpha: 1.0, radius: 0.0 },

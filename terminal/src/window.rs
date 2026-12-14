@@ -842,7 +842,7 @@ pub fn banner(window: &BrisaWindow, banner: &Banner, layer: &mut Layer) -> Vec<(
     let button_widths: Vec<f32> = banner
         .buttons
         .iter()
-        .map(|(_, label)| frame::text_width(&label, cell) + inset * 1.6)
+        .map(|(_, label)| frame::text_width(label, cell) + inset * 1.6)
         .collect();
     let buttons_width: f32 = button_widths.iter().sum::<f32>() + gap * banner.buttons.len() as f32;
     let width = (text_width + buttons_width + inset * 2.0).min(size.width as f32 - inset * 2.0);
@@ -1102,7 +1102,7 @@ pub fn dialog_overlay(window: &BrisaWindow, dialog: &Dialog, layer: &mut Layer) 
     let mut hits = Vec::new();
     let mut button_x = x + width - inset;
     for (index, label) in dialog.buttons.iter().enumerate().rev() {
-        let button_width = frame::text_width(&label, cell) + inset * 1.5;
+        let button_width = frame::text_width(label, cell) + inset * 1.5;
         button_x -= button_width;
         let area = Rect::new(button_x, row, button_width, button_height);
         let primary = index == dialog.default;

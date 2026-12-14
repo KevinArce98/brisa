@@ -173,7 +173,7 @@ pub fn draw<K: Clone + PartialEq>(
                 let label_end = match field {
                     Field::Toggle(_) => style.width - inset - (40.0 * scale).round(),
                     Field::Button(text) => {
-                        style.width - inset - frame::text_width(&text, cell) - (20.0 * scale).round()
+                        style.width - inset - frame::text_width(text, cell) - (20.0 * scale).round()
                     }
                     _ => control_x,
                 };
@@ -325,7 +325,7 @@ fn draw_field<K: Clone + PartialEq>(
             hits.push((field, Hit::Text(key.clone())));
         }
         Field::Button(label) => {
-            let width = (frame::text_width(&label, cell) + pad * 2.0).min(area.width);
+            let width = (frame::text_width(label, cell) + pad * 2.0).min(area.width);
             let button = Rect::new(area.right() - width, area.y, width, area.height);
             layer.rects.push(rounded(button, theme.foreground, if button.contains(pointer.0, pointer.1) { 0.14 } else { 0.08 }, corner));
             layer.labels.push(Label { x: button.x + pad, y: text_y, width, text: label.clone(), color: theme.foreground, bold: false });
