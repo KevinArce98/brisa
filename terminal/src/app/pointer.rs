@@ -397,9 +397,8 @@ impl App {
             _ if on_handle => CursorIcon::ColResize,
             Some(divider) if divider.axis == Axis::Horizontal => CursorIcon::ColResize,
             Some(_) => CursorIcon::RowResize,
-            None if in_bar => CursorIcon::Default,
             None if window.link.is_some() => CursorIcon::Pointer,
-            None => CursorIcon::Text,
+            None => Self::resting_cursor(window, x, y),
         };
         window.window.set_cursor(icon);
         if in_bar || was_in_bar {
@@ -522,6 +521,11 @@ impl App {
         Some(LinkHover { pane: pane_id, cells, target: found.target })
     }
 
+    fn resting_cursor(window: &BrisaWindow, x: f32, y: f32) -> CursorIcon {
+        let over_chrome = y < window.titlebar || window.tab_bar().is_some_and(|bar| bar.rect.contains(x, y));
+        if over_chrome { CursorIcon::Default } else { CursorIcon::Text }
+    }
+
     pub(super) fn update_link_hover(&mut self, id: WindowId) {
         let Some(window) = self.windows.get_mut(&id) else { return };
         let chord = Chord::from_modifiers(&window.modifiers);
@@ -529,7 +533,7 @@ impl App {
         let blocked = window.popup.is_some() || window.dialog.is_some() || window.palette.is_some();
         let link = if Self::link_chord(chord) && !blocked { Self::link_at(window, x, y) } else { None };
         if link != window.link {
-            window.window.set_cursor(if link.is_some() { CursorIcon::Pointer } else { CursorIcon::Text });
+            window.window.set_cursor(if link.is_some() { CursorIcon::Pointer } else { Self::resting_cursor(window, x, y) });
             window.link = link;
             window.window.request_redraw();
         }

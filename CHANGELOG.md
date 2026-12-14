@@ -13,6 +13,7 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 ### Fixed
 
 - Copying a selection that ends where a wide character (such as a CJK character or an emoji) wrapped to the next line copies that character, instead of the first character of the line above.
+- On macOS, the pointer is an arrow over the window buttons and the title, instead of the text cursor. It also stays an arrow over the tab bar when it leaves a link while ⌘ is held.
 
 ## [1.0.0-beta.3] - 2026-12-14
 
