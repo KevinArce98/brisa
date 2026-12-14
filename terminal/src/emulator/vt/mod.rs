@@ -259,6 +259,7 @@ impl Terminal {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct CellRef<'a> {
     row: &'a Row,
     column: usize,
@@ -290,6 +291,14 @@ impl<'a> CellRef<'a> {
 
     pub fn hyperlink(&self) -> Option<&'a str> {
         (self.style.hyperlink != 0).then(|| self.links[self.style.hyperlink as usize].uri.as_str())
+    }
+
+    pub fn hyperlink_id(&self) -> u32 {
+        self.style.hyperlink
+    }
+
+    pub fn wraps(&self) -> bool {
+        self.cell.has(Cell::WRAPLINE)
     }
 
     pub fn is_wide(&self) -> bool {

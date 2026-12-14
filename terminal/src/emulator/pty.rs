@@ -9,7 +9,7 @@ use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite, Options, Shell};
 use polling::{Event, PollMode, Poller};
 
-use super::{Emulator, GridSize};
+use super::{Backend, Emulator, GridSize};
 
 pub struct Command {
     pub program: String,
@@ -52,8 +52,11 @@ impl Emulator {
             #[cfg(windows)]
             escape_args: true,
         };
+        let Backend::Alacritty { term, listener } = &self.backend else {
+            return Err(io::Error::other("the Brisa engine cannot run a shell yet"));
+        };
         let pty = FilteredPty::new(tty::new(&options, size.window_size(), id)?, filter);
-        let event_loop = EventLoop::new(self.term.clone(), self.listener.clone(), pty, false, false)?;
+        let event_loop = EventLoop::new(term.clone(), listener.clone(), pty, false, false)?;
         let sender = event_loop.channel();
         event_loop.spawn();
         Ok(Pty { sender })

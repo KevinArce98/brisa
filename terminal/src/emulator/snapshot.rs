@@ -864,3 +864,76 @@ fn native_core_viewport_matches_alacritty() {
     }
     assert!(scrolled_steps > 1_000, "only {scrolled_steps} steps had a scrolled view");
 }
+
+fn rendered(screen: &Screen) -> String {
+    let mut output = String::new();
+    let content = screen.renderable();
+    let _ = writeln!(output, "cursor {:?} offset {}", content.cursor, content.display_offset);
+    for index in 0..Palette::SIZE {
+        if let Some(color) = content.palette.get(index) {
+            let _ = writeln!(output, "palette {index} {color:?}");
+        }
+    }
+    for visible in content.cells {
+        let cell = visible.cell;
+        let _ = writeln!(
+            output,
+            "{:?} {}:{} {:?}{:?} fg {:?} bg {:?} ul {:?} link {:?} {}{}{}{}{}{}{}{}{}{}{} {}",
+            visible.point,
+            visible.line,
+            visible.column,
+            cell.character(),
+            cell.zerowidth(),
+            cell.foreground(),
+            cell.background(),
+            cell.underline_color(),
+            cell.hyperlink().map(|link| link.uri().to_string()),
+            u8::from(cell.is_wide()),
+            u8::from(cell.is_spacer()),
+            u8::from(cell.wraps()),
+            u8::from(cell.bold()),
+            u8::from(cell.italic()),
+            u8::from(cell.dim()),
+            u8::from(cell.inverse()),
+            u8::from(cell.hidden()),
+            u8::from(cell.underlined()),
+            u8::from(cell.double_underline()),
+            u8::from(cell.strikeout()),
+            visible.selected,
+        );
+    }
+    output
+}
+
+#[test]
+fn native_facade_renders_like_alacritty() {
+    let native = Settings { engine: crate::emulator::Engine::Brisa, ..Settings::default() };
+    for seed in 0..400u64 {
+        let case = generated_case(seed);
+        let alacritty = Emulator::new(&Settings::default(), grid(case.columns, case.lines), |_| {});
+        let brisa = Emulator::new(&native, grid(case.columns, case.lines), |_| {});
+        let mut parser = Parser::default();
+        let mut native_parser = Parser::default();
+        for step in &case.steps {
+            match step {
+                Step::Bytes(bytes) => {
+                    parser.advance(&alacritty, bytes);
+                    native_parser.advance(&brisa, bytes);
+                }
+                Step::Resize(columns, lines) => {
+                    parser.flush(&alacritty);
+                    alacritty.resize(grid(*columns, *lines));
+                    brisa.resize(grid(*columns, *lines));
+                }
+            }
+        }
+        parser.flush(&alacritty);
+        for scroll in [Scroll::Bottom, Scroll::PageUp, Scroll::Delta(-1)] {
+            alacritty.lock().scroll(scroll);
+            brisa.lock().scroll(scroll);
+            let expected = rendered(&alacritty.lock());
+            let actual = rendered(&brisa.lock());
+            assert!(expected == actual, "{} renders differently after {scroll:?}: {}\n    input: {}", case.name, first_difference(&expected, &actual), escaped(&case));
+        }
+    }
+}
