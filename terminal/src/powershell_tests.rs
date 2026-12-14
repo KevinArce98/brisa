@@ -484,7 +484,6 @@ mod mouse_editing {
     }
 
     #[test]
-    #[ignore = "brisa.ps1 counts a wide character as one cell"]
     fn click_places_the_caret_after_wide_characters() {
         let shell = shell!();
         let row = shell.enter("echo 漢字 x");
@@ -492,6 +491,16 @@ mod mouse_editing {
         assert!(shell.wait_state(|state| state.cursor == 8 && !state.region).is_some());
         shell.write("y");
         assert!(shell.buffer("echo 漢字 yx"));
+    }
+
+    #[test]
+    fn clicking_the_second_half_of_an_emoji_keeps_it_whole() {
+        let shell = shell!();
+        let row = shell.enter("echo 😀 x");
+        shell.click((8, row));
+        assert!(shell.wait_state(|state| state.cursor == 5 && !state.region).is_some());
+        shell.write("y");
+        assert!(shell.buffer("echo y😀 x"));
     }
 
     #[test]
