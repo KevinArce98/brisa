@@ -317,55 +317,71 @@ impl Cell {
     }
 }
 
+type Combining = Vec<(usize, Vec<char>)>;
+
 #[derive(Clone)]
 pub struct Row {
-    pub cells: Vec<Cell>,
-    zerowidth: Vec<(usize, Vec<char>)>,
+    pub cells: Box<[Cell]>,
+    zerowidth: Option<Box<Combining>>,
     stamp: u64,
 }
 
 impl Row {
     pub fn new(columns: usize, blank: Cell) -> Self {
-        Self { cells: vec![blank; columns], zerowidth: Vec::new(), stamp: 0 }
+        Self { cells: vec![blank; columns].into_boxed_slice(), zerowidth: None, stamp: 0 }
     }
 
     pub fn reset(&mut self, blank: Cell) {
         self.cells.fill(blank);
-        self.zerowidth.clear();
+        self.zerowidth = None;
+    }
+
+    fn combining(&self) -> &[(usize, Vec<char>)] {
+        self.zerowidth.as_deref().map_or(&[], Vec::as_slice)
+    }
+
+    fn remove_combining(&mut self, column: usize) {
+        if let Some(combining) = self.zerowidth.as_mut() {
+            combining.retain(|(at, _)| *at != column);
+            if combining.is_empty() {
+                self.zerowidth = None;
+            }
+        }
     }
 
     pub fn zerowidth(&self, column: usize) -> &[char] {
         if !self.cells[column].has(Cell::ZEROWIDTH) {
             return &[];
         }
-        self.zerowidth.iter().find(|(at, _)| *at == column).map(|(_, characters)| characters.as_slice()).unwrap_or(&[])
+        self.combining().iter().find(|(at, _)| *at == column).map(|(_, characters)| characters.as_slice()).unwrap_or(&[])
     }
 
     pub fn push_zerowidth(&mut self, column: usize, character: char) {
         self.cells[column].insert(Cell::ZEROWIDTH);
-        match self.zerowidth.iter_mut().find(|(at, _)| *at == column) {
+        let combining = self.zerowidth.get_or_insert_with(Box::default);
+        match combining.iter_mut().find(|(at, _)| *at == column) {
             Some((_, characters)) => characters.push(character),
-            None => self.zerowidth.push((column, vec![character])),
+            None => combining.push((column, vec![character])),
         }
     }
 
     pub fn clear_zerowidth(&mut self, column: usize) {
         if self.cells[column].has(Cell::ZEROWIDTH) {
             self.cells[column].remove(Cell::ZEROWIDTH);
-            self.zerowidth.retain(|(at, _)| *at != column);
+            self.remove_combining(column);
         }
     }
 
     pub fn set(&mut self, column: usize, cell: Cell) {
         if self.cells[column].has(Cell::ZEROWIDTH) {
-            self.zerowidth.retain(|(at, _)| *at != column);
+            self.remove_combining(column);
         }
         self.cells[column] = cell;
     }
 
     pub fn swap(&mut self, first: usize, second: usize) {
         self.cells.swap(first, second);
-        for (at, _) in &mut self.zerowidth {
+        for (at, _) in self.zerowidth.iter_mut().flat_map(|combining| combining.iter_mut()) {
             if *at == first {
                 *at = second;
             } else if *at == second {
@@ -381,13 +397,13 @@ impl Row {
         cell.set_character(' ');
     }
 
-    pub fn take_zerowidth(&mut self) -> Vec<(usize, Vec<char>)> {
-        std::mem::take(&mut self.zerowidth)
+    pub fn take_zerowidth(&mut self) -> Combining {
+        self.zerowidth.take().map(|combining| *combining).unwrap_or_default()
     }
 
     pub fn put_zerowidth(&mut self, column: usize, characters: Vec<char>) {
         self.cells[column].insert(Cell::ZEROWIDTH);
-        self.zerowidth.push((column, characters));
+        self.zerowidth.get_or_insert_with(Box::default).push((column, characters));
     }
 }
 

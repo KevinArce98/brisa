@@ -16,7 +16,7 @@ fn spacer() -> Slot {
 
 fn to_line(mut row: Row) -> Line {
     let zerowidth = row.take_zerowidth();
-    let mut line: Line = row.cells.into_iter().map(|cell| Slot { cell, zerowidth: Vec::new() }).collect();
+    let mut line: Line = row.cells.iter().map(|&cell| Slot { cell, zerowidth: Vec::new() }).collect();
     for (column, characters) in zerowidth {
         if let Some(slot) = line.get_mut(column) {
             slot.zerowidth = characters;

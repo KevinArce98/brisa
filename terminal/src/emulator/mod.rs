@@ -256,6 +256,16 @@ pub enum Engine {
     Brisa,
 }
 
+impl Engine {
+    #[cfg(test)]
+    pub fn for_tests() -> Self {
+        match std::env::var("BRISA_TEST_ENGINE").as_deref() {
+            Ok("brisa") => Engine::Brisa,
+            _ => Engine::Alacritty,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub scrollback: usize,
