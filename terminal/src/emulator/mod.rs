@@ -1,3 +1,4 @@
+mod event_loop;
 mod pty;
 mod search;
 #[cfg(test)]
@@ -559,6 +560,9 @@ struct NativeCells<'a> {
     columns: usize,
     line: usize,
     column: usize,
+    selection: Option<vt::selection::SelectionRange>,
+    cursor_point: Point,
+    cursor_shape: CursorShape,
 }
 
 impl VisibleCells<'_> {
@@ -612,13 +616,11 @@ impl<'a> NativeCells<'a> {
             return None;
         }
         let point = Point::new(self.line as i32 - self.display_offset as i32, self.column);
-        let cell = VisibleCell {
-            point,
-            line: self.line,
-            column: self.column,
-            cell: Cell(CellKind::Native(self.terminal.cell(point))),
-            selected: false,
-        };
+        let native = self.terminal.cell(point);
+        let selected = self
+            .selection
+            .is_some_and(|selection| selection.contains_cell(point, native.is_wide(), self.cursor_point, self.cursor_shape));
+        let cell = VisibleCell { point, line: self.line, column: self.column, cell: Cell(CellKind::Native(native)), selected };
         self.column += 1;
         Some(cell)
     }
@@ -715,6 +717,22 @@ enum ScreenKind<'a> {
 }
 
 impl Screen<'_> {
+    #[cfg(test)]
+    pub(in crate::emulator) fn alacritty(&self) -> &Term<Listener> {
+        match &self.0 {
+            ScreenKind::Alacritty(term) => term,
+            ScreenKind::Native(..) => panic!("this screen runs on Brisa's core"),
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::emulator) fn alacritty_mut(&mut self) -> &mut Term<Listener> {
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => term,
+            ScreenKind::Native(..) => panic!("this screen runs on Brisa's core"),
+        }
+    }
+
     fn send_native_events(&mut self) {
         if let ScreenKind::Native(terminal, listener) = &mut self.0 {
             for event in terminal.take_events() {
@@ -797,7 +815,7 @@ impl Screen<'_> {
     pub fn text(&self, start: Point, end: Point) -> String {
         match &self.0 {
             ScreenKind::Alacritty(term) => term.bounds_to_string(start.to_term(), end.to_term()),
-            ScreenKind::Native(..) => String::new(),
+            ScreenKind::Native(terminal, _) => vt::selection::bounds_to_string(terminal, start, end),
         }
     }
 
@@ -835,9 +853,10 @@ impl Screen<'_> {
             ScreenKind::Native(terminal, _) => {
                 let display_offset = terminal.display_offset();
                 let point = terminal.rendered_cursor_point();
+                let shape = terminal.cursor_shape();
                 let viewport = usize::try_from(point.line + display_offset as i32).ok().map(|line| (line, point.column));
                 Renderable {
-                    cursor: Cursor { viewport, shape: terminal.cursor_shape(), blinking: terminal.cursor_blinking() },
+                    cursor: Cursor { viewport, shape, blinking: terminal.cursor_blinking() },
                     display_offset,
                     palette: Palette::from_native(terminal),
                     cells: VisibleCells(VisibleKind::Native(NativeCells {
@@ -847,6 +866,9 @@ impl Screen<'_> {
                         columns: terminal.columns(),
                         line: 0,
                         column: 0,
+                        selection: terminal.selection().and_then(|selection| selection.to_range(terminal)),
+                        cursor_point: point,
+                        cursor_shape: shape,
                     })),
                 }
             }
@@ -866,21 +888,24 @@ impl Screen<'_> {
                 let range = term.selection.as_ref()?.to_range(&**term)?;
                 Some((Point::from_term(range.start), Point::from_term(range.end)))
             }
-            ScreenKind::Native(..) => None,
+            ScreenKind::Native(terminal, _) => {
+                let range = terminal.selection()?.to_range(terminal)?;
+                Some((range.start, range.end))
+            }
         }
     }
 
     pub fn has_selection(&self) -> bool {
         match &self.0 {
             ScreenKind::Alacritty(term) => term.selection.as_ref().is_some_and(|selection| !selection.is_empty()),
-            ScreenKind::Native(..) => false,
+            ScreenKind::Native(terminal, _) => terminal.selection().is_some_and(|selection| !selection.is_empty()),
         }
     }
 
     pub fn selection_text(&self) -> Option<String> {
         match &self.0 {
             ScreenKind::Alacritty(term) => term.selection_to_string(),
-            ScreenKind::Native(..) => None,
+            ScreenKind::Native(terminal, _) => vt::selection::selection_to_string(terminal, terminal.selection()?),
         }
     }
 
@@ -890,24 +915,43 @@ impl Screen<'_> {
                 let range = Selection::new(SelectionType::Semantic, point.to_term(), TermSide::Left).to_range(&**term)?;
                 Some((Point::from_term(range.start), Point::from_term(range.end)))
             }
-            ScreenKind::Native(..) => None,
+            ScreenKind::Native(terminal, _) => vt::selection::word_at(terminal, point),
         }
     }
 
     pub fn select(&mut self, kind: SelectionKind, point: Point, side: Side) {
-        let ScreenKind::Alacritty(term) = &mut self.0 else { return };
-        let kind = match kind {
-            SelectionKind::Simple => SelectionType::Simple,
-            SelectionKind::Word => SelectionType::Semantic,
-            SelectionKind::Lines => SelectionType::Lines,
-        };
-        term.selection = Some(Selection::new(kind, point.to_term(), side.to_term()));
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => {
+                let kind = match kind {
+                    SelectionKind::Simple => SelectionType::Simple,
+                    SelectionKind::Word => SelectionType::Semantic,
+                    SelectionKind::Lines => SelectionType::Lines,
+                };
+                term.selection = Some(Selection::new(kind, point.to_term(), side.to_term()));
+            }
+            ScreenKind::Native(terminal, _) => {
+                let kind = match kind {
+                    SelectionKind::Simple => vt::selection::SelectionType::Simple,
+                    SelectionKind::Word => vt::selection::SelectionType::Semantic,
+                    SelectionKind::Lines => vt::selection::SelectionType::Lines,
+                };
+                terminal.set_selection(Some(vt::selection::Selection::new(kind, point, side)));
+            }
+        }
     }
 
     pub fn extend_selection(&mut self, point: Point, side: Side) {
-        let ScreenKind::Alacritty(term) = &mut self.0 else { return };
-        if let Some(selection) = term.selection.as_mut() {
-            selection.update(point.to_term(), side.to_term());
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => {
+                if let Some(selection) = term.selection.as_mut() {
+                    selection.update(point.to_term(), side.to_term());
+                }
+            }
+            ScreenKind::Native(terminal, _) => {
+                if let Some(selection) = terminal.selection_mut() {
+                    selection.update(point, side);
+                }
+            }
         }
     }
 
@@ -922,8 +966,9 @@ impl Screen<'_> {
     }
 
     pub fn clear_selection(&mut self) {
-        if let ScreenKind::Alacritty(term) = &mut self.0 {
-            term.selection = None;
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => term.selection = None,
+            ScreenKind::Native(terminal, _) => terminal.set_selection(None),
         }
     }
 

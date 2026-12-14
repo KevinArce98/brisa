@@ -1,8 +1,10 @@
 mod grid;
 mod parser;
 mod resize;
+pub mod selection;
 
 use std::collections::HashMap;
+use std::ops::{Range, RangeBounds};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as Base64;
@@ -10,6 +12,7 @@ use unicode_width::UnicodeWidthChar;
 
 use self::grid::{Cell, Charset, Grid, Row, Style, Styles};
 use self::parser::{Params, ParamsIter, Parser, Perform};
+use self::selection::Selection;
 use crate::emulator::{Color, CursorShape, Event, GridSize, Mode, Point, Reply, Rgb, Scroll, Settings};
 
 const PALETTE_SIZE: usize = 269;
@@ -96,6 +99,7 @@ struct State {
     palette: Vec<Option<Rgb>>,
     preceding_char: Option<char>,
     clipboard_read: bool,
+    selection: Option<Selection>,
     events: Vec<Event>,
 }
 
@@ -127,6 +131,7 @@ impl Terminal {
             palette: vec![None; PALETTE_SIZE],
             preceding_char: None,
             clipboard_read: settings.clipboard_read,
+            selection: None,
             events: Vec::new(),
         };
         Self { parser: Parser::default(), state }
@@ -202,6 +207,10 @@ impl Terminal {
         grid.cell(line, grid.columns() - 1).has(Cell::WRAPLINE)
     }
 
+    pub fn is_tab_stop(&self, column: usize) -> bool {
+        self.state.tabs[column]
+    }
+
     pub fn cell(&self, point: Point) -> CellRef<'_> {
         let row = self.state.grid.row(point.line);
         let cell = row.cells[point.column];
@@ -210,6 +219,18 @@ impl Terminal {
 
     pub fn display_offset(&self) -> usize {
         self.state.grid.display_offset()
+    }
+
+    pub fn selection(&self) -> Option<&Selection> {
+        self.state.selection.as_ref()
+    }
+
+    pub fn selection_mut(&mut self) -> Option<&mut Selection> {
+        self.state.selection.as_mut()
+    }
+
+    pub fn set_selection(&mut self, selection: Option<Selection>) {
+        self.state.selection = selection;
     }
 
     pub fn line_stamp(&self, line: i32) -> u64 {
@@ -311,6 +332,14 @@ impl<'a> CellRef<'a> {
 
     pub fn is_spacer(&self) -> bool {
         self.cell.has(Cell::SPACER | Cell::LEADING_SPACER)
+    }
+
+    pub fn is_trailing_spacer(&self) -> bool {
+        self.cell.has(Cell::SPACER)
+    }
+
+    pub fn is_leading_spacer(&self) -> bool {
+        self.cell.has(Cell::LEADING_SPACER)
     }
 
     pub fn bold(&self) -> bool {
@@ -791,13 +820,24 @@ impl State {
         self.scroll_down_relative(self.region_start, lines);
     }
 
+    fn rotate_selection(&mut self, region: Range<i32>, delta: i32) {
+        let (bottommost_line, last_column) = (self.lines() as i32 - 1, self.columns() - 1);
+        self.selection = self.selection.take().and_then(|selection| selection.rotate_within(bottommost_line, last_column, &region, delta));
+    }
+
+    fn drop_selection_on(&mut self, lines: impl RangeBounds<i32>) {
+        self.selection = self.selection.take().filter(|selection| !selection.intersects_range(lines));
+    }
+
     fn scroll_up_relative(&mut self, origin: i32, lines: usize) {
         let lines = lines.min((self.region_end - self.region_start) as usize);
+        self.rotate_selection(origin..self.region_end, lines as i32);
         self.grid.scroll_up(origin..self.region_end, lines);
     }
 
     fn scroll_down_relative(&mut self, origin: i32, lines: usize) {
         let lines = lines.min((self.region_end - self.region_start) as usize).min((self.region_end - origin) as usize);
+        self.rotate_selection(origin..self.region_end, -(lines as i32));
         self.grid.scroll_down(origin..self.region_end, lines);
     }
 
@@ -916,6 +956,8 @@ impl State {
         for column in left..right {
             row.set(column, blank);
         }
+        let line = cursor.line as i32;
+        self.drop_selection_on(line..=line);
     }
 
     fn clear_screen(&mut self, mode: u16) {
@@ -932,6 +974,7 @@ impl State {
                 for column in 0..end {
                     row.set(column, blank);
                 }
+                self.drop_selection_on(0..=cursor.line as i32);
             }
             0 => {
                 let columns = self.columns();
@@ -942,6 +985,7 @@ impl State {
                 if (cursor.line as i32) < lines - 1 {
                     self.grid.reset_rows(cursor.line as i32 + 1..lines);
                 }
+                self.drop_selection_on(cursor.line as i32..lines);
             }
             2 => {
                 if self.mode.contains(Modes::ALT_SCREEN) {
@@ -949,8 +993,12 @@ impl State {
                 } else {
                     self.grid.clear_viewport(&self.styles);
                 }
+                self.selection = None;
             }
-            3 if self.grid.history() > 0 => self.grid.clear_history(),
+            3 if self.grid.history() > 0 => {
+                self.grid.clear_history();
+                self.drop_selection_on(..0);
+            }
             _ => {}
         }
     }
@@ -1001,6 +1049,7 @@ impl State {
         self.keyboard_flags = self.keyboard_stack.last().copied().unwrap_or(0);
         std::mem::swap(&mut self.grid, &mut self.inactive);
         self.mode.0 ^= Modes::ALT_SCREEN;
+        self.selection = None;
     }
 
     fn reset_state(&mut self) {
@@ -1016,6 +1065,7 @@ impl State {
         self.tabs = initial_tabs(self.columns());
         self.title_stack = Vec::new();
         self.title = None;
+        self.selection = None;
         self.keyboard_stack = Vec::new();
         self.inactive_keyboard_stack = Vec::new();
         self.mode = Modes::DEFAULT;
@@ -1297,9 +1347,17 @@ impl State {
         if columns == self.columns() && lines == self.lines() {
             return;
         }
+        let (old_columns, old_lines) = (self.columns(), self.lines());
+        let lowest = (lines as i32 - self.grid.cursor.line as i32 - 1).min(0);
+        let delta = (lines as i32 - old_lines as i32).max(lowest).min(self.grid.history() as i32);
         let alt = self.mode.contains(Modes::ALT_SCREEN);
         resize::resize(&mut self.grid, &self.styles, columns, lines, !alt);
         resize::resize(&mut self.inactive, &self.styles, columns, lines, alt);
+        if old_columns != columns {
+            self.selection = None;
+        } else {
+            self.rotate_selection(0..lines.max(old_lines) as i32, -delta);
+        }
         self.region_start = 0;
         self.region_end = lines as i32;
         let mut tabs = initial_tabs(columns);

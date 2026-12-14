@@ -937,3 +937,64 @@ fn native_facade_renders_like_alacritty() {
         }
     }
 }
+
+#[test]
+fn native_selection_follows_output_like_alacritty() {
+    use crate::emulator::{SelectionKind, Side};
+    let native = Settings { engine: crate::emulator::Engine::Brisa, ..Settings::default() };
+    let kinds = [SelectionKind::Simple, SelectionKind::Word, SelectionKind::Lines];
+    let mut kept = 0;
+    for seed in 0..1_000u64 {
+        let case = generated_case(seed);
+        let mut random = Random(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
+        let alacritty = Emulator::new(&Settings::default(), grid(case.columns, case.lines), |_| {});
+        let brisa = Emulator::new(&native, grid(case.columns, case.lines), |_| {});
+        let mut parser = Parser::default();
+        let mut native_parser = Parser::default();
+        let mut log = String::new();
+        for step in &case.steps {
+            if random.below(3) == 0 {
+                let screen = brisa.lock();
+                let span = (screen.bottommost_line() - screen.topmost_line() + 1) as usize;
+                let mut point = || Point::new(screen.topmost_line() + random.below(span) as i32, random.below(screen.columns()));
+                let (start, end) = (point(), point());
+                drop(screen);
+                let kind = *random.pick(&kinds);
+                let sides = [Side::Left, Side::Right];
+                let (first, second) = (*random.pick(&sides), *random.pick(&sides));
+                let _ = write!(log, "\n  select {kind:?} {start:?} {first:?} to {end:?} {second:?}");
+                for emulator in [&alacritty, &brisa] {
+                    let mut screen = emulator.lock();
+                    screen.select(kind, start, first);
+                    screen.extend_selection(end, second);
+                }
+            }
+            match step {
+                Step::Bytes(bytes) => {
+                    let _ = write!(log, "\n  feed {}", bytes.escape_ascii());
+                    parser.advance(&alacritty, bytes);
+                    native_parser.advance(&brisa, bytes);
+                }
+                Step::Resize(columns, lines) => {
+                    let _ = write!(log, "\n  resize {columns}x{lines}");
+                    parser.flush(&alacritty);
+                    alacritty.resize(grid(*columns, *lines));
+                    brisa.resize(grid(*columns, *lines));
+                }
+            }
+            parser.flush(&alacritty);
+            let observe = |emulator: &Emulator| {
+                let screen = emulator.lock();
+                (screen.has_selection(), screen.selection_text(), screen.selection_range(), rendered(&screen))
+            };
+            let Ok(expected) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| observe(&alacritty))) else { break };
+            let actual = observe(&brisa);
+            assert_eq!(expected.0, actual.0, "{}: selection kept differs{log}", case.name);
+            assert_eq!(expected.1, actual.1, "{}: selection text differs{log}", case.name);
+            assert_eq!(expected.2, actual.2, "{}: selection range differs{log}", case.name);
+            kept += usize::from(actual.0);
+            assert!(expected.3 == actual.3, "{}: selected cells differ: {}{log}", case.name, first_difference(&expected.3, &actual.3));
+        }
+    }
+    assert!(kept > 1_000, "only {kept} steps kept a selection");
+}
