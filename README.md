@@ -21,7 +21,7 @@
   <img src="docs/screenshot.png" width="800" alt="Brisa with two split panes: a git log on the left; on the right a failed command marked in red, the git-aware prompt and a grey autosuggestion">
 </p>
 
-A lightweight terminal for macOS, Windows and Linux, written in Rust on top of [alacritty_terminal](https://github.com/alacritty/alacritty) and [wgpu](https://wgpu.rs). It ships with what you would normally install separately: Warp-style line editing, autosuggestions, syntax highlighting, a git-aware prompt and history search. It installs nothing on your system and never touches your `.zshrc`.
+A lightweight terminal for macOS, Windows and Linux, written in Rust with its own terminal engine and [wgpu](https://wgpu.rs). It ships with what you would normally install separately: Warp-style line editing, autosuggestions, syntax highlighting, a git-aware prompt and history search. It installs nothing on your system and never touches your `.zshrc`.
 
 The app's interface is in Spanish and English.
 
@@ -190,7 +190,7 @@ Brisa is released under the [GNU General Public License v3.0](LICENSE).
 
 ## Credits
 
-- [alacritty_terminal](https://github.com/alacritty/alacritty), Apache 2.0
+- [alacritty_terminal](https://github.com/alacritty/alacritty), Apache 2.0: Brisa's pseudoterminal code is adapted from it
 - [wgpu](https://github.com/gfx-rs/wgpu), [winit](https://github.com/rust-windowing/winit) and [glyphon](https://github.com/grovesNL/glyphon), MIT or Apache 2.0
 - [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions), MIT
 - [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting), BSD 3-Clause
