@@ -1,6 +1,6 @@
 const repoUrl = 'https://github.com/KevinArce98/brisa';
 const version = '0.6.0';
-const betaVersion = '1.0.0-beta.2';
+const betaVersion = '1.0.0-beta.3';
 
 export const app = {
   name: 'Brisa',
