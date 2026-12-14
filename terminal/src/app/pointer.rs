@@ -223,6 +223,7 @@ impl App {
         let redraw = window.window.clone();
         let Some(pane) = window.panes.get_mut(&pane_id) else { return };
         let (line, column, side) = pane.cell_at(x as f64, y as f64, padding);
+        let caret = column + usize::from(side == Side::Right);
         let mode = pane.session.term.lock().mode();
         let reporting = mode.mouse_reporting() && !chord.shift;
         let mapped = match button {
@@ -248,7 +249,7 @@ impl App {
         if pressed {
             let has_selection = pane.session.term.lock().has_selection();
             if chord.shift {
-                if (pane.region_active || !has_selection) && pane.shell_edit('e', (line, column), (line, column)) {
+                if (pane.region_active || !has_selection) && pane.shell_edit('e', (line, caret), (line, caret)) {
                     return;
                 }
                 let mut term = pane.session.term.lock();
@@ -311,7 +312,7 @@ impl App {
                 && pane.mouse.focused_on_press
                 && (!has_selection || pane.region_active)
             {
-                pane.shell_edit('p', (line, column), (line, column));
+                pane.shell_edit('p', (line, caret), (line, caret));
             }
         }
         if copy_on_select && has_selection {
