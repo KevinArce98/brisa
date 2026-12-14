@@ -59,7 +59,7 @@ impl StyleHasher {
 
 impl Hasher for StyleHasher {
     fn finish(&self) -> u64 {
-        self.0
+        self.0.rotate_left(26)
     }
 
     fn write(&mut self, bytes: &[u8]) {
@@ -95,14 +95,16 @@ impl Hasher for StyleHasher {
 
 pub struct Styles {
     list: Vec<Style>,
+    blanks: Vec<u32>,
     ids: HashMap<Style, u32, BuildHasherDefault<StyleHasher>>,
+    transitions: HashMap<u64, u32, BuildHasherDefault<StyleHasher>>,
 }
 
 impl Styles {
     pub fn new() -> Self {
         let mut ids = HashMap::default();
         ids.insert(Style::DEFAULT, 0);
-        Self { list: vec![Style::DEFAULT], ids }
+        Self { list: vec![Style::DEFAULT], blanks: vec![0], ids, transitions: HashMap::default() }
     }
 
     pub fn intern(&mut self, style: Style) -> u32 {
@@ -111,12 +113,32 @@ impl Styles {
         }
         let id = self.list.len() as u32;
         self.list.push(style);
+        self.blanks.push(0);
         self.ids.insert(style, id);
+        if style.background != DEFAULT_BACKGROUND {
+            self.blanks[id as usize] = self.intern(style.blank());
+        }
         id
+    }
+
+    pub fn transition(&mut self, id: u32, operation: u32, apply: impl FnOnce(&mut Style)) -> u32 {
+        let key = (id as u64) << 32 | operation as u64;
+        if let Some(&next) = self.transitions.get(&key) {
+            return next;
+        }
+        let mut style = self.list[id as usize];
+        apply(&mut style);
+        let next = self.intern(style);
+        self.transitions.insert(key, next);
+        next
     }
 
     pub fn get(&self, id: u32) -> &Style {
         &self.list[id as usize]
+    }
+
+    pub fn blank(&self, id: u32) -> u32 {
+        self.blanks[id as usize]
     }
 }
 
@@ -419,6 +441,12 @@ impl Grid {
         }
     }
 
+    fn contiguous(&mut self, lines: Range<i32>) -> Option<&mut [Row]> {
+        let start = self.physical(lines.start);
+        let end = self.physical(lines.end - 1) + 1;
+        (start < end).then(|| &mut self.rows[start..end])
+    }
+
     pub fn scroll_up(&mut self, region: Range<i32>, positions: usize) {
         let count = positions as i32;
         if region.end - region.start <= count && region.start != 0 {
@@ -430,6 +458,8 @@ impl Grid {
             for line in (region.end..self.lines as i32).rev() {
                 self.swap_rows(line, line - count);
             }
+        } else if let Some(rows) = self.contiguous(region.clone()) {
+            rows.rotate_left(positions);
         } else {
             for line in region.start..region.end - count {
                 self.swap_rows(line, line + count);
@@ -444,8 +474,12 @@ impl Grid {
             self.reset_rows(region);
             return;
         }
-        for line in (region.start + count..region.end).rev() {
-            self.swap_rows(line, line - count);
+        if let Some(rows) = self.contiguous(region.clone()) {
+            rows.rotate_right(positions);
+        } else {
+            for line in (region.start + count..region.end).rev() {
+                self.swap_rows(line, line - count);
+            }
         }
         self.reset_rows(region.start..region.start + count);
     }

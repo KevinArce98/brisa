@@ -154,6 +154,55 @@ fn full_width_output(columns: usize, rows: usize, colored: bool) -> Vec<u8> {
     output.into_bytes()
 }
 
+const UNICODE_WORDS: [&str; 12] =
+    ["café", "naïve", "错误", "日本語", "한국어", "✅", "🚀", "│", "─", "→", "Ünïcödé", "ok"];
+const UNICODE_LINES: usize = 200_000;
+const TUI_FRAMES: usize = 3_000;
+
+fn unicode_output() -> Vec<u8> {
+    let mut random = Random(7);
+    let mut output = String::with_capacity(UNICODE_LINES * 90);
+    for index in 0..UNICODE_LINES {
+        let _ = write!(output, "{index:07}");
+        for _ in 0..10 {
+            output.push(' ');
+            output.push_str(random.pick(&UNICODE_WORDS));
+            output.push(' ');
+            output.push_str(random.pick(&WORDS));
+        }
+        output.push_str("\r\n");
+    }
+    output.into_bytes()
+}
+
+fn tui_output() -> Vec<u8> {
+    let mut random = Random(7);
+    let mut output = String::new();
+    for frame in 0..TUI_FRAMES {
+        output.push_str("\x1b[?25l\x1b[H");
+        for row in 0..PARSE_LINES {
+            let _ = write!(output, "\x1b[{};1H\x1b[7m{:>5}\x1b[0m ", row + 1, frame + row);
+            let mut width = 6;
+            while width + 12 < PARSE_COLUMNS {
+                let color = random.pick(&COLORS);
+                let word = random.pick(&WORDS);
+                let _ = write!(output, "\x1b[{color}m{word:<11}\x1b[0m ");
+                width += 12;
+            }
+            output.push_str("\x1b[K");
+        }
+        let _ = write!(output, "\x1b[{};{}H\x1b[?25h", PARSE_LINES, PARSE_COLUMNS / 2);
+    }
+    output.into_bytes()
+}
+
+fn region_output() -> Vec<u8> {
+    let mut output = format!("\x1b[2;{}r\x1b[{};1H", PARSE_LINES - 1, PARSE_LINES - 1).into_bytes();
+    output.extend(plain_output("\r\n"));
+    output.extend_from_slice(b"\x1b[r");
+    output
+}
+
 fn grid(columns: usize, lines: usize) -> GridSize {
     GridSize { columns, lines, cell_width: 8.0, cell_height: 16.0 }
 }
@@ -215,6 +264,50 @@ fn native_parse_plain() {
 fn native_parse_colored() {
     let output = colored_output("\r\n");
     report_throughput("native colored", output.len(), measure(PARSE_RUNS, || native_parse_once(&output)));
+}
+
+fn compare_engines(label: &str, output: &[u8]) {
+    let alacritty = measure(PARSE_RUNS, || {
+        let emulator = Emulator::new(&Settings::default(), grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
+        let mut parser = Parser::default();
+        let start = Instant::now();
+        for chunk in output.chunks(READ_CHUNK) {
+            parser.advance(&emulator, chunk);
+        }
+        let elapsed = start.elapsed();
+        black_box(emulator.lock().cursor_point());
+        elapsed
+    });
+    report_throughput(&format!("parse {label}"), output.len(), alacritty);
+    let native = measure(PARSE_RUNS, || {
+        let mut terminal = Terminal::new(&Settings::default(), grid(PARSE_COLUMNS, PARSE_LINES));
+        let start = Instant::now();
+        for chunk in output.chunks(READ_CHUNK) {
+            terminal.advance(chunk);
+        }
+        let elapsed = start.elapsed();
+        black_box(terminal.cursor_point());
+        elapsed
+    });
+    report_throughput(&format!("native {label}"), output.len(), native);
+}
+
+#[test]
+#[ignore]
+fn unicode() {
+    compare_engines("unicode", &unicode_output());
+}
+
+#[test]
+#[ignore]
+fn tui() {
+    compare_engines("tui", &tui_output());
+}
+
+#[test]
+#[ignore]
+fn scroll_region() {
+    compare_engines("region", &region_output());
 }
 
 fn report_native_memory(label: &str, colored: bool) {

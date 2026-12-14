@@ -316,6 +316,102 @@ fn colon_color(values: &[u16]) -> Option<Color> {
     parse_sgr_color(&mut iter)
 }
 
+const SGR_FOREGROUND: u32 = 1 << 24;
+const SGR_BACKGROUND: u32 = 2 << 24;
+const SGR_UNDERLINE_COLOR: u32 = 3 << 24;
+const SGR_UNDERLINE_STYLE: u32 = 4 << 24;
+const SGR_TARGET: u32 = 7 << 24;
+const SGR_RGB: u32 = 8 << 24;
+const SGR_VALUE: u32 = 0xff_ffff;
+
+fn sgr_color_target(code: u16) -> u32 {
+    match code {
+        38 => SGR_FOREGROUND,
+        48 => SGR_BACKGROUND,
+        _ => SGR_UNDERLINE_COLOR,
+    }
+}
+
+fn sgr_color_operation(target: u32, color: Color) -> u32 {
+    match color {
+        Color::Indexed(index) => target | index as u32,
+        Color::Rgb(Rgb { r, g, b }) => target | SGR_RGB | (r as u32) << 16 | (g as u32) << 8 | b as u32,
+    }
+}
+
+fn sgr_operation_color(operation: u32) -> Color {
+    let value = operation & SGR_VALUE;
+    if operation & SGR_RGB != 0 {
+        Color::Rgb(Rgb { r: (value >> 16) as u8, g: (value >> 8) as u8, b: value as u8 })
+    } else {
+        Color::Indexed(value as usize)
+    }
+}
+
+const SGR_CODES: u128 = {
+    let mut codes = 0u128;
+    let mut code = 0;
+    while code < 128 {
+        if matches!(code, 0..=4 | 7..=9 | 21..=24 | 27..=29 | 30..=37 | 39 | 40..=47 | 49 | 59 | 90..=97 | 100..=107) {
+            codes |= 1 << code;
+        }
+        code += 1;
+    }
+    codes
+};
+
+fn is_sgr_code(code: u16) -> bool {
+    code < 128 && SGR_CODES >> code & 1 != 0
+}
+
+fn apply_sgr_code(style: &mut Style, code: u16) {
+    match code {
+        0 => *style = Style { hyperlink: style.hyperlink, ..Style::DEFAULT },
+        1 => style.flags |= Style::BOLD,
+        2 => style.flags |= Style::DIM,
+        3 => style.flags |= Style::ITALIC,
+        4 => style.flags = (style.flags & !Style::ALL_UNDERLINES) | Style::UNDERLINE,
+        7 => style.flags |= Style::INVERSE,
+        8 => style.flags |= Style::HIDDEN,
+        9 => style.flags |= Style::STRIKEOUT,
+        21 => style.flags &= !Style::BOLD,
+        22 => style.flags &= !(Style::BOLD | Style::DIM),
+        23 => style.flags &= !Style::ITALIC,
+        24 => style.flags &= !Style::ALL_UNDERLINES,
+        27 => style.flags &= !Style::INVERSE,
+        28 => style.flags &= !Style::HIDDEN,
+        29 => style.flags &= !Style::STRIKEOUT,
+        30..=37 => style.foreground = Color::Indexed((code - 30) as usize),
+        39 => style.foreground = grid::DEFAULT_FOREGROUND,
+        40..=47 => style.background = Color::Indexed((code - 40) as usize),
+        49 => style.background = grid::DEFAULT_BACKGROUND,
+        59 => style.underline_color = None,
+        90..=97 => style.foreground = Color::Indexed((code - 90 + 8) as usize),
+        100..=107 => style.background = Color::Indexed((code - 100 + 8) as usize),
+        _ => {}
+    }
+}
+
+fn apply_sgr_operation(style: &mut Style, operation: u32) {
+    match operation & SGR_TARGET {
+        SGR_FOREGROUND => style.foreground = sgr_operation_color(operation),
+        SGR_BACKGROUND => style.background = sgr_operation_color(operation),
+        SGR_UNDERLINE_COLOR => style.underline_color = Some(sgr_operation_color(operation)),
+        SGR_UNDERLINE_STYLE => {
+            let underline = match operation & SGR_VALUE {
+                0 => 0,
+                2 => Style::DOUBLE_UNDERLINE,
+                3 => Style::UNDERCURL,
+                4 => Style::DOTTED_UNDERLINE,
+                5 => Style::DASHED_UNDERLINE,
+                _ => Style::UNDERLINE,
+            };
+            style.flags = (style.flags & !Style::ALL_UNDERLINES) | underline;
+        }
+        _ => apply_sgr_code(style, (operation & SGR_VALUE) as u16),
+    }
+}
+
 fn parse_number(input: &[u8]) -> Option<u8> {
     if input.is_empty() {
         return None;
@@ -386,10 +482,15 @@ impl State {
     }
 
     fn update_template(&mut self) {
-        let style = self.grid.cursor.template.style;
-        self.grid.cursor.template.id = self.styles.intern(style);
-        self.grid.cursor.template.blank =
-            if style.background == grid::DEFAULT_BACKGROUND { 0 } else { self.styles.intern(style.blank()) };
+        let id = self.styles.intern(self.grid.cursor.template.style);
+        self.set_template(id);
+    }
+
+    fn set_template(&mut self, id: u32) {
+        let template = &mut self.grid.cursor.template;
+        template.id = id;
+        template.style = *self.styles.get(id);
+        template.blank = self.styles.blank(id);
     }
 
     fn input(&mut self, character: char) {
@@ -442,8 +543,9 @@ impl State {
     }
 
     fn write_at_cursor(&mut self, character: char, flags: u32) {
-        let cursor = self.grid.cursor;
+        let cursor = &self.grid.cursor;
         let character = cursor.charsets[self.active_charset].map(character);
+        let style = cursor.template.id;
         let line = cursor.line as i32;
         let column = cursor.column;
         let current = self.grid.cell(line, column);
@@ -458,32 +560,40 @@ impl State {
                 self.grid.cell_mut(line - 1, last).remove(Cell::LEADING_SPACER);
             }
         }
-        self.grid.row_mut(line).set(column, Cell::new(character, cursor.template.id, flags));
+        self.grid.row_mut(line).set(column, Cell::new(character, style, flags));
     }
 
     fn write_ascii(&mut self, text: &[u8]) {
         let columns = self.columns();
         let mut remaining = text;
+        let style = self.grid.cursor.template.id;
         while !remaining.is_empty() {
             if self.grid.cursor.input_needs_wrap {
                 self.wrapline();
             }
-            let cursor = self.grid.cursor;
-            let count = (columns - cursor.column).min(remaining.len());
-            let (chunk, rest) = remaining.split_at(count);
-            remaining = rest;
-            let row = self.grid.row_mut(cursor.line as i32);
-            let target = &mut row.cells[cursor.column..cursor.column + count];
-            if target.iter().any(|cell| cell.has(Cell::WIDE | Cell::SPACER | Cell::ZEROWIDTH)) {
+            let line = self.grid.cursor.line as i32;
+            let column = self.grid.cursor.column;
+            let count = (columns - column).min(remaining.len());
+            let row = self.grid.row_mut(line);
+            let mut written = 0;
+            for (cell, &byte) in row.cells[column..column + count].iter_mut().zip(remaining) {
+                if cell.has(Cell::WIDE | Cell::SPACER | Cell::ZEROWIDTH) {
+                    break;
+                }
+                *cell = Cell::ascii(byte, style);
+                written += 1;
+            }
+            let end = column + written;
+            remaining = &remaining[written..];
+            if written < count {
+                self.grid.cursor.column = end;
+                let (chunk, rest) = remaining.split_at(count - written);
+                remaining = rest;
                 for &byte in chunk {
                     self.input(byte as char);
                 }
                 continue;
             }
-            for (cell, &byte) in target.iter_mut().zip(chunk) {
-                *cell = Cell::ascii(byte, cursor.template.id);
-            }
-            let end = cursor.column + count;
             if end < columns {
                 self.grid.cursor.column = end;
             } else {
@@ -1030,75 +1140,27 @@ impl State {
     }
 
     fn sgr(&mut self, arguments: &mut Arguments) {
-        let previous = self.grid.cursor.template.style;
-        let style = &mut self.grid.cursor.template.style;
+        let mut id = self.grid.cursor.template.id;
         while let Some(param) = arguments.next_raw() {
-            match param {
-                [0] => *style = Style { hyperlink: style.hyperlink, ..Style::DEFAULT },
-                [1] => style.flags |= Style::BOLD,
-                [2] => style.flags |= Style::DIM,
-                [3] => style.flags |= Style::ITALIC,
-                [4, 0] => style.flags &= !Style::ALL_UNDERLINES,
-                [4, 2] => style.flags = (style.flags & !Style::ALL_UNDERLINES) | Style::DOUBLE_UNDERLINE,
-                [4, 3] => style.flags = (style.flags & !Style::ALL_UNDERLINES) | Style::UNDERCURL,
-                [4, 4] => style.flags = (style.flags & !Style::ALL_UNDERLINES) | Style::DOTTED_UNDERLINE,
-                [4, 5] => style.flags = (style.flags & !Style::ALL_UNDERLINES) | Style::DASHED_UNDERLINE,
-                [4, ..] => style.flags = (style.flags & !Style::ALL_UNDERLINES) | Style::UNDERLINE,
-                [7] => style.flags |= Style::INVERSE,
-                [8] => style.flags |= Style::HIDDEN,
-                [9] => style.flags |= Style::STRIKEOUT,
-                [21] => style.flags &= !Style::BOLD,
-                [22] => style.flags &= !(Style::BOLD | Style::DIM),
-                [23] => style.flags &= !Style::ITALIC,
-                [24] => style.flags &= !Style::ALL_UNDERLINES,
-                [27] => style.flags &= !Style::INVERSE,
-                [28] => style.flags &= !Style::HIDDEN,
-                [29] => style.flags &= !Style::STRIKEOUT,
-                [value @ 30..=37] => style.foreground = Color::Indexed((value - 30) as usize),
-                [38] => {
+            let operation = match *param {
+                [code @ (38 | 48 | 58)] => {
                     let mut values = std::iter::from_fn(|| arguments.next_raw().map(|param| param[0]));
-                    if let Some(color) = parse_sgr_color(&mut values) {
-                        style.foreground = color;
-                    }
+                    parse_sgr_color(&mut values).map(|color| sgr_color_operation(sgr_color_target(code), color))
                 }
-                [38, rest @ ..] => {
-                    if let Some(color) = colon_color(rest) {
-                        style.foreground = color;
-                    }
+                [code @ (38 | 48 | 58), ref rest @ ..] => {
+                    colon_color(rest).map(|color| sgr_color_operation(sgr_color_target(code), color))
                 }
-                [39] => style.foreground = grid::DEFAULT_FOREGROUND,
-                [value @ 40..=47] => style.background = Color::Indexed((value - 40) as usize),
-                [48] => {
-                    let mut values = std::iter::from_fn(|| arguments.next_raw().map(|param| param[0]));
-                    if let Some(color) = parse_sgr_color(&mut values) {
-                        style.background = color;
-                    }
-                }
-                [48, rest @ ..] => {
-                    if let Some(color) = colon_color(rest) {
-                        style.background = color;
-                    }
-                }
-                [49] => style.background = grid::DEFAULT_BACKGROUND,
-                [58] => {
-                    let mut values = std::iter::from_fn(|| arguments.next_raw().map(|param| param[0]));
-                    if let Some(color) = parse_sgr_color(&mut values) {
-                        style.underline_color = Some(color);
-                    }
-                }
-                [58, rest @ ..] => {
-                    if let Some(color) = colon_color(rest) {
-                        style.underline_color = Some(color);
-                    }
-                }
-                [59] => style.underline_color = None,
-                [value @ 90..=97] => style.foreground = Color::Indexed((value - 90 + 8) as usize),
-                [value @ 100..=107] => style.background = Color::Indexed((value - 100 + 8) as usize),
-                _ => {}
+                [4, underline] => Some(SGR_UNDERLINE_STYLE | if underline <= 5 { underline as u32 } else { 1 }),
+                [4, _, _, ..] => Some(SGR_UNDERLINE_STYLE | 1),
+                [code] if is_sgr_code(code) => Some(code as u32),
+                _ => None,
+            };
+            if let Some(operation) = operation {
+                id = self.styles.transition(id, operation, |style| apply_sgr_operation(style, operation));
             }
         }
-        if self.grid.cursor.template.style != previous {
-            self.update_template();
+        if id != self.grid.cursor.template.id {
+            self.set_template(id);
         }
     }
 
@@ -1248,9 +1310,8 @@ impl Perform for State {
             }
             (b'm', []) => {
                 if params.is_empty() {
-                    let hyperlink = self.grid.cursor.template.style.hyperlink;
-                    self.grid.cursor.template.style = Style { hyperlink, ..Style::DEFAULT };
-                    self.update_template();
+                    let id = self.styles.transition(self.grid.cursor.template.id, 0, |style| apply_sgr_operation(style, 0));
+                    self.set_template(id);
                 } else {
                     self.sgr(&mut arguments);
                 }
