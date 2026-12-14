@@ -544,6 +544,7 @@ dependencies = [
  "getrandom",
  "global-hotkey",
  "glyphon",
+ "hashbrown 0.17.2",
  "image",
  "libc",
  "muda",

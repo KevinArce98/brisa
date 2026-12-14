@@ -18,7 +18,8 @@ Run it from `terminal/`. The benchmarks are ignored tests, so `cargo test` and C
 | `pty plain`, `pty colored` | End to end without rendering: spawns `/bin/sh`, `cat`s the data through a real PTY and Brisa's shell filter, then times until the terminal answers `ESC[6n`. Unix only. Median of 3 runs. |
 | `memory plain`, `memory colored` | Live heap bytes for one pane, 200x50 with 10 000 lines of scrollback filled edge to edge. `parser` is one parser's state, `empty` is parser plus a fresh terminal, `full` is after filling the scrollback. `bytes/cell` excludes the parser. |
 | `frame plain`, `frame colored` | `frame::build` over a full 200x50 screen. Covers turning the grid into draw data, not glyph shaping or the GPU. Median of 300 builds. |
-| `unicode`, `tui`, `region` | Parser and grid only, like `parse`, for both engines: `parse ...` lines are alacritty, `native ...` lines are Brisa's core. `unicode` mixes accented, CJK and emoji words with log words (~28 MB). `tui` redraws a 120x40 screen 3 000 times with cursor moves, colors and line erases, like htop or vim (~26 MB). `region` sets a scrolling region one line short of the screen at each end and prints the plain data through it, as vim and less do when they scroll part of the screen (~31 MB). |
+| `unicode`, `tui`, `region` | Parser and grid only, like `parse`, for both engines: `parse ...` lines are alacritty, `native ...` lines are Brisa's core. `unicode` mixes accented, CJK and emoji words with log words (~28 MB). `tui` redraws a 120x40 screen 3 000 times with cursor moves, colors and line erases, like htop or vim (~26 MB). `region` sets a scrolling region one line short of the screen at each end and prints the plain data through it, as vim and less do when they scroll part of the screen (~31 MB). `truecolor` gives every word its own 24-bit color (~52 MB), like lolcat or images drawn with colored blocks. |
+| `truecolor_memory` | Live heap bytes for both engines after 50 250 lines of 200 columns where every word has its own 24-bit color, five times what the 10 000 lines of scrollback keep. Shows that styles no longer on screen or in scrollback are freed. |
 
 The data is the same shape as the earlier profiling files: 400 000 plain lines of log-like words (~30 MB) and 200 000 lines with an SGR color per word (~35 MB).
 
@@ -52,14 +53,18 @@ Notes:
 | parse colored | 0.179 s | 0.075 s, 2.4x faster |
 | unicode | 0.156 s | 0.074 s, 2.1x faster |
 | tui | 0.112 s | 0.037 s, 3.0x faster |
-| region | 0.158 s | 0.027 s, 5.9x faster |
+| region | 0.157 s | 0.027 s, 5.8x faster |
+| truecolor | 0.196 s | 0.184 s, 1.1x faster |
 | memory, empty pane | 2584 KB | 166 KB, 15x less |
 | memory, full scrollback | 51.1 MB, 24.4 bytes per cell | 16.8 MB, 8.3 bytes per cell |
+| memory, truecolor | 51.1 MB | 47.7 MB |
 
 What makes the difference:
 
 - Cells are 8 bytes: a character with its wide and wrap flags, and the id of a shared style. Colors, attributes, underline color and hyperlink live once in a style table. Combining characters live in a side table on the row.
-- SGR sequences do not build or hash a style. Each one is a lookup from the current style id and the operation (a code, or a color with its target) to the next style id, cached the first time it happens. Each style id also keeps the id of its blank style for erasing.
+- A style is 20 bytes, with each color packed in 32 bits. The table finds a style's id through a hash table of ids that compares against the list, so each style is stored once.
+- SGR sequences do not build or hash a style. Each one is a lookup from the current style id and the operation (a code, or a color with its target) to the next style id, cached the first time it happens. The cache holds at most 16 384 transitions and starts over when full. Each style id also keeps the id of its blank style for erasing.
+- When the table holds more than twice the styles that survived the last compaction (at least 4096), styles that no cell, cursor or saved cursor uses are dropped, along with hyperlinks that no remaining style uses, and the ids are renumbered. Without this, output with many distinct 24-bit colors grew the table forever: the `truecolor_memory` line reached 350 MB.
 - Printable ASCII is written to the row in one pass per run, not one call per character. A CSI sequence that starts in the middle of text is parsed and dispatched without leaving the text loop, and its parameters are parsed in a tight loop. Valid UTF-8 is decoded one character at a time without a separate validation pass.
 - Scrolling recycles rows in a ring and clears them with a fill, so scrolling a line does not move the grid. Scrolling inside a region rotates the region's rows in one move instead of swapping them one by one.
 - Nothing is allocated up front beyond the visible screen: no 2 MiB synchronized-update buffer, and scrollback grows line by line.

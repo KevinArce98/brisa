@@ -1,19 +1,47 @@
 use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::ops::Range;
 
-use crate::emulator::Color;
+use hashbrown::HashTable;
+
+use crate::emulator::{Color, Rgb};
 
 pub const DEFAULT_FOREGROUND: Color = Color::Indexed(256);
 pub const DEFAULT_BACKGROUND: Color = Color::Indexed(257);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+const PACKED_RGB: u32 = 1 << 31;
+const NO_COLOR: u32 = u32::MAX;
+
+const fn pack(color: Color) -> u32 {
+    match color {
+        Color::Indexed(index) => index as u32,
+        Color::Rgb(Rgb { r, g, b }) => PACKED_RGB | (r as u32) << 16 | (g as u32) << 8 | b as u32,
+    }
+}
+
+fn unpack(value: u32) -> Color {
+    if value & PACKED_RGB != 0 {
+        Color::Rgb(Rgb { r: (value >> 16) as u8, g: (value >> 8) as u8, b: value as u8 })
+    } else {
+        Color::Indexed(value as usize)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Style {
-    pub foreground: Color,
-    pub background: Color,
-    pub underline_color: Option<Color>,
-    pub flags: u16,
+    foreground: u32,
+    background: u32,
+    underline_color: u32,
     pub hyperlink: u32,
+    pub flags: u16,
+}
+
+impl Hash for Style {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u64(self.foreground as u64 | (self.background as u64) << 32);
+        state.write_u64(self.underline_color as u64 | (self.hyperlink as u64) << 32);
+        state.write_u16(self.flags);
+    }
 }
 
 impl Style {
@@ -32,11 +60,11 @@ impl Style {
         Self::UNDERLINE | Self::DOUBLE_UNDERLINE | Self::UNDERCURL | Self::DOTTED_UNDERLINE | Self::DASHED_UNDERLINE;
 
     pub const DEFAULT: Style = Style {
-        foreground: DEFAULT_FOREGROUND,
-        background: DEFAULT_BACKGROUND,
-        underline_color: None,
-        flags: 0,
+        foreground: pack(DEFAULT_FOREGROUND),
+        background: pack(DEFAULT_BACKGROUND),
+        underline_color: NO_COLOR,
         hyperlink: 0,
+        flags: 0,
     };
 
     pub fn has(&self, flag: u16) -> bool {
@@ -45,6 +73,42 @@ impl Style {
 
     pub fn blank(&self) -> Style {
         Style { background: self.background, ..Style::DEFAULT }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Style { hyperlink: self.hyperlink, ..Style::DEFAULT };
+    }
+
+    pub fn foreground(&self) -> Color {
+        unpack(self.foreground)
+    }
+
+    pub fn background(&self) -> Color {
+        unpack(self.background)
+    }
+
+    pub fn underline_color(&self) -> Option<Color> {
+        (self.underline_color != NO_COLOR).then(|| unpack(self.underline_color))
+    }
+
+    pub fn set_foreground(&mut self, color: Color) {
+        self.foreground = pack(color);
+    }
+
+    pub fn set_background(&mut self, color: Color) {
+        self.background = pack(color);
+    }
+
+    pub fn set_underline_color(&mut self, color: Option<Color>) {
+        self.underline_color = color.map_or(NO_COLOR, pack);
+    }
+
+    pub fn has_default_colors(&self) -> bool {
+        self.foreground == Style::DEFAULT.foreground && self.background == Style::DEFAULT.background
+    }
+
+    pub fn has_default_background(&self) -> bool {
+        self.background == Style::DEFAULT.background
     }
 }
 
@@ -93,29 +157,39 @@ impl Hasher for StyleHasher {
     }
 }
 
+const MAX_TRANSITIONS: usize = 1 << 14;
+
+fn hash_style(style: &Style) -> u64 {
+    let mut hasher = StyleHasher::default();
+    style.hash(&mut hasher);
+    hasher.finish()
+}
+
 pub struct Styles {
     list: Vec<Style>,
     blanks: Vec<u32>,
-    ids: HashMap<Style, u32, BuildHasherDefault<StyleHasher>>,
+    ids: HashTable<u32>,
     transitions: HashMap<u64, u32, BuildHasherDefault<StyleHasher>>,
 }
 
 impl Styles {
     pub fn new() -> Self {
-        let mut ids = HashMap::default();
-        ids.insert(Style::DEFAULT, 0);
+        let mut ids = HashTable::new();
+        ids.insert_unique(hash_style(&Style::DEFAULT), 0, |_| hash_style(&Style::DEFAULT));
         Self { list: vec![Style::DEFAULT], blanks: vec![0], ids, transitions: HashMap::default() }
     }
 
     pub fn intern(&mut self, style: Style) -> u32 {
-        if let Some(&id) = self.ids.get(&style) {
+        let hash = hash_style(&style);
+        if let Some(&id) = self.ids.find(hash, |&id| self.list[id as usize] == style) {
             return id;
         }
         let id = self.list.len() as u32;
         self.list.push(style);
         self.blanks.push(0);
-        self.ids.insert(style, id);
-        if style.background != DEFAULT_BACKGROUND {
+        let list = &self.list;
+        self.ids.insert_unique(hash, id, |&id| hash_style(&list[id as usize]));
+        if !style.has_default_background() {
             self.blanks[id as usize] = self.intern(style.blank());
         }
         id
@@ -129,6 +203,9 @@ impl Styles {
         let mut style = self.list[id as usize];
         apply(&mut style);
         let next = self.intern(style);
+        if self.transitions.len() >= MAX_TRANSITIONS {
+            self.transitions.clear();
+        }
         self.transitions.insert(key, next);
         next
     }
@@ -139,6 +216,54 @@ impl Styles {
 
     pub fn blank(&self, id: u32) -> u32 {
         self.blanks[id as usize]
+    }
+
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    pub fn retain(&mut self, used: &[bool], link_remap: Option<&[u32]>) -> Vec<u32> {
+        let mut remap = vec![0; self.list.len()];
+        let mut next = 0;
+        for (old, &used) in used.iter().enumerate() {
+            if used {
+                remap[old] = next;
+                next += 1;
+            }
+        }
+        let mut old = 0;
+        self.list.retain(|_| {
+            old += 1;
+            used[old - 1]
+        });
+        let mut old = 0;
+        let blanks = &mut self.blanks;
+        blanks.retain(|_| {
+            old += 1;
+            used[old - 1]
+        });
+        for blank in blanks.iter_mut() {
+            *blank = remap[*blank as usize];
+        }
+        match link_remap {
+            None => self.ids.retain(|id| {
+                let old = *id as usize;
+                *id = remap[old];
+                used[old]
+            }),
+            Some(link_remap) => {
+                for style in &mut self.list {
+                    style.hyperlink = link_remap[style.hyperlink as usize];
+                }
+                self.ids.clear();
+                let list = &self.list;
+                for (id, style) in list.iter().enumerate() {
+                    self.ids.insert_unique(hash_style(style), id as u32, |&id| hash_style(&list[id as usize]));
+                }
+            }
+        }
+        self.transitions.clear();
+        remap
     }
 }
 
@@ -409,6 +534,14 @@ impl Grid {
         Cell::blank(self.cursor.template.blank)
     }
 
+    pub fn cells(&self) -> impl Iterator<Item = &Cell> {
+        self.rows.iter().flat_map(|row| row.cells.iter())
+    }
+
+    pub fn cells_mut(&mut self) -> impl Iterator<Item = &mut Cell> {
+        self.rows.iter_mut().flat_map(|row| row.cells.iter_mut())
+    }
+
     pub fn swap_rows(&mut self, first: i32, second: i32) {
         let first = self.physical(first);
         let second = self.physical(second);
@@ -501,8 +634,7 @@ impl Grid {
         let character = cell.character();
         let style = styles.get(cell.style);
         (character == ' ' || character == '\t')
-            && style.background == DEFAULT_BACKGROUND
-            && style.foreground == DEFAULT_FOREGROUND
+            && style.has_default_colors()
             && !style.has(Style::INVERSE | Style::ALL_UNDERLINES | Style::STRIKEOUT)
             && !cell.has(Cell::WRAPLINE | Cell::SPACER | Cell::LEADING_SPACER | Cell::ZEROWIDTH)
     }

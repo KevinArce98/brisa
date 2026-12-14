@@ -292,6 +292,63 @@ fn compare_engines(label: &str, output: &[u8]) {
     report_throughput(&format!("native {label}"), output.len(), native);
 }
 
+fn truecolor_output(columns: usize, rows: usize) -> Vec<u8> {
+    let mut random = Random(7);
+    let mut output = String::new();
+    for _ in 0..rows {
+        let mut width = 0;
+        while width < columns {
+            let word = random.pick(&WORDS);
+            let visible = &word[..word.len().min(columns - width)];
+            let color = random.next();
+            let _ = write!(output, "\x1b[38;2;{};{};{}m{visible}\x1b[0m", color as u8, (color >> 8) as u8, (color >> 16) as u8);
+            width += visible.len();
+            if width < columns {
+                output.push(' ');
+                width += 1;
+            }
+        }
+        output.push_str("\r\n");
+    }
+    output.into_bytes()
+}
+
+#[test]
+#[ignore]
+fn truecolor_memory() {
+    let rows = 5 * (Settings::default().scrollback + MEMORY_LINES);
+    let output = truecolor_output(MEMORY_COLUMNS, rows);
+    let report = |label: &str, bytes: usize| {
+        println!(
+            "{label:<18} {MEMORY_COLUMNS}x{MEMORY_LINES} + {} scrollback   {:.1} MB of RGB words   full {:.1} MB",
+            Settings::default().scrollback,
+            output.len() as f64 / 1_000_000.0,
+            bytes as f64 / 1_000_000.0
+        );
+    };
+    let before = live_bytes();
+    let mut parser = Parser::default();
+    let emulator = Emulator::new(&Settings::default(), grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
+    for chunk in output.chunks(READ_CHUNK) {
+        parser.advance(&emulator, chunk);
+    }
+    report("memory truecolor", live_bytes().saturating_sub(before));
+    drop(emulator);
+    drop(parser);
+    let before = live_bytes();
+    let mut terminal = Terminal::new(&Settings::default(), grid(MEMORY_COLUMNS, MEMORY_LINES));
+    for chunk in output.chunks(READ_CHUNK) {
+        terminal.advance(chunk);
+    }
+    report("native truecolor", live_bytes().saturating_sub(before));
+}
+
+#[test]
+#[ignore]
+fn truecolor() {
+    compare_engines("truecolor", &truecolor_output(PARSE_COLUMNS, COLORED_LINES / 2));
+}
+
 #[test]
 #[ignore]
 fn unicode() {

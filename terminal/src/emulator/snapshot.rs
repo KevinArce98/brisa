@@ -737,6 +737,42 @@ fn minimized(mut case: Case) -> Case {
     case
 }
 
+fn unique_styles(bytes: &mut Vec<u8>, seed: u32, count: u32) {
+    for index in 0..count {
+        let color = (seed + index).wrapping_mul(2_654_435_761);
+        let (red, green, blue) = (color >> 24, (color >> 16) & 0xff, (color >> 8) & 0xff);
+        bytes.extend(format!("\x1b]8;;https://example.com/{seed}/{index}\x1b\\").bytes());
+        bytes.extend(format!("\x1b[38;2;{red};{green};{blue}m\x1b[48;5;{}mw", index % 256).bytes());
+        bytes.extend(b"\x1b[0m\x1b]8;;\x1b\\");
+        if index % 7 == 0 {
+            bytes.extend(b"\r\n");
+        }
+    }
+}
+
+#[test]
+fn native_core_matches_alacritty_after_style_compaction() {
+    let mut first = b"\x1b[1;38;2;1;2;3m\x1b7\x1b[0m\x1b]8;id=kept;https://example.com/kept\x1b\\\x1b[4;48;2;9;8;7mkept\x1b[K".to_vec();
+    first.extend(b"\x1b]8;;\x1b\\\x1b[0m\r\n");
+    unique_styles(&mut first, 0, 6_000);
+    first.extend(b"\x1b[2J\x1b[3J\x1b[H\x1b[7;38;5;200mstill here\x1b[0m\r\n");
+    unique_styles(&mut first, 6_000, 6_000);
+    let mut second = b"\x1b[?1049h\x1b[3;38;2;200;100;50malt\x1b[0m\r\n".to_vec();
+    unique_styles(&mut second, 12_000, 9_000);
+    second.extend(b"\x1b[?1049l\x1b8z\x1b[0m\r\n");
+    unique_styles(&mut second, 21_000, 30);
+    let case = Case {
+        name: "style-compaction".to_string(),
+        path: PathBuf::new(),
+        columns: 20,
+        lines: 6,
+        steps: vec![Step::Bytes(first), Step::Resize(24, 5), Step::Bytes(second)],
+    };
+    let (expected, actual) = comparable(&case);
+    assert!(expected == actual, "style compaction changed the screen: {}", first_difference(&expected, &actual));
+    assert_eq!(run::<Native>(&case, usize::MAX), run::<Native>(&case, 1));
+}
+
 #[test]
 fn native_core_matches_alacritty_on_generated_input() {
     let cases: u64 = std::env::var("BRISA_GENERATED_CASES").ok().and_then(|value| value.parse().ok()).unwrap_or(400);

@@ -18,6 +18,7 @@ const TAB_INTERVAL: usize = 8;
 const FOREGROUND_INDEX: usize = 256;
 const CURSOR_INDEX: usize = 258;
 const DEVICE_VERSION: u32 = 2600;
+const MIN_STYLE_LIMIT: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Modes(u32);
@@ -77,6 +78,7 @@ struct State {
     grid: Grid,
     inactive: Grid,
     styles: Styles,
+    style_limit: usize,
     links: Vec<Link>,
     link_ids: HashMap<Link, u32>,
     mode: Modes,
@@ -107,6 +109,7 @@ impl Terminal {
             grid: Grid::new(size.columns, size.lines, settings.scrollback),
             inactive: Grid::new(size.columns, size.lines, 0),
             styles: Styles::new(),
+            style_limit: MIN_STYLE_LIMIT,
             links: vec![Link { id: None, uri: String::new() }],
             link_ids: HashMap::new(),
             mode: Modes::DEFAULT,
@@ -224,15 +227,15 @@ impl<'a> CellRef<'a> {
     }
 
     pub fn foreground(&self) -> Color {
-        self.style.foreground
+        self.style.foreground()
     }
 
     pub fn background(&self) -> Color {
-        self.style.background
+        self.style.background()
     }
 
     pub fn underline_color(&self) -> Option<Color> {
-        self.style.underline_color
+        self.style.underline_color()
     }
 
     pub fn hyperlink(&self) -> Option<&'a str> {
@@ -366,7 +369,7 @@ fn is_sgr_code(code: u16) -> bool {
 
 fn apply_sgr_code(style: &mut Style, code: u16) {
     match code {
-        0 => *style = Style { hyperlink: style.hyperlink, ..Style::DEFAULT },
+        0 => style.reset(),
         1 => style.flags |= Style::BOLD,
         2 => style.flags |= Style::DIM,
         3 => style.flags |= Style::ITALIC,
@@ -381,22 +384,22 @@ fn apply_sgr_code(style: &mut Style, code: u16) {
         27 => style.flags &= !Style::INVERSE,
         28 => style.flags &= !Style::HIDDEN,
         29 => style.flags &= !Style::STRIKEOUT,
-        30..=37 => style.foreground = Color::Indexed((code - 30) as usize),
-        39 => style.foreground = grid::DEFAULT_FOREGROUND,
-        40..=47 => style.background = Color::Indexed((code - 40) as usize),
-        49 => style.background = grid::DEFAULT_BACKGROUND,
-        59 => style.underline_color = None,
-        90..=97 => style.foreground = Color::Indexed((code - 90 + 8) as usize),
-        100..=107 => style.background = Color::Indexed((code - 100 + 8) as usize),
+        30..=37 => style.set_foreground(Color::Indexed((code - 30) as usize)),
+        39 => style.set_foreground(grid::DEFAULT_FOREGROUND),
+        40..=47 => style.set_background(Color::Indexed((code - 40) as usize)),
+        49 => style.set_background(grid::DEFAULT_BACKGROUND),
+        59 => style.set_underline_color(None),
+        90..=97 => style.set_foreground(Color::Indexed((code - 90 + 8) as usize)),
+        100..=107 => style.set_background(Color::Indexed((code - 100 + 8) as usize)),
         _ => {}
     }
 }
 
 fn apply_sgr_operation(style: &mut Style, operation: u32) {
     match operation & SGR_TARGET {
-        SGR_FOREGROUND => style.foreground = sgr_operation_color(operation),
-        SGR_BACKGROUND => style.background = sgr_operation_color(operation),
-        SGR_UNDERLINE_COLOR => style.underline_color = Some(sgr_operation_color(operation)),
+        SGR_FOREGROUND => style.set_foreground(sgr_operation_color(operation)),
+        SGR_BACKGROUND => style.set_background(sgr_operation_color(operation)),
+        SGR_UNDERLINE_COLOR => style.set_underline_color(Some(sgr_operation_color(operation))),
         SGR_UNDERLINE_STYLE => {
             let underline = match operation & SGR_VALUE {
                 0 => 0,
@@ -491,6 +494,58 @@ impl State {
         template.id = id;
         template.style = *self.styles.get(id);
         template.blank = self.styles.blank(id);
+        if self.styles.len() > self.style_limit {
+            self.compact_styles();
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn compact_styles(&mut self) {
+        let mut used = vec![false; self.styles.len()];
+        used[0] = true;
+        for grid in [&self.grid, &self.inactive] {
+            for cursor in [&grid.cursor, &grid.saved_cursor] {
+                used[cursor.template.id as usize] = true;
+                used[cursor.template.blank as usize] = true;
+            }
+            for cell in grid.cells() {
+                used[cell.style as usize] = true;
+            }
+        }
+        let mut links_used = vec![false; self.links.len()];
+        links_used[0] = true;
+        for id in 0..used.len() {
+            if used[id] {
+                used[self.styles.blank(id as u32) as usize] = true;
+                links_used[self.styles.get(id as u32).hyperlink as usize] = true;
+            }
+        }
+        let mut link_remap = Vec::new();
+        if links_used.contains(&false) {
+            link_remap = vec![0; self.links.len()];
+            let mut links = Vec::new();
+            for (old, link) in std::mem::take(&mut self.links).into_iter().enumerate() {
+                if links_used[old] {
+                    link_remap[old] = links.len() as u32;
+                    links.push(link);
+                }
+            }
+            self.link_ids = links.iter().enumerate().skip(1).map(|(id, link)| (link.clone(), id as u32)).collect();
+            self.links = links;
+        }
+        let remap = self.styles.retain(&used, (!link_remap.is_empty()).then_some(link_remap.as_slice()));
+        for grid in [&mut self.grid, &mut self.inactive] {
+            for cursor in [&mut grid.cursor, &mut grid.saved_cursor] {
+                cursor.template.id = remap[cursor.template.id as usize];
+                cursor.template.blank = remap[cursor.template.blank as usize];
+                cursor.template.style = *self.styles.get(cursor.template.id);
+            }
+            for cell in grid.cells_mut() {
+                cell.style = remap[cell.style as usize];
+            }
+        }
+        self.style_limit = (self.styles.len() * 2).max(MIN_STYLE_LIMIT);
     }
 
     fn input(&mut self, character: char) {
