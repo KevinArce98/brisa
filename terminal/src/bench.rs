@@ -30,6 +30,13 @@ const WORDS: [&str; 17] = [
     "hit",
 ];
 const COLORS: [u8; 7] = [31, 32, 33, 34, 35, 36, 90];
+const ALACRITTY: Settings = Settings {
+    scrollback: 10_000,
+    cursor_shape: crate::emulator::CursorShape::Block,
+    cursor_blinks: false,
+    clipboard_read: false,
+    engine: Engine::Alacritty,
+};
 const PLAIN_LINES: usize = 400_000;
 const COLORED_LINES: usize = 200_000;
 const READ_CHUNK: usize = 64 * 1024;
@@ -230,7 +237,7 @@ fn report_throughput(label: &str, bytes: usize, timing: Timing) {
 }
 
 fn parse_once(output: &[u8]) -> Duration {
-    let emulator = Emulator::new(&Settings::default(), grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
+    let emulator = Emulator::new(&ALACRITTY, grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
     let mut parser = Parser::default();
     let start = Instant::now();
     for chunk in output.chunks(READ_CHUNK) {
@@ -268,7 +275,7 @@ fn native_parse_colored() {
 
 fn compare_engines(label: &str, output: &[u8]) {
     let alacritty = measure(PARSE_RUNS, || {
-        let emulator = Emulator::new(&Settings::default(), grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
+        let emulator = Emulator::new(&ALACRITTY, grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
         let mut parser = Parser::default();
         let start = Instant::now();
         for chunk in output.chunks(READ_CHUNK) {
@@ -328,7 +335,7 @@ fn truecolor_memory() {
     };
     let before = live_bytes();
     let mut parser = Parser::default();
-    let emulator = Emulator::new(&Settings::default(), grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
+    let emulator = Emulator::new(&ALACRITTY, grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
     for chunk in output.chunks(READ_CHUNK) {
         parser.advance(&emulator, chunk);
     }
@@ -414,7 +421,7 @@ fn report_pane_memory(label: &str, colored: bool) {
     let before = live_bytes();
     let mut parser = Parser::default();
     let parser_bytes = live_bytes().saturating_sub(before);
-    let emulator = Emulator::new(&Settings::default(), grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
+    let emulator = Emulator::new(&ALACRITTY, grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
     let empty = live_bytes().saturating_sub(before);
     for chunk in output.chunks(READ_CHUNK) {
         parser.advance(&emulator, chunk);

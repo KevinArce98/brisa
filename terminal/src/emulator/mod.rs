@@ -252,8 +252,8 @@ impl GridSize {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Engine {
-    #[default]
     Alacritty,
+    #[default]
     Brisa,
 }
 
@@ -261,8 +261,8 @@ impl Engine {
     #[cfg(all(test, unix))]
     pub fn for_tests() -> Self {
         match std::env::var("BRISA_TEST_ENGINE").as_deref() {
-            Ok("brisa") => Engine::Brisa,
-            _ => Engine::Alacritty,
+            Ok("alacritty") => Engine::Alacritty,
+            _ => Engine::Brisa,
         }
     }
 }
@@ -688,6 +688,12 @@ impl Emulator {
     #[cfg(test)]
     pub fn headless(columns: usize, lines: usize) -> Self {
         Self::new(&Settings::default(), GridSize { columns, lines, cell_width: 10.0, cell_height: 20.0 }, |_| {})
+    }
+
+    #[cfg(test)]
+    pub fn alacritty_headless(columns: usize, lines: usize) -> Self {
+        let settings = Settings { engine: Engine::Alacritty, ..Settings::default() };
+        Self::new(&settings, GridSize { columns, lines, cell_width: 10.0, cell_height: 20.0 }, |_| {})
     }
 
     pub fn lock(&self) -> Screen<'_> {

@@ -262,7 +262,7 @@ impl Default for Config {
             restore_scrollback: true,
             check_for_updates: true,
             beta_updates: None,
-            engine: crate::emulator::Engine::Alacritty,
+            engine: crate::emulator::Engine::Brisa,
         }
     }
 }

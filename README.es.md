@@ -147,7 +147,7 @@ Ajustes cubre las opciones habituales. El resto vive en `~/.config/brisa/config.
 }
 ```
 
-Los paneles pueden correr en el motor de terminal propio de Brisa en vez de alacritty_terminal: pon `"engine": "brisa"` y lo usan las pestañas y divisiones nuevas (`"alacritty"`, el valor por defecto, vuelve atrás). Procesa la salida varias veces más rápido y guarda un panel en cerca de un tercio de la memoria; los números están en [terminal/BENCHMARK.md](terminal/BENCHMARK.md).
+Los paneles corren en el motor de terminal propio de Brisa, que procesa la salida varias veces más rápido que alacritty_terminal y guarda un panel en cerca de un tercio de la memoria; los números están en [terminal/BENCHMARK.md](terminal/BENCHMARK.md). Si algo se ve mal, `"engine": "alacritty"` hace que las pestañas y divisiones nuevas usen alacritty_terminal.
 
 ## Estructura
 

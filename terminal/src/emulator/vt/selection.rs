@@ -622,7 +622,7 @@ mod tests {
 
     impl Engines {
         fn new(case: &Case) -> Self {
-            let alacritty = Emulator::headless(case.columns, case.lines);
+            let alacritty = Emulator::alacritty_headless(case.columns, case.lines);
             let mut parser = Parser::default();
             let mut core = Terminal::new(&Settings::default(), grid_size(case.columns, case.lines));
             for step in &case.steps {

@@ -688,7 +688,7 @@ mod tests {
     }
 
     fn alacritty_emulator(columns: usize, lines: usize, bytes: &[u8]) -> Emulator {
-        let emulator = Emulator::headless(columns, lines);
+        let emulator = Emulator::alacritty_headless(columns, lines);
         emulator.feed(bytes);
         emulator
     }
