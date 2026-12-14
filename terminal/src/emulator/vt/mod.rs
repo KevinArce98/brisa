@@ -1,6 +1,7 @@
 mod grid;
 mod parser;
 mod resize;
+pub mod search;
 pub mod selection;
 
 use std::collections::HashMap;

@@ -998,3 +998,52 @@ fn native_selection_follows_output_like_alacritty() {
     }
     assert!(kept > 1_000, "only {kept} steps kept a selection");
 }
+
+#[test]
+fn native_facade_searches_like_alacritty() {
+    use crate::emulator::Regex;
+    let native = Settings { engine: crate::emulator::Engine::Brisa, ..Settings::default() };
+    let patterns = ["a", "[0-9]+", "\\w+", "x|y", "^.", "Ab"];
+    for seed in 0..300u64 {
+        let case = generated_case(seed);
+        let alacritty = Emulator::new(&Settings::default(), grid(case.columns, case.lines), |_| {});
+        let brisa = Emulator::new(&native, grid(case.columns, case.lines), |_| {});
+        let mut parser = Parser::default();
+        for step in &case.steps {
+            match step {
+                Step::Bytes(bytes) => {
+                    parser.advance(&alacritty, bytes);
+                    brisa.feed(bytes);
+                }
+                Step::Resize(columns, lines) => {
+                    parser.flush(&alacritty);
+                    alacritty.resize(grid(*columns, *lines));
+                    brisa.resize(grid(*columns, *lines));
+                }
+            }
+        }
+        parser.flush(&alacritty);
+        let (expected, actual) = (alacritty.lock(), brisa.lock());
+        if expected.topmost_line() != actual.topmost_line() || has_wide_cells(&actual) {
+            continue;
+        }
+        for pattern in patterns {
+            let (mut first, mut second) = (Regex::new(pattern).unwrap(), Regex::new(pattern).unwrap());
+            let origin = Point::new(actual.bottommost_line(), actual.last_column());
+            for upward in [true, false] {
+                let found = (expected.search(&mut first, origin, upward), actual.search(&mut second, origin, upward));
+                assert_eq!(found.0, found.1, "{} {pattern:?} upward {upward}: {}", case.name, escaped(&case));
+            }
+            let start = Point::new(actual.topmost_line(), 0);
+            let all = (expected.matches(&mut first, start, origin).collect::<Vec<_>>(), actual.matches(&mut second, start, origin).collect::<Vec<_>>());
+            assert_eq!(all.0, all.1, "{} {pattern:?} matches: {}", case.name, escaped(&case));
+            assert_eq!(expected.next_point(origin), actual.next_point(origin));
+            assert_eq!(expected.previous_point(start), actual.previous_point(start));
+        }
+    }
+}
+
+fn has_wide_cells(screen: &Screen) -> bool {
+    (screen.topmost_line()..=screen.bottommost_line())
+        .any(|line| (0..screen.columns()).any(|column| screen.cell(Point::new(line, column)).is_wide()))
+}

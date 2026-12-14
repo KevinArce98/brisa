@@ -555,6 +555,7 @@ dependencies = [
  "parking_lot",
  "polling",
  "pollster",
+ "regex-automata",
  "rfd",
  "serde",
  "serde_json",
