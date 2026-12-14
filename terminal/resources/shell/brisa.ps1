@@ -484,6 +484,63 @@ function global:__brisaReportRegion {
     [Console]::Write((__brisaOsc ('7770;region;' + $(if ((__brisaSelectionCount) -gt 0) { 1 } else { 0 }))))
 }
 
+function global:__brisaCharWidth([int]$code) {
+    if ($code -lt 32 -or $code -eq 127) { return 2 }
+    if ($code -lt 0x300) { return 1 }
+    if (($code -ge 0x300 -and $code -le 0x36f) -or ($code -ge 0x1ab0 -and $code -le 0x1aff) -or ($code -ge 0x1dc0 -and $code -le 0x1dff) -or
+        ($code -ge 0x20d0 -and $code -le 0x20ff) -or ($code -ge 0xfe20 -and $code -le 0xfe2f) -or $code -eq 0x200b -or $code -eq 0x200d) { return 0 }
+    if (($code -ge 0x1100 -and $code -le 0x115f) -or ($code -ge 0x2e80 -and $code -le 0xa4cf -and $code -ne 0x303f) -or
+        ($code -ge 0xac00 -and $code -le 0xd7a3) -or ($code -ge 0xf900 -and $code -le 0xfaff) -or ($code -ge 0xfe30 -and $code -le 0xfe4f) -or
+        ($code -ge 0xff00 -and $code -le 0xff60) -or ($code -ge 0xffe0 -and $code -le 0xffe6) -or ($code -ge 0x1f300 -and $code -le 0x1f64f) -or
+        ($code -ge 0x1f900 -and $code -le 0x1f9ff) -or ($code -ge 0x20000 -and $code -le 0x3fffd)) { return 2 }
+    1
+}
+
+function global:__brisaLayoutInput([string]$buffer, [int]$column, [int]$width) {
+    $length = $buffer.Length
+    $starts = New-Object int[] $length
+    $ends = New-Object int[] $length
+    $row = 0
+    if ($column -ge $width) { $column = 0 }
+    for ($index = 0; $index -lt $length; $index++) {
+        $character = $buffer[$index]
+        if ($index -gt 0 -and [char]::IsLowSurrogate($character) -and [char]::IsHighSurrogate($buffer[$index - 1])) {
+            $starts[$index] = $starts[$index - 1]
+            $ends[$index] = $ends[$index - 1]
+            continue
+        }
+        if ($character -eq "`t") {
+            $characterWidth = 8 - $column % 8
+        } elseif ([char]::IsHighSurrogate($character) -and $index + 1 -lt $length -and [char]::IsLowSurrogate($buffer[$index + 1])) {
+            $characterWidth = __brisaCharWidth ([char]::ConvertToUtf32($character, $buffer[$index + 1]))
+        } else {
+            $characterWidth = __brisaCharWidth ([int]$character)
+        }
+        if ($characterWidth -eq 0 -and $index -gt 0) {
+            $starts[$index] = $starts[$index - 1]
+            $ends[$index] = $ends[$index - 1]
+            continue
+        }
+        if ($column + $characterWidth -gt $width) {
+            if ($character -eq "`t") {
+                $characterWidth = $width - $column
+            } else {
+                $row++
+                $column = 0
+            }
+        }
+        $start = $row * $width + $column
+        $starts[$index] = $start
+        $ends[$index] = $start + [Math]::Max(1, $characterWidth)
+        $column += $characterWidth
+        if ($column -ge $width) {
+            $row++
+            $column = 0
+        }
+    }
+    @{ Starts = $starts; Ends = $ends }
+}
+
 function global:__brisaMouseEdit {
     $mode = __brisaReadField
     $fields = @()
@@ -506,8 +563,26 @@ function global:__brisaMouseEdit {
     if ($fields[1] -eq 0 -and $anchor -lt $inputStart) { $anchor = $inputStart }
     if ($fields[3] -eq 0 -and $target -lt $inputStart) { $target = $inputStart }
     $length = $buffer.Length
-    $before = { param($position) [Math]::Min($length, [Math]::Max(0, $position - $inputStart)) }
-    $after = { param($position) [Math]::Min($length, [Math]::Max(0, $position - $inputStart + 1)) }
+    if ($buffer -notmatch '[^\x20-\x7e\u00a0-\u02ff]') {
+        $before = { param($position) [Math]::Min($length, [Math]::Max(0, $position - $inputStart)) }
+        $after = { param($position) [Math]::Min($length, [Math]::Max(0, $position - $inputStart + 1)) }
+    } else {
+        $cells = __brisaLayoutInput $buffer $inputStart $width
+        $before = {
+            param($position)
+            for ($index = 0; $index -lt $length; $index++) {
+                if ($cells.Ends[$index] -gt $position) { return $index }
+            }
+            $length
+        }
+        $after = {
+            param($position)
+            for ($index = $length - 1; $index -ge 0; $index--) {
+                if ($cells.Starts[$index] -le $position) { return $index + 1 }
+            }
+            0
+        }
+    }
     switch ($mode) {
         'p' { if ($fields[3] -ge 0) { __brisaPlace (& $before $target) } }
         'r' {
