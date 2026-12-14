@@ -322,7 +322,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_always_offers_its_own_shells() {
-        let shells: Vec<String> = available(false).into_iter().map(|(value, _)| value).collect();
+        let shells: Vec<String> = available(Language::English).into_iter().map(|(value, _)| value).collect();
         assert!(shells.contains(&"powershell.exe".to_string()) && shells.contains(&"cmd.exe".to_string()));
     }
 
