@@ -618,6 +618,19 @@ mod completion_menu {
     }
 
     #[test]
+    fn requests_typed_ahead_while_a_command_runs_are_still_handled() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.run("Start-Sleep -Milliseconds 1500");
+        shell.write("cat al");
+        shell.tab("ahead");
+        let candidates = shell.menu("ahead").expect("menu");
+        assert_eq!(texts(&candidates), ["alpha.txt", r"alpine\"]);
+        shell.answer(&Menu::new(candidates).handle(MenuKey::Enter));
+        assert!(shell.buffer(r"cat .\alpha.txt"));
+    }
+
+    #[test]
     fn escape_and_backspace_leave_the_shell_responsive() {
         let project = project!();
         let shell = &project.shell;

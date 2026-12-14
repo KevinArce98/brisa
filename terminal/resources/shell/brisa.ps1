@@ -326,7 +326,16 @@ $global:__brisaEditor = $false
 $global:__brisaSuggest = $false
 $global:__brisaReadLine = $null
 
+function global:__brisaQueuedKeys {
+    try { , $global:__brisaReadLine.GetField('_queuedKeys', [Reflection.BindingFlags]'NonPublic,Instance').GetValue((__brisaSingleton)) } catch { $null }
+}
+
 function global:__brisaReadChar([int]$milliseconds) {
+    $queued = __brisaQueuedKeys
+    if ($null -ne $queued -and $queued.Count -gt 0) {
+        $key = $queued.Dequeue()
+        try { return $key.AsConsoleKeyInfo() } catch { return $key }
+    }
     $deadline = [DateTime]::UtcNow.AddMilliseconds($milliseconds)
     while (-not [Console]::KeyAvailable) {
         if ([DateTime]::UtcNow -gt $deadline) { return $null }
