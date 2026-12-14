@@ -49,6 +49,8 @@ Notes:
 
 | Line | alacritty_terminal | Brisa's core |
 | --- | --- | --- |
+| pty plain | 0.209 s | 0.088 s, 2.4x faster |
+| pty colored | 0.294 s | 0.169 s, 1.7x faster |
 | parse plain | 0.135 s | 0.021 s, 6.4x faster |
 | parse colored | 0.179 s | 0.075 s, 2.4x faster |
 | unicode | 0.156 s | 0.074 s, 2.1x faster |
@@ -77,7 +79,7 @@ Before the tuning on 2026-12-14 the core took 0.025 s for plain, 0.109 s for col
 
 ## Targets for the core
 
-- `pty plain` at or under 0.10 s.
-- 8 bytes per cell or less.
-- An empty pane well under 512 KB, with buffers allocated only when used.
-- Frame build work proportional to the rows that changed.
+- `pty plain` at or under 0.10 s: met, 0.088 s with the core's own PTY loop (Brisa 0.6 took 0.14 s).
+- 8 bytes per cell or less: cells are 8 bytes; with row headers and allocator overhead a full pane takes 8.2 bytes per cell.
+- An empty pane well under 512 KB, with buffers allocated only when used: met, 165 KB.
+- Frame build work proportional to the rows that changed: met, through row stamps and the per-pane frame cache.

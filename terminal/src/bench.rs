@@ -502,7 +502,7 @@ mod pty {
     use std::time::{Duration, Instant};
 
     use super::{PARSE_COLUMNS, PARSE_LINES, colored_output, grid, measure, plain_output, report_throughput};
-    use crate::emulator::{Command, Emulator, Event, Settings};
+    use crate::emulator::{Command, Emulator, Engine, Event, Settings};
     use crate::images::{Geometry, ImageStore};
     use crate::shell_stream::ShellFilter;
 
@@ -524,10 +524,10 @@ mod pty {
         }
     }
 
-    fn cat_until_cursor_report(path: &Path) -> Duration {
+    fn cat_until_cursor_report(path: &Path, engine: Engine) -> Duration {
         let (replied, reply) = mpsc::channel();
         let size = grid(PARSE_COLUMNS, PARSE_LINES);
-        let emulator = Emulator::new(&Settings::default(), size, move |event| {
+        let emulator = Emulator::new(&Settings { engine, ..Settings::default() }, size, move |event| {
             if let Event::PtyWrite(_) = event {
                 let _ = replied.send(());
             }
@@ -572,7 +572,8 @@ mod pty {
     fn pty_plain() {
         let output = plain_output("\n");
         let file = DataFile::write("plain", &output);
-        report_throughput("pty plain", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0)));
+        report_throughput("pty plain", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Alacritty)));
+        report_throughput("native pty plain", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Brisa)));
     }
 
     #[test]
@@ -580,6 +581,7 @@ mod pty {
     fn pty_colored() {
         let output = colored_output("\n");
         let file = DataFile::write("colored", &output);
-        report_throughput("pty colored", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0)));
+        report_throughput("pty colored", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Alacritty)));
+        report_throughput("native pty color", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Brisa)));
     }
 }
