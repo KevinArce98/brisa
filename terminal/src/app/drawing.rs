@@ -73,6 +73,7 @@ impl App {
                         matches: &matches,
                         current_match: current.as_ref(),
                     },
+                    &mut pane.frame_cache,
                 )
             };
             pane.cursor_blinks = frame.cursor_blinks && cursor_blinks;

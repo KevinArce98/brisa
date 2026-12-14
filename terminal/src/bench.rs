@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use crate::blocks::ShellState;
 use crate::config::builtin_themes;
 use crate::emulator::vt::Terminal;
-use crate::emulator::{Emulator, GridSize, Parser, Settings};
-use crate::frame::{self, CellMetrics, FrameInput};
+use crate::emulator::{Emulator, Engine, GridSize, Parser, Settings};
+use crate::frame::{self, CellMetrics, FrameCache, FrameInput};
 
 const WORDS: [&str; 17] = [
     "build",
@@ -438,8 +438,8 @@ fn pane_memory() {
     report_pane_memory("memory colored", true);
 }
 
-fn report_frame_build(label: &str, colored: bool) {
-    let emulator = Emulator::new(&Settings::default(), grid(FRAME_COLUMNS, FRAME_LINES), |_| {});
+fn report_frame_build(label: &str, colored: bool, engine: Engine) {
+    let emulator = Emulator::new(&Settings { engine, ..Settings::default() }, grid(FRAME_COLUMNS, FRAME_LINES), |_| {});
     emulator.feed(&full_width_output(FRAME_COLUMNS, FRAME_LINES * 2, colored));
     let themes = builtin_themes();
     let shell = ShellState::default();
@@ -458,21 +458,39 @@ fn report_frame_build(label: &str, colored: bool) {
     let screen = emulator.lock();
     let timing = measure(FRAME_RUNS, || {
         let start = Instant::now();
-        black_box(frame::build(&screen, &input));
+        black_box(frame::build(&screen, &input, &mut FrameCache::default()));
+        start.elapsed()
+    });
+    let mut cache = FrameCache::default();
+    let mut focused = true;
+    let redrawn = measure(FRAME_RUNS, || {
+        focused = !focused;
+        let input = FrameInput { focused, ..input };
+        let start = Instant::now();
+        black_box(frame::build(&screen, &input, &mut cache));
+        start.elapsed()
+    });
+    let unchanged = measure(FRAME_RUNS, || {
+        let start = Instant::now();
+        black_box(frame::build(&screen, &input, &mut cache));
         start.elapsed()
     });
     println!(
-        "{label:<18} {FRAME_COLUMNS}x{FRAME_LINES}   best {:.0} µs   median {:.0} µs",
+        "{label:<18} {FRAME_COLUMNS}x{FRAME_LINES}   best {:.0} µs   median {:.0} µs   redrawn {:.0} µs   unchanged {:.0} µs",
         timing.best.as_secs_f64() * 1_000_000.0,
-        timing.median.as_secs_f64() * 1_000_000.0
+        timing.median.as_secs_f64() * 1_000_000.0,
+        redrawn.median.as_secs_f64() * 1_000_000.0,
+        unchanged.median.as_secs_f64() * 1_000_000.0
     );
 }
 
 #[test]
 #[ignore]
 fn frame_build() {
-    report_frame_build("frame plain", false);
-    report_frame_build("frame colored", true);
+    report_frame_build("frame plain", false, Engine::Alacritty);
+    report_frame_build("frame colored", true, Engine::Alacritty);
+    report_frame_build("native frame plain", false, Engine::Brisa);
+    report_frame_build("native frame color", true, Engine::Brisa);
 }
 
 #[cfg(unix)]

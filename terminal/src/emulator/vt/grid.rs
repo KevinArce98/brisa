@@ -321,11 +321,12 @@ impl Cell {
 pub struct Row {
     pub cells: Vec<Cell>,
     zerowidth: Vec<(usize, Vec<char>)>,
+    stamp: u64,
 }
 
 impl Row {
     pub fn new(columns: usize, blank: Cell) -> Self {
-        Self { cells: vec![blank; columns], zerowidth: Vec::new() }
+        Self { cells: vec![blank; columns], zerowidth: Vec::new(), stamp: 0 }
     }
 
     pub fn reset(&mut self, blank: Cell) {
@@ -468,6 +469,7 @@ pub struct Grid {
     history: usize,
     max_history: usize,
     display_offset: usize,
+    stamp: u64,
     lines: usize,
     columns: usize,
     pub cursor: Cursor,
@@ -476,17 +478,31 @@ pub struct Grid {
 
 impl Grid {
     pub fn new(columns: usize, lines: usize, max_history: usize) -> Self {
-        Self {
+        let mut grid = Self {
             rows: (0..lines).map(|_| Row::new(columns, Cell::default())).collect(),
             zero: 0,
             history: 0,
             max_history,
             display_offset: 0,
+            stamp: 0,
             lines,
             columns,
             cursor: Cursor::default(),
             saved_cursor: Cursor::default(),
+        };
+        grid.stamp_all();
+        grid
+    }
+
+    fn stamp_all(&mut self) {
+        for row in &mut self.rows {
+            self.stamp += 1;
+            row.stamp = self.stamp;
         }
+    }
+
+    pub fn stamp(&self, line: i32) -> u64 {
+        self.row(line).stamp
     }
 
     pub fn columns(&self) -> usize {
@@ -545,7 +561,10 @@ impl Grid {
 
     pub fn row_mut(&mut self, line: i32) -> &mut Row {
         let index = self.physical(line);
-        &mut self.rows[index]
+        self.stamp += 1;
+        let row = &mut self.rows[index];
+        row.stamp = self.stamp;
+        row
     }
 
     pub fn cell(&self, line: i32, column: usize) -> Cell {
@@ -592,7 +611,10 @@ impl Grid {
         for _ in 0..positions {
             if self.history < self.max_history {
                 self.normalize();
-                self.rows.push(Row::new(self.columns, Cell::default()));
+                self.stamp += 1;
+                let mut row = Row::new(self.columns, Cell::default());
+                row.stamp = self.stamp;
+                self.rows.push(row);
                 self.history += 1;
             } else {
                 self.zero = (self.zero + 1) % self.rows.len();
@@ -699,6 +721,7 @@ impl Grid {
         self.lines = lines;
         self.history = history;
         self.display_offset = display_offset.min(history);
+        self.stamp_all();
     }
 
     pub fn take_rows(&mut self) -> Vec<Row> {

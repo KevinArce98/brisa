@@ -482,7 +482,7 @@ struct ShapedLabel {
 }
 
 struct RowCache {
-    row: Row,
+    row: std::sync::Arc<Row>,
     segments: Vec<ShapedText>,
 }
 

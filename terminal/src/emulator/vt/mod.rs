@@ -212,6 +212,10 @@ impl Terminal {
         self.state.grid.display_offset()
     }
 
+    pub fn line_stamp(&self, line: i32) -> u64 {
+        self.state.grid.stamp(line)
+    }
+
     pub fn scroll_display(&mut self, scroll: Scroll) {
         self.state.grid.scroll_display(scroll);
     }

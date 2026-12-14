@@ -44,6 +44,7 @@ pub struct Pane {
     pub font_size: f32,
     pub font_override: Option<f32>,
     pub cell: CellMetrics,
+    pub frame_cache: crate::frame::FrameCache,
 }
 
 pub fn grid_size(rect: Rect, cell: CellMetrics, padding: f32) -> GridSize {
@@ -88,6 +89,7 @@ impl Pane {
             font_size,
             font_override,
             cell,
+            frame_cache: crate::frame::FrameCache::default(),
         }
     }
 

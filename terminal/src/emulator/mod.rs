@@ -132,7 +132,7 @@ impl Color {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Palette([Option<Rgb>; term::color::COUNT]);
 
 impl Default for Palette {
@@ -551,6 +551,14 @@ struct NativeCells<'a> {
     column: usize,
 }
 
+impl VisibleCells<'_> {
+    pub fn skip_rest_of_line(&mut self) {
+        if let VisibleKind::Native(cells) = &mut self.0 {
+            cells.column = cells.columns;
+        }
+    }
+}
+
 impl<'a> Iterator for VisibleCells<'a> {
     type Item = VisibleCell<'a>;
 
@@ -832,6 +840,23 @@ impl Screen<'_> {
                     })),
                 }
             }
+        }
+    }
+
+    pub fn line_stamp(&self, line: i32) -> Option<u64> {
+        match &self.0 {
+            ScreenKind::Alacritty(_) => None,
+            ScreenKind::Native(terminal, _) => Some(terminal.line_stamp(line)),
+        }
+    }
+
+    pub fn selection_range(&self) -> Option<(Point, Point)> {
+        match &self.0 {
+            ScreenKind::Alacritty(term) => {
+                let range = term.selection.as_ref()?.to_range(&**term)?;
+                Some((Point::from_term(range.start), Point::from_term(range.end)))
+            }
+            ScreenKind::Native(..) => None,
         }
     }
 
