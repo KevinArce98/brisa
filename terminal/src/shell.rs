@@ -162,7 +162,7 @@ fn wsl_has_distribution() -> bool {
     false
 }
 
-const POWERSHELL_INTEGRATION: &str = "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch {}";
+pub(crate) const POWERSHELL_INTEGRATION: &str = "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch {}";
 
 pub fn resources_directory() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("BRISA_RESOURCES") {
