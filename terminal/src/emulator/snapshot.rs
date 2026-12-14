@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::emulator::vt::Terminal;
-use crate::emulator::{Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Settings};
+use crate::emulator::{Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Scroll, Settings};
 
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vt");
 const UPDATE_VARIABLE: &str = "BRISA_UPDATE_SNAPSHOTS";
@@ -792,4 +792,75 @@ fn native_core_matches_alacritty_on_generated_input() {
         }
     }
     assert!(failures.is_empty(), "{} generated case(s) differ:\n{}", failures.len(), failures.iter().take(5).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+fn viewport_output(random: &mut Random) -> Vec<u8> {
+    const PIECES: [&str; 12] =
+        ["word ", "longer text ", "日本", "🚀", "e\u{301}", "\r\n", "\r\n", "\n", "\x1b[2J", "\x1b[3J", "\x1b[?1049h", "\x1b[?1049l"];
+    let mut output = Vec::new();
+    for _ in 0..random.below(80) {
+        let piece = random.pick(&PIECES);
+        if piece.starts_with('\x1b') && random.below(4) != 0 {
+            continue;
+        }
+        output.extend_from_slice(piece.as_bytes());
+    }
+    output
+}
+
+#[test]
+fn native_core_viewport_matches_alacritty() {
+    let scrolls = [Scroll::Delta(1), Scroll::Delta(-1), Scroll::Delta(7), Scroll::Delta(-4), Scroll::PageUp, Scroll::PageDown, Scroll::Top, Scroll::Bottom];
+    let mut scrolled_steps = 0;
+    for seed in 0..300u64 {
+        let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+        let (mut columns, mut lines) = (2 + random.below(20), 1 + random.below(8));
+        let settings = Settings { scrollback: random.below(40), ..Settings::default() };
+        let emulator = Emulator::new(&settings, grid(columns, lines), |_| {});
+        let mut parser = Parser::default();
+        let mut terminal = Terminal::new(&settings, grid(columns, lines));
+        let mut log = format!("seed {seed}, {columns}x{lines}, scrollback {}", settings.scrollback);
+        for step in 0..60 {
+            match random.below(5) {
+                0 | 1 => {
+                    let bytes = viewport_output(&mut random);
+                    let _ = write!(log, "\n  feed {:?}", String::from_utf8_lossy(&bytes));
+                    parser.advance(&emulator, &bytes);
+                    terminal.advance(&bytes);
+                }
+                2 => {
+                    let scroll = *random.pick(&scrolls);
+                    let _ = write!(log, "\n  scroll {scroll:?}");
+                    emulator.lock().scroll(scroll);
+                    terminal.scroll_display(scroll);
+                }
+                3 => {
+                    let line = terminal.topmost_line() + random.below((terminal.bottommost_line() - terminal.topmost_line() + 1) as usize) as i32;
+                    let _ = write!(log, "\n  scroll to line {line}");
+                    emulator.lock().scroll_to(Point::new(line, 0));
+                    terminal.scroll_to_point(Point::new(line, 0));
+                }
+                _ => {
+                    if random.below(2) == 0 {
+                        columns = 2 + random.below(20);
+                    } else {
+                        lines = 1 + random.below(8);
+                    }
+                    let _ = write!(log, "\n  resize {columns}x{lines}");
+                    parser.flush(&emulator);
+                    emulator.resize(grid(columns, lines));
+                    terminal.resize(grid(columns, lines));
+                }
+            }
+            let expected = emulator.lock().display_offset();
+            let actual = terminal.display_offset();
+            assert_eq!(expected, actual, "display offset differs after step {step}\n{log}");
+            scrolled_steps += usize::from(actual > 0);
+        }
+        parser.flush(&emulator);
+        let expected = render(&emulator.lock(), &[]);
+        let actual = render(&terminal, &[]);
+        assert!(expected == actual, "screens differ: {}\n{log}", first_difference(&expected, &actual));
+    }
+    assert!(scrolled_steps > 1_000, "only {scrolled_steps} steps had a scrolled view");
 }

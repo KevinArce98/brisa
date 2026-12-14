@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use hashbrown::HashTable;
 
-use crate::emulator::{Color, Rgb};
+use crate::emulator::{Color, Rgb, Scroll};
 
 pub const DEFAULT_FOREGROUND: Color = Color::Indexed(256);
 pub const DEFAULT_BACKGROUND: Color = Color::Indexed(257);
@@ -467,6 +467,7 @@ pub struct Grid {
     zero: usize,
     history: usize,
     max_history: usize,
+    display_offset: usize,
     lines: usize,
     columns: usize,
     pub cursor: Cursor,
@@ -480,6 +481,7 @@ impl Grid {
             zero: 0,
             history: 0,
             max_history,
+            display_offset: 0,
             lines,
             columns,
             cursor: Cursor::default(),
@@ -501,6 +503,30 @@ impl Grid {
 
     pub fn max_history(&self) -> usize {
         self.max_history
+    }
+
+    pub fn display_offset(&self) -> usize {
+        self.display_offset
+    }
+
+    pub fn scroll_display(&mut self, scroll: Scroll) {
+        self.display_offset = match scroll {
+            Scroll::Delta(count) => (self.display_offset as i32 + count).clamp(0, self.history as i32) as usize,
+            Scroll::PageUp => (self.display_offset + self.lines).min(self.history),
+            Scroll::PageDown => self.display_offset.saturating_sub(self.lines),
+            Scroll::Top => self.history,
+            Scroll::Bottom => 0,
+        };
+    }
+
+    pub fn set_max_history(&mut self, max_history: usize) {
+        if self.history > max_history {
+            self.normalize();
+            self.rows.drain(..self.history - max_history);
+            self.history = max_history;
+        }
+        self.display_offset = self.display_offset.min(max_history);
+        self.max_history = max_history;
     }
 
     pub fn topmost_line(&self) -> i32 {
@@ -587,6 +613,9 @@ impl Grid {
             return;
         }
         if region.start == 0 {
+            if self.display_offset != 0 {
+                self.display_offset = (self.display_offset + positions).min(self.max_history);
+            }
             self.advance(positions);
             for line in (region.end..self.lines as i32).rev() {
                 self.swap_rows(line, line - count);
@@ -621,6 +650,7 @@ impl Grid {
         self.normalize();
         self.rows.drain(..self.history);
         self.history = 0;
+        self.display_offset = 0;
     }
 
     pub fn reset(&mut self) {
@@ -662,12 +692,13 @@ impl Grid {
         self.reset_rows(0..(self.lines - positions) as i32);
     }
 
-    pub fn rebuild(&mut self, rows: Vec<Row>, columns: usize, lines: usize, history: usize) {
+    pub fn rebuild(&mut self, rows: Vec<Row>, columns: usize, lines: usize, history: usize, display_offset: usize) {
         self.rows = rows;
         self.zero = 0;
         self.columns = columns;
         self.lines = lines;
         self.history = history;
+        self.display_offset = display_offset.min(history);
     }
 
     pub fn take_rows(&mut self) -> Vec<Row> {

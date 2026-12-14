@@ -10,7 +10,7 @@ use unicode_width::UnicodeWidthChar;
 
 use self::grid::{Cell, Charset, Grid, Row, Style, Styles};
 use self::parser::{Params, ParamsIter, Parser, Perform};
-use crate::emulator::{Color, CursorShape, Event, GridSize, Mode, Point, Reply, Rgb, Settings};
+use crate::emulator::{Color, CursorShape, Event, GridSize, Mode, Point, Reply, Rgb, Scroll, Settings};
 
 const PALETTE_SIZE: usize = 269;
 const TITLE_STACK_MAX_DEPTH: usize = 4096;
@@ -206,6 +206,56 @@ impl Terminal {
         let row = self.state.grid.row(point.line);
         let cell = row.cells[point.column];
         CellRef { row, column: point.column, cell, style: self.state.styles.get(cell.style), links: &self.state.links }
+    }
+
+    pub fn display_offset(&self) -> usize {
+        self.state.grid.display_offset()
+    }
+
+    pub fn scroll_display(&mut self, scroll: Scroll) {
+        self.state.grid.scroll_display(scroll);
+    }
+
+    pub fn scroll_to_point(&mut self, point: Point) {
+        let display_offset = self.display_offset() as i32;
+        let screen_lines = self.screen_lines() as i32;
+        if point.line < -display_offset {
+            self.scroll_display(Scroll::Delta(-(point.line + display_offset)));
+        } else if point.line >= screen_lines - display_offset {
+            self.scroll_display(Scroll::Delta(-(point.line + display_offset - screen_lines + 1)));
+        }
+    }
+
+    pub fn rendered_cursor_point(&self) -> Point {
+        let mut point = self.cursor_point();
+        if self.state.grid.cell(point.line, point.column).has(Cell::SPACER) {
+            point.column -= 1;
+        }
+        point
+    }
+
+    pub fn configure(&mut self, settings: &Settings) {
+        let state = &mut self.state;
+        state.default_cursor_style = CursorStyle { shape: settings.cursor_shape, blinking: settings.cursor_blinks };
+        state.clipboard_read = settings.clipboard_read;
+        let title = state.title.clone();
+        state.send(match title {
+            Some(title) => Event::Title(title),
+            None => Event::ResetTitle,
+        });
+        if state.mode.contains(Modes::ALT_SCREEN) {
+            state.inactive.set_max_history(settings.scrollback);
+        } else {
+            state.grid.set_max_history(settings.scrollback);
+        }
+    }
+
+    pub fn reset_cursor_style(&mut self) {
+        self.state.set_cursor_style(None);
+    }
+
+    pub fn clear_scrollback(&mut self) {
+        self.state.clear_screen(3);
     }
 }
 

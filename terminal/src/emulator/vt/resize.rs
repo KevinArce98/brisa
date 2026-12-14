@@ -43,6 +43,7 @@ struct Reflow<'a> {
     screen_lines: usize,
     columns: usize,
     max_history: usize,
+    display_offset: usize,
     grid: &'a mut Grid,
     styles: &'a Styles,
 }
@@ -71,6 +72,9 @@ impl Reflow<'_> {
     }
 
     fn scroll_into_history(&mut self, count: usize) {
+        if self.display_offset != 0 {
+            self.display_offset = (self.display_offset + count).min(self.max_history);
+        }
         let blank = vec![Slot::default(); self.columns];
         for _ in 0..count {
             self.lines.push(blank.clone());
@@ -85,10 +89,14 @@ impl Reflow<'_> {
         let added = target - self.screen_lines;
         let history = self.lines.len() - self.screen_lines;
         let from_history = history.min(added);
+        if from_history != added && self.display_offset != 0 {
+            self.display_offset = (self.display_offset + added - from_history).min(self.max_history);
+        }
         let blank = vec![Slot::default(); self.columns];
         for _ in from_history..added {
             self.lines.push(blank.clone());
         }
+        self.display_offset = self.display_offset.saturating_sub(added);
         self.screen_lines = target;
         self.grid.saved_cursor.line += from_history;
         self.grid.cursor.line += from_history;
@@ -177,6 +185,9 @@ impl Reflow<'_> {
                 }
                 cursor_line_delta += line_delta as usize;
             } else if clear {
+                if index < self.display_offset {
+                    self.display_offset -= 1;
+                }
                 if index < cursor_buffer_line {
                     self.grid.cursor.line += 1;
                 }
@@ -277,6 +288,9 @@ impl Reflow<'_> {
                 if wrapped.len() < columns {
                     wrapped.resize_with(columns, Slot::default);
                 }
+                if index < self.display_offset {
+                    self.display_offset += 1;
+                }
                 line = wrapped;
             }
         }
@@ -320,6 +334,7 @@ pub fn resize(grid: &mut Grid, styles: &Styles, columns: usize, lines: usize, re
         screen_lines: old_lines,
         columns: old_columns,
         max_history,
+        display_offset: grid.display_offset(),
         grid,
         styles,
     };
@@ -333,8 +348,9 @@ pub fn resize(grid: &mut Grid, styles: &Styles, columns: usize, lines: usize, re
         std::cmp::Ordering::Greater => reflow_state.shrink_columns(reflow, columns),
         std::cmp::Ordering::Equal => {}
     }
+    let display_offset = reflow_state.display_offset;
     let result: Vec<Row> = std::mem::take(&mut reflow_state.lines).into_iter().map(to_row).collect();
     let history = result.len() - lines;
-    grid.rebuild(result, columns, lines, history);
+    grid.rebuild(result, columns, lines, history, display_offset);
     grid.cursor.template = template;
 }
