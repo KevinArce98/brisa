@@ -21,7 +21,7 @@
   <img src="docs/screenshot.png" width="800" alt="Brisa con dos paneles: un git log a la izquierda; a la derecha un comando fallido marcado en rojo, el prompt con git y una sugerencia en gris">
 </p>
 
-Terminal ligera para macOS, Windows y Linux, escrita en Rust sobre [alacritty_terminal](https://github.com/alacritty/alacritty) y [wgpu](https://wgpu.rs). Trae integrado lo que normalmente se instala aparte: atajos de edición tipo Warp, sugerencias, resaltado de sintaxis, prompt con git y búsqueda de historial. No instala nada en el sistema ni toca tu `.zshrc`.
+Terminal ligera para macOS, Windows y Linux, escrita en Rust con su propio motor de terminal y [wgpu](https://wgpu.rs). Trae integrado lo que normalmente se instala aparte: atajos de edición tipo Warp, sugerencias, resaltado de sintaxis, prompt con git y búsqueda de historial. No instala nada en el sistema ni toca tu `.zshrc`.
 
 ## Requisitos
 
@@ -188,7 +188,7 @@ Brisa se distribuye bajo la [GNU General Public License v3.0](LICENSE).
 
 ## Créditos
 
-- [alacritty_terminal](https://github.com/alacritty/alacritty), Apache 2.0
+- [alacritty_terminal](https://github.com/alacritty/alacritty), Apache 2.0: el código de pseudoterminal de Brisa está adaptado de él
 - [wgpu](https://github.com/gfx-rs/wgpu), [winit](https://github.com/rust-windowing/winit) y [glyphon](https://github.com/grovesNL/glyphon), MIT o Apache 2.0
 - [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions), MIT
 - [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting), BSD 3-Clause
