@@ -10,7 +10,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, S_OK};
 use windows_sys::Win32::System::Console::{
     COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole,
 };
-use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_APPLICATION_DIR, LoadLibraryExW};
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CREATE_UNICODE_ENVIRONMENT, CreateProcessW, EXTENDED_STARTUPINFO_PRESENT, InitializeProcThreadAttributeList,
@@ -49,7 +49,7 @@ impl ConptyApi {
     fn bundled() -> Option<Self> {
         type Loaded = unsafe extern "system" fn() -> isize;
         unsafe {
-            let module = LoadLibraryW(w!("conpty.dll"));
+            let module = LoadLibraryExW(w!("conpty.dll"), ptr::null_mut(), LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
             if module.is_null() {
                 return None;
             }
