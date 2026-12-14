@@ -282,6 +282,21 @@ impl Harness {
         self.wait_state(|state| state.selected().as_deref() == Some(expected))
     }
 
+    fn highlighted(&self, row: usize) -> String {
+        let term = self.term.lock();
+        let cells: Vec<_> = term.renderable().cells.into_iter().filter(|cell| cell.line.max(0) as usize == row).collect();
+        let normal = cells.last().map(|cell| format!("{:?}", cell.cell.background())).unwrap_or_default();
+        cells.iter().filter(|cell| format!("{:?}", cell.cell.background()) != normal).map(|cell| cell.cell.character()).collect()
+    }
+
+    fn highlights(&self, row: usize, expected: &str) -> bool {
+        let shown = wait_until(Duration::from_secs(5), || self.highlighted(row) == expected);
+        if !shown {
+            eprintln!("highlighted on row {row}: {:?}\n{}", self.highlighted(row), self.screen());
+        }
+        shown
+    }
+
     fn cursor(&self) -> (usize, usize) {
         let point = self.term.lock().cursor_point();
         (point.column, point.line.max(0) as usize)
@@ -438,6 +453,7 @@ mod mouse_editing {
         let row = shell.enter("echo hello world");
         shell.drag((7, row), (12, row));
         assert_eq!(shell.selection("hello").map(|state| state.cursor), Some(10));
+        assert!(shell.highlights(row, "hello"));
         shell.write("X");
         assert!(shell.wait_state(|state| state.buffer == "echo X world" && !state.region).is_some());
     }
@@ -449,6 +465,7 @@ mod mouse_editing {
         shell.drag((12, row), (7, row));
         let state = shell.selection("hello").expect("selection");
         assert_eq!((state.cursor, state.mark), (5, 10));
+        assert!(shell.highlights(row, "hello"));
     }
 
     #[test]
@@ -465,10 +482,22 @@ mod mouse_editing {
         let row = shell.enter("git commit --amend");
         shell.double_click((8, row));
         assert!(shell.selection("commit").is_some());
+        assert!(shell.highlights(row, "commit"));
         shell.write("log");
         assert!(shell.buffer("git log --amend"));
         shell.triple_click((3, row));
         assert!(shell.selection("git log --amend").is_some());
+        assert!(shell.highlights(row, "git log --amend"));
+    }
+
+    #[test]
+    fn a_click_then_a_double_click_highlights_the_whole_word() {
+        let shell = shell!();
+        let row = shell.enter("echo hola x");
+        shell.click((7, row));
+        shell.double_click((7, row));
+        assert!(shell.selection("hola").is_some());
+        assert!(shell.highlights(row, "hola"));
     }
 
     #[test]

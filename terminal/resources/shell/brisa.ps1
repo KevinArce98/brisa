@@ -396,7 +396,13 @@ function global:__brisaSelect([int]$mark, [int]$cursor) {
     }
     $changedCountKeepsSelection = $before + 2
     [void](__brisaSelectionCount $changedCountKeepsSelection)
-    [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor)
+    if ($cursor -gt $mark) {
+        [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor - 1)
+        [Microsoft.PowerShell.PSConsoleReadLine]::SelectForwardChar()
+    } else {
+        [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor + 1)
+        [Microsoft.PowerShell.PSConsoleReadLine]::SelectBackwardChar()
+    }
 }
 
 function global:__brisaPlace([int]$cursor) {
