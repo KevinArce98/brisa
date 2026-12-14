@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use crate::blocks::{self, RowKind, ShellState};
 use crate::config::{Rgb, Theme};
-use crate::emulator::{Color, CursorShape, Match, Palette, Screen};
+use crate::emulator::{Color, CursorShape, Match, Palette, Point, Screen};
 use crate::images::parse_image_uri;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,10 +45,11 @@ pub struct ImageTile {
     pub y: f32,
 }
 
+#[derive(Debug, PartialEq)]
 pub struct Frame {
     pub rects: Vec<Rect>,
     pub images: Vec<ImageTile>,
-    pub rows: Vec<Row>,
+    pub rows: Vec<Arc<Row>>,
     pub cursor_blinks: bool,
     pub cursor: Option<(usize, usize)>,
     pub text_origin: (f32, f32),
@@ -113,9 +116,14 @@ impl RowBuilder {
         Self { row: Row::default(), open: None }
     }
 
-    fn push(&mut self, column: usize, width: usize, text: String, color: Rgb, bold: bool, italic: bool) {
-        let ascii = text.len() == 1 && text.is_ascii();
-        let blank = text == " ";
+    fn push(&mut self, column: usize, width: usize, (character, zerowidth): (char, &[char]), color: Rgb, bold: bool, italic: bool) {
+        let ascii = zerowidth.is_empty() && character.is_ascii();
+        let blank = ascii && character == ' ';
+        let text = || {
+            let mut text = String::from(character);
+            text.extend(zerowidth);
+            text
+        };
         if ascii {
             if let Some(index) = self.open {
                 let segment = &mut self.row.segments[index];
@@ -123,9 +131,9 @@ impl RowBuilder {
                     segment.cells += 1;
                     match segment.spans.last_mut() {
                         Some(span) if blank || (span.color == color && span.bold == bold && span.italic == italic) => {
-                            span.text.push_str(&text)
+                            span.text.push(character)
                         }
-                        _ => segment.spans.push(Span { text, color, bold, italic }),
+                        _ => segment.spans.push(Span { text: text(), color, bold, italic }),
                     }
                     return;
                 }
@@ -138,7 +146,7 @@ impl RowBuilder {
                 column,
                 cells: 1,
                 ascii: true,
-                spans: vec![Span { text, color, bold, italic }],
+                spans: vec![Span { text: text(), color, bold, italic }],
             });
             self.open = Some(self.row.segments.len() - 1);
         } else {
@@ -146,7 +154,7 @@ impl RowBuilder {
                 column,
                 cells: width,
                 ascii: false,
-                spans: vec![Span { text, color, bold, italic }],
+                spans: vec![Span { text: text(), color, bold, italic }],
             });
             self.open = None;
         }
@@ -181,7 +189,50 @@ fn push_background(rects: &mut Vec<Rect>, x: f32, y: f32, width: f32, height: f3
     rects.push(Rect { x, y, width, height, color, alpha: 1.0, radius: 0.0 });
 }
 
-pub fn build(term: &Screen, input: &FrameInput) -> Frame {
+#[derive(Default)]
+pub struct FrameCache {
+    signature: Option<Signature>,
+    lines: Vec<CachedLine>,
+    cursor_line: Option<usize>,
+}
+
+#[derive(Default)]
+struct CachedLine {
+    stamp: Option<u64>,
+    backgrounds: Vec<Rect>,
+    decorations: Vec<Rect>,
+    images: Vec<ImageTile>,
+    row: Arc<Row>,
+}
+
+#[derive(PartialEq)]
+struct Signature {
+    colors: [Rgb; 20],
+    cell: CellMetrics,
+    origin: (f32, f32),
+    padding: f32,
+    scale: f32,
+    focused: bool,
+    display_offset: usize,
+    lines: usize,
+    columns: usize,
+    alt_screen: bool,
+    palette: Palette,
+    selection: Option<(Point, Point)>,
+    matches: Vec<Match>,
+    current_match: Option<Match>,
+}
+
+fn theme_colors(theme: &Theme) -> [Rgb; 20] {
+    let mut colors = [theme.background; 20];
+    colors[1] = theme.foreground;
+    colors[2] = theme.cursor;
+    colors[3] = theme.selection;
+    colors[4..].copy_from_slice(&theme.ansi);
+    colors
+}
+
+pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame {
     let theme = input.theme;
     let cell = input.cell;
     let left = input.origin.0 + input.padding;
@@ -198,14 +249,57 @@ pub fn build(term: &Screen, input: &FrameInput) -> Frame {
     let cursor_visible = cursor_shape != CursorShape::Hidden && (!cursor.blinking || !input.focused || input.blink_visible);
     let solid_block = cursor_visible && input.focused && cursor_shape == CursorShape::Block;
 
-    let mut backgrounds = Vec::new();
-    let mut decorations = Vec::new();
-    let mut images: Vec<ImageTile> = Vec::new();
-    let mut last_tile = None;
-    let mut builders: Vec<RowBuilder> = (0..lines).map(|_| RowBuilder::new()).collect();
+    let signature = Signature {
+        colors: theme_colors(theme),
+        cell,
+        origin: input.origin,
+        padding: input.padding,
+        scale: input.scale,
+        focused: input.focused,
+        display_offset: offset,
+        lines,
+        columns: term.columns(),
+        alt_screen: term.mode().alt_screen,
+        palette: *palette,
+        selection: term.selection_range(),
+        matches: input.matches.to_vec(),
+        current_match: input.current_match.cloned(),
+    };
+    if cache.signature.as_ref() != Some(&signature) {
+        for cached in &mut cache.lines {
+            cached.stamp = None;
+        }
+        cache.signature = Some(signature);
+    }
+    cache.lines.resize_with(lines, CachedLine::default);
+    let previous_cursor_line = std::mem::replace(&mut cache.cursor_line, cursor_point.map(|(line, _)| line));
+    let stamps: Vec<Option<u64>> = (0..lines).map(|line| term.line_stamp(line as i32 - offset as i32)).collect();
+    let dirty: Vec<bool> = (0..lines)
+        .map(|line| {
+            stamps[line].is_none()
+                || cache.lines[line].stamp != stamps[line]
+                || Some(line) == previous_cursor_line
+                || Some(line) == cache.cursor_line
+        })
+        .collect();
+    let mut builders: Vec<Option<RowBuilder>> = dirty.iter().map(|&dirty| dirty.then(RowBuilder::new)).collect();
+    for (line, cached) in cache.lines.iter_mut().enumerate() {
+        if dirty[line] {
+            cached.backgrounds.clear();
+            cached.decorations.clear();
+            cached.images.clear();
+        }
+    }
 
-    for visible in content.cells {
+    let mut last_tile = None;
+    let mut cells = content.cells;
+    while let Some(visible) = cells.next() {
         let (line, column) = (visible.line, visible.column);
+        let Some(builder) = builders[line].as_mut() else {
+            cells.skip_rest_of_line();
+            continue;
+        };
+        let cached = &mut cache.lines[line];
         let grid_cell = visible.cell;
         if grid_cell.is_spacer() {
             continue;
@@ -240,36 +334,38 @@ pub fn build(term: &Screen, input: &FrameInput) -> Frame {
         if let Some((id, row)) = grid_cell.hyperlink().and_then(|link| parse_image_uri(link.uri())) {
             if last_tile != Some((line, id, row)) {
                 last_tile = Some((line, id, row));
-                images.push(ImageTile { id, row, x, y });
+                cached.images.push(ImageTile { id, row, x, y });
             }
         }
         if background != theme.background {
-            push_background(&mut backgrounds, x, y, cell_width, cell.height, background);
+            push_background(&mut cached.backgrounds, x, y, cell_width, cell.height, background);
         }
         if grid_cell.underlined() {
             let color = grid_cell.underline_color().map(|color| resolve(color, palette, theme)).unwrap_or(foreground);
             let top = y + cell.height - thickness * 2.0;
-            decorations.push(Rect { x, y: top, width: cell_width, height: thickness, color, alpha: 1.0, radius: 0.0 });
+            cached.decorations.push(Rect { x, y: top, width: cell_width, height: thickness, color, alpha: 1.0, radius: 0.0 });
             if grid_cell.double_underline() {
-                decorations.push(Rect { x, y: top - thickness * 2.0, width: cell_width, height: thickness, color, alpha: 1.0, radius: 0.0 });
+                cached.decorations.push(Rect { x, y: top - thickness * 2.0, width: cell_width, height: thickness, color, alpha: 1.0, radius: 0.0 });
             }
         }
         if grid_cell.strikeout() {
             let top = y + (cell.height * 0.55).round();
-            decorations.push(Rect { x, y: top, width: cell_width, height: thickness, color: foreground, alpha: 1.0, radius: 0.0 });
+            cached.decorations.push(Rect { x, y: top, width: cell_width, height: thickness, color: foreground, alpha: 1.0, radius: 0.0 });
         }
 
         let character = grid_cell.character();
-        let mut text = if grid_cell.hidden() || character == '\0' || character == '\t' {
-            " ".to_string()
-        } else {
-            character.to_string()
-        };
-        text.extend(grid_cell.zerowidth().iter());
-        builders[line].push(column, width, text, foreground, grid_cell.bold(), grid_cell.italic());
+        let character = if grid_cell.hidden() || character == '\0' || character == '\t' { ' ' } else { character };
+        builder.push(column, width, (character, grid_cell.zerowidth()), foreground, grid_cell.bold(), grid_cell.italic());
+    }
+    for (line, builder) in builders.into_iter().enumerate() {
+        if let Some(builder) = builder {
+            let cached = &mut cache.lines[line];
+            cached.row = Arc::new(builder.finish());
+            cached.stamp = stamps[line];
+        }
     }
 
-    let mut rects = backgrounds;
+    let mut rects: Vec<Rect> = cache.lines.iter().flat_map(|cached| cached.backgrounds.iter().copied()).collect();
     if input.shell.has_failures() {
         let first_line = -(offset as i32);
         let last_line = lines as i32 - 1 - offset as i32;
@@ -302,12 +398,12 @@ pub fn build(term: &Screen, input: &FrameInput) -> Frame {
             CursorShape::Block | CursorShape::Hidden => {}
         }
     }
-    rects.extend(decorations);
+    rects.extend(cache.lines.iter().flat_map(|cached| cached.decorations.iter().copied()));
 
     Frame {
         rects,
-        images,
-        rows: builders.into_iter().map(RowBuilder::finish).collect(),
+        images: cache.lines.iter().flat_map(|cached| cached.images.iter().copied()).collect(),
+        rows: cache.lines.iter().map(|cached| cached.row.clone()).collect(),
         cursor_blinks: cursor.blinking && cursor_shape != CursorShape::Hidden,
         cursor: cursor_point,
         text_origin: (left, top),
@@ -324,7 +420,7 @@ mod tests {
         let color = Rgb::new(1, 2, 3);
         let mut builder = RowBuilder::new();
         for (column, character) in "ls  -la   ".chars().enumerate() {
-            builder.push(column, 1, character.to_string(), color, false, false);
+            builder.push(column, 1, (character, &[]), color, false, false);
         }
         let row = builder.finish();
         assert_eq!(row.segments.len(), 1);
@@ -336,9 +432,9 @@ mod tests {
     fn non_ascii_cells_get_their_own_segment() {
         let color = Rgb::new(1, 2, 3);
         let mut builder = RowBuilder::new();
-        builder.push(0, 1, "a".into(), color, false, false);
-        builder.push(1, 2, "界".into(), color, false, false);
-        builder.push(3, 1, "b".into(), color, false, false);
+        builder.push(0, 1, ('a', &[]), color, false, false);
+        builder.push(1, 2, ('界', &[]), color, false, false);
+        builder.push(3, 1, ('b', &[]), color, false, false);
         let row = builder.finish();
         let columns: Vec<_> = row.segments.iter().map(|segment| segment.column).collect();
         assert_eq!(columns, vec![0, 1, 3]);
@@ -348,11 +444,60 @@ mod tests {
     #[test]
     fn style_changes_split_spans_inside_a_run() {
         let mut builder = RowBuilder::new();
-        builder.push(0, 1, "a".into(), Rgb::new(1, 1, 1), false, false);
-        builder.push(1, 1, "b".into(), Rgb::new(2, 2, 2), true, false);
+        builder.push(0, 1, ('a', &[]), Rgb::new(1, 1, 1), false, false);
+        builder.push(1, 1, ('b', &[]), Rgb::new(2, 2, 2), true, false);
         let row = builder.finish();
         assert_eq!(row.segments.len(), 1);
         assert_eq!(row.segments[0].spans.len(), 2);
+    }
+
+    fn random_bytes(seed: &mut u64) -> Vec<u8> {
+        const PIECES: [&str; 18] = [
+            "word ", "\x1b[31mred\x1b[0m ", "\x1b[1;4mbold\x1b[0m", "日本", "e\u{301}", "\r\n", "\n", "\r", "\x1b[2;5H", "\x1b[K",
+            "\x1b[2J", "\x1b[3;6r", "\x1b[r", "\x1bM", "\x1b[2L", "\x1b[?25l", "\x1b[?25h", "\x1b[44m  \x1b[0m",
+        ];
+        let mut output = Vec::new();
+        for _ in 0..1 + *seed % 12 {
+            *seed ^= *seed << 13;
+            *seed ^= *seed >> 7;
+            *seed ^= *seed << 17;
+            output.extend_from_slice(PIECES[(*seed % PIECES.len() as u64) as usize].as_bytes());
+        }
+        output
+    }
+
+    #[test]
+    fn cached_frames_match_frames_built_from_scratch() {
+        use crate::emulator::{Emulator, Engine, GridSize, Scroll, Settings};
+        let themes = builtin_themes();
+        let shell = ShellState::default();
+        let settings = Settings { engine: Engine::Brisa, scrollback: 20, ..Settings::default() };
+        let emulator = Emulator::new(&settings, GridSize { columns: 12, lines: 6, cell_width: 8.0, cell_height: 16.0 }, |_| {});
+        let mut cache = FrameCache::default();
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        for step in 0..3_000 {
+            let bytes = random_bytes(&mut seed);
+            emulator.feed(&bytes);
+            if seed.is_multiple_of(9) {
+                emulator.lock().scroll(if seed.is_multiple_of(2) { Scroll::Delta(2) } else { Scroll::Bottom });
+            }
+            let input = FrameInput {
+                theme: &themes[(seed % 2) as usize],
+                cell: CellMetrics { width: 8.0, height: 16.0, font_size: 13.0 },
+                origin: (0.0, 0.0),
+                padding: 4.0,
+                scale: 1.0,
+                focused: !seed.is_multiple_of(5),
+                blink_visible: !seed.is_multiple_of(3),
+                shell: &shell,
+                matches: &[],
+                current_match: None,
+            };
+            let screen = emulator.lock();
+            let cached = build(&screen, &input, &mut cache);
+            let fresh = build(&screen, &input, &mut FrameCache::default());
+            assert_eq!(cached, fresh, "step {step} after {:?}", String::from_utf8_lossy(&bytes));
+        }
     }
 
     #[test]

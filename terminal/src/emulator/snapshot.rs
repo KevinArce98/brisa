@@ -3,7 +3,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::emulator::vt::Terminal;
-use crate::emulator::{Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Settings};
+use crate::emulator::{Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Scroll, Settings};
+
+const ALACRITTY: Settings = Settings {
+    scrollback: 10_000,
+    cursor_shape: CursorShape::Block,
+    cursor_blinks: false,
+    clipboard_read: false,
+    engine: crate::emulator::Engine::Alacritty,
+};
 
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vt");
 const UPDATE_VARIABLE: &str = "BRISA_UPDATE_SNAPSHOTS";
@@ -294,7 +302,7 @@ impl Engine for Alacritty {
         let size = Arc::new(Mutex::new(grid(columns, lines)));
         let recorded = events.clone();
         let current_size = size.clone();
-        let emulator = Emulator::new(&Settings::default(), grid(columns, lines), move |event| {
+        let emulator = Emulator::new(&ALACRITTY, grid(columns, lines), move |event| {
             let size = *current_size.lock().unwrap();
             if let Some(line) = describe(event, size) {
                 recorded.lock().unwrap().push(line);
@@ -737,6 +745,42 @@ fn minimized(mut case: Case) -> Case {
     case
 }
 
+fn unique_styles(bytes: &mut Vec<u8>, seed: u32, count: u32) {
+    for index in 0..count {
+        let color = (seed + index).wrapping_mul(2_654_435_761);
+        let (red, green, blue) = (color >> 24, (color >> 16) & 0xff, (color >> 8) & 0xff);
+        bytes.extend(format!("\x1b]8;;https://example.com/{seed}/{index}\x1b\\").bytes());
+        bytes.extend(format!("\x1b[38;2;{red};{green};{blue}m\x1b[48;5;{}mw", index % 256).bytes());
+        bytes.extend(b"\x1b[0m\x1b]8;;\x1b\\");
+        if index % 7 == 0 {
+            bytes.extend(b"\r\n");
+        }
+    }
+}
+
+#[test]
+fn native_core_matches_alacritty_after_style_compaction() {
+    let mut first = b"\x1b[1;38;2;1;2;3m\x1b7\x1b[0m\x1b]8;id=kept;https://example.com/kept\x1b\\\x1b[4;48;2;9;8;7mkept\x1b[K".to_vec();
+    first.extend(b"\x1b]8;;\x1b\\\x1b[0m\r\n");
+    unique_styles(&mut first, 0, 6_000);
+    first.extend(b"\x1b[2J\x1b[3J\x1b[H\x1b[7;38;5;200mstill here\x1b[0m\r\n");
+    unique_styles(&mut first, 6_000, 6_000);
+    let mut second = b"\x1b[?1049h\x1b[3;38;2;200;100;50malt\x1b[0m\r\n".to_vec();
+    unique_styles(&mut second, 12_000, 9_000);
+    second.extend(b"\x1b[?1049l\x1b8z\x1b[0m\r\n");
+    unique_styles(&mut second, 21_000, 30);
+    let case = Case {
+        name: "style-compaction".to_string(),
+        path: PathBuf::new(),
+        columns: 20,
+        lines: 6,
+        steps: vec![Step::Bytes(first), Step::Resize(24, 5), Step::Bytes(second)],
+    };
+    let (expected, actual) = comparable(&case);
+    assert!(expected == actual, "style compaction changed the screen: {}", first_difference(&expected, &actual));
+    assert_eq!(run::<Native>(&case, usize::MAX), run::<Native>(&case, 1));
+}
+
 #[test]
 fn native_core_matches_alacritty_on_generated_input() {
     let cases: u64 = std::env::var("BRISA_GENERATED_CASES").ok().and_then(|value| value.parse().ok()).unwrap_or(400);
@@ -756,4 +800,258 @@ fn native_core_matches_alacritty_on_generated_input() {
         }
     }
     assert!(failures.is_empty(), "{} generated case(s) differ:\n{}", failures.len(), failures.iter().take(5).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+fn viewport_output(random: &mut Random) -> Vec<u8> {
+    const PIECES: [&str; 12] =
+        ["word ", "longer text ", "日本", "🚀", "e\u{301}", "\r\n", "\r\n", "\n", "\x1b[2J", "\x1b[3J", "\x1b[?1049h", "\x1b[?1049l"];
+    let mut output = Vec::new();
+    for _ in 0..random.below(80) {
+        let piece = random.pick(&PIECES);
+        if piece.starts_with('\x1b') && random.below(4) != 0 {
+            continue;
+        }
+        output.extend_from_slice(piece.as_bytes());
+    }
+    output
+}
+
+#[test]
+fn native_core_viewport_matches_alacritty() {
+    let scrolls = [Scroll::Delta(1), Scroll::Delta(-1), Scroll::Delta(7), Scroll::Delta(-4), Scroll::PageUp, Scroll::PageDown, Scroll::Top, Scroll::Bottom];
+    let mut scrolled_steps = 0;
+    for seed in 0..300u64 {
+        let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+        let (mut columns, mut lines) = (2 + random.below(20), 1 + random.below(8));
+        let settings = Settings { scrollback: random.below(40), ..ALACRITTY };
+        let emulator = Emulator::new(&settings, grid(columns, lines), |_| {});
+        let mut parser = Parser::default();
+        let mut terminal = Terminal::new(&settings, grid(columns, lines));
+        let mut log = format!("seed {seed}, {columns}x{lines}, scrollback {}", settings.scrollback);
+        for step in 0..60 {
+            match random.below(5) {
+                0 | 1 => {
+                    let bytes = viewport_output(&mut random);
+                    let _ = write!(log, "\n  feed {:?}", String::from_utf8_lossy(&bytes));
+                    parser.advance(&emulator, &bytes);
+                    terminal.advance(&bytes);
+                }
+                2 => {
+                    let scroll = *random.pick(&scrolls);
+                    let _ = write!(log, "\n  scroll {scroll:?}");
+                    emulator.lock().scroll(scroll);
+                    terminal.scroll_display(scroll);
+                }
+                3 => {
+                    let line = terminal.topmost_line() + random.below((terminal.bottommost_line() - terminal.topmost_line() + 1) as usize) as i32;
+                    let _ = write!(log, "\n  scroll to line {line}");
+                    emulator.lock().scroll_to(Point::new(line, 0));
+                    terminal.scroll_to_point(Point::new(line, 0));
+                }
+                _ => {
+                    if random.below(2) == 0 {
+                        columns = 2 + random.below(20);
+                    } else {
+                        lines = 1 + random.below(8);
+                    }
+                    let _ = write!(log, "\n  resize {columns}x{lines}");
+                    parser.flush(&emulator);
+                    emulator.resize(grid(columns, lines));
+                    terminal.resize(grid(columns, lines));
+                }
+            }
+            let expected = emulator.lock().display_offset();
+            let actual = terminal.display_offset();
+            assert_eq!(expected, actual, "display offset differs after step {step}\n{log}");
+            scrolled_steps += usize::from(actual > 0);
+        }
+        parser.flush(&emulator);
+        let expected = render(&emulator.lock(), &[]);
+        let actual = render(&terminal, &[]);
+        assert!(expected == actual, "screens differ: {}\n{log}", first_difference(&expected, &actual));
+    }
+    assert!(scrolled_steps > 1_000, "only {scrolled_steps} steps had a scrolled view");
+}
+
+fn rendered(screen: &Screen) -> String {
+    let mut output = String::new();
+    let content = screen.renderable();
+    let _ = writeln!(output, "cursor {:?} offset {}", content.cursor, content.display_offset);
+    for index in 0..Palette::SIZE {
+        if let Some(color) = content.palette.get(index) {
+            let _ = writeln!(output, "palette {index} {color:?}");
+        }
+    }
+    for visible in content.cells {
+        let cell = visible.cell;
+        let _ = writeln!(
+            output,
+            "{:?} {}:{} {:?}{:?} fg {:?} bg {:?} ul {:?} link {:?} {}{}{}{}{}{}{}{}{}{}{} {}",
+            visible.point,
+            visible.line,
+            visible.column,
+            cell.character(),
+            cell.zerowidth(),
+            cell.foreground(),
+            cell.background(),
+            cell.underline_color(),
+            cell.hyperlink().map(|link| link.uri().to_string()),
+            u8::from(cell.is_wide()),
+            u8::from(cell.is_spacer()),
+            u8::from(cell.wraps()),
+            u8::from(cell.bold()),
+            u8::from(cell.italic()),
+            u8::from(cell.dim()),
+            u8::from(cell.inverse()),
+            u8::from(cell.hidden()),
+            u8::from(cell.underlined()),
+            u8::from(cell.double_underline()),
+            u8::from(cell.strikeout()),
+            visible.selected,
+        );
+    }
+    output
+}
+
+#[test]
+fn native_facade_renders_like_alacritty() {
+    let native = Settings { engine: crate::emulator::Engine::Brisa, ..Settings::default() };
+    for seed in 0..400u64 {
+        let case = generated_case(seed);
+        let alacritty = Emulator::new(&ALACRITTY, grid(case.columns, case.lines), |_| {});
+        let brisa = Emulator::new(&native, grid(case.columns, case.lines), |_| {});
+        let mut parser = Parser::default();
+        let mut native_parser = Parser::default();
+        for step in &case.steps {
+            match step {
+                Step::Bytes(bytes) => {
+                    parser.advance(&alacritty, bytes);
+                    native_parser.advance(&brisa, bytes);
+                }
+                Step::Resize(columns, lines) => {
+                    parser.flush(&alacritty);
+                    alacritty.resize(grid(*columns, *lines));
+                    brisa.resize(grid(*columns, *lines));
+                }
+            }
+        }
+        parser.flush(&alacritty);
+        for scroll in [Scroll::Bottom, Scroll::PageUp, Scroll::Delta(-1)] {
+            alacritty.lock().scroll(scroll);
+            brisa.lock().scroll(scroll);
+            let expected = rendered(&alacritty.lock());
+            let actual = rendered(&brisa.lock());
+            assert!(expected == actual, "{} renders differently after {scroll:?}: {}\n    input: {}", case.name, first_difference(&expected, &actual), escaped(&case));
+        }
+    }
+}
+
+#[test]
+fn native_selection_follows_output_like_alacritty() {
+    use crate::emulator::{SelectionKind, Side};
+    let native = Settings { engine: crate::emulator::Engine::Brisa, ..Settings::default() };
+    let kinds = [SelectionKind::Simple, SelectionKind::Word, SelectionKind::Lines];
+    let mut kept = 0;
+    for seed in 0..1_000u64 {
+        let case = generated_case(seed);
+        let mut random = Random(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
+        let alacritty = Emulator::new(&ALACRITTY, grid(case.columns, case.lines), |_| {});
+        let brisa = Emulator::new(&native, grid(case.columns, case.lines), |_| {});
+        let mut parser = Parser::default();
+        let mut native_parser = Parser::default();
+        let mut log = String::new();
+        for step in &case.steps {
+            if random.below(3) == 0 {
+                let screen = brisa.lock();
+                let span = (screen.bottommost_line() - screen.topmost_line() + 1) as usize;
+                let mut point = || Point::new(screen.topmost_line() + random.below(span) as i32, random.below(screen.columns()));
+                let (start, end) = (point(), point());
+                drop(screen);
+                let kind = *random.pick(&kinds);
+                let sides = [Side::Left, Side::Right];
+                let (first, second) = (*random.pick(&sides), *random.pick(&sides));
+                let _ = write!(log, "\n  select {kind:?} {start:?} {first:?} to {end:?} {second:?}");
+                for emulator in [&alacritty, &brisa] {
+                    let mut screen = emulator.lock();
+                    screen.select(kind, start, first);
+                    screen.extend_selection(end, second);
+                }
+            }
+            match step {
+                Step::Bytes(bytes) => {
+                    let _ = write!(log, "\n  feed {}", bytes.escape_ascii());
+                    parser.advance(&alacritty, bytes);
+                    native_parser.advance(&brisa, bytes);
+                }
+                Step::Resize(columns, lines) => {
+                    let _ = write!(log, "\n  resize {columns}x{lines}");
+                    parser.flush(&alacritty);
+                    alacritty.resize(grid(*columns, *lines));
+                    brisa.resize(grid(*columns, *lines));
+                }
+            }
+            parser.flush(&alacritty);
+            let observe = |emulator: &Emulator| {
+                let screen = emulator.lock();
+                (screen.has_selection(), screen.selection_text(), screen.selection_range(), rendered(&screen))
+            };
+            let Ok(expected) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| observe(&alacritty))) else { break };
+            let actual = observe(&brisa);
+            assert_eq!(expected.0, actual.0, "{}: selection kept differs{log}", case.name);
+            assert_eq!(expected.1, actual.1, "{}: selection text differs{log}", case.name);
+            assert_eq!(expected.2, actual.2, "{}: selection range differs{log}", case.name);
+            kept += usize::from(actual.0);
+            assert!(expected.3 == actual.3, "{}: selected cells differ: {}{log}", case.name, first_difference(&expected.3, &actual.3));
+        }
+    }
+    assert!(kept > 1_000, "only {kept} steps kept a selection");
+}
+
+#[test]
+fn native_facade_searches_like_alacritty() {
+    use crate::emulator::Regex;
+    let native = Settings { engine: crate::emulator::Engine::Brisa, ..Settings::default() };
+    let patterns = ["a", "[0-9]+", "\\w+", "x|y", "^.", "Ab"];
+    for seed in 0..300u64 {
+        let case = generated_case(seed);
+        let alacritty = Emulator::new(&ALACRITTY, grid(case.columns, case.lines), |_| {});
+        let brisa = Emulator::new(&native, grid(case.columns, case.lines), |_| {});
+        let mut parser = Parser::default();
+        for step in &case.steps {
+            match step {
+                Step::Bytes(bytes) => {
+                    parser.advance(&alacritty, bytes);
+                    brisa.feed(bytes);
+                }
+                Step::Resize(columns, lines) => {
+                    parser.flush(&alacritty);
+                    alacritty.resize(grid(*columns, *lines));
+                    brisa.resize(grid(*columns, *lines));
+                }
+            }
+        }
+        parser.flush(&alacritty);
+        let (expected, actual) = (alacritty.lock(), brisa.lock());
+        if expected.topmost_line() != actual.topmost_line() || has_wide_cells(&actual) {
+            continue;
+        }
+        for pattern in patterns {
+            let (mut first, mut second) = (Regex::new(pattern).unwrap(), Regex::new(pattern).unwrap());
+            let origin = Point::new(actual.bottommost_line(), actual.last_column());
+            for upward in [true, false] {
+                let found = (expected.search(&mut first, origin, upward), actual.search(&mut second, origin, upward));
+                assert_eq!(found.0, found.1, "{} {pattern:?} upward {upward}: {}", case.name, escaped(&case));
+            }
+            let start = Point::new(actual.topmost_line(), 0);
+            let all = (expected.matches(&mut first, start, origin).collect::<Vec<_>>(), actual.matches(&mut second, start, origin).collect::<Vec<_>>());
+            assert_eq!(all.0, all.1, "{} {pattern:?} matches: {}", case.name, escaped(&case));
+            assert_eq!(expected.next_point(origin), actual.next_point(origin));
+            assert_eq!(expected.previous_point(start), actual.previous_point(start));
+        }
+    }
+}
+
+fn has_wide_cells(screen: &Screen) -> bool {
+    (screen.topmost_line()..=screen.bottommost_line())
+        .any(|line| (0..screen.columns()).any(|column| screen.cell(Point::new(line, column)).is_wide()))
 }

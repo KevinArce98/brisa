@@ -213,6 +213,7 @@ pub struct Config {
     pub restore_scrollback: bool,
     pub check_for_updates: bool,
     pub beta_updates: Option<bool>,
+    pub engine: crate::emulator::Engine,
 }
 
 impl Default for Config {
@@ -261,6 +262,7 @@ impl Default for Config {
             restore_scrollback: true,
             check_for_updates: true,
             beta_updates: None,
+            engine: crate::emulator::Engine::Brisa,
         }
     }
 }
@@ -518,6 +520,11 @@ impl Config {
         }
         if let Some(value) = flag("clipboard_read") {
             config.clipboard_read = value;
+        }
+        match text("engine").as_deref() {
+            Some("brisa") => config.engine = crate::emulator::Engine::Brisa,
+            Some("alacritty") => config.engine = crate::emulator::Engine::Alacritty,
+            _ => {}
         }
         if let Some(value) = flag("confirm_risky_paste") {
             config.confirm_risky_paste = value;

@@ -114,8 +114,9 @@ fn printable_ascii_prefix(bytes: &[u8]) -> usize {
         let word = u64::from_le_bytes(chunk.try_into().unwrap_or([0; 8]));
         let below_space = word.wrapping_sub(LOW) & !word & HIGH;
         let delete_or_above = (word.wrapping_add(ONES) | word) & HIGH;
-        if below_space | delete_or_above != 0 {
-            break;
+        let stops = below_space | delete_or_above;
+        if stops != 0 {
+            return index + (stops.trailing_zeros() / 8) as usize;
         }
         index += 8;
     }
@@ -123,6 +124,21 @@ fn printable_ascii_prefix(bytes: &[u8]) -> usize {
         index += 1;
     }
     index
+}
+
+fn decode_utf8(bytes: &[u8]) -> Option<(char, usize)> {
+    let continuation = |index: usize| bytes.get(index).filter(|&&byte| byte & 0xc0 == 0x80).map(|&byte| (byte & 0x3f) as u32);
+    let first = bytes[0] as u32;
+    let (code, length, minimum) = match first {
+        0xc2..=0xdf => ((first & 0x1f) << 6 | continuation(1)?, 2, 0xa0),
+        0xe0..=0xef => ((first & 0x0f) << 12 | continuation(1)? << 6 | continuation(2)?, 3, 0x800),
+        0xf0..=0xf4 => ((first & 0x07) << 18 | continuation(1)? << 12 | continuation(2)? << 6 | continuation(3)?, 4, 0x10000),
+        _ => return None,
+    };
+    if code < minimum {
+        return None;
+    }
+    char::from_u32(code).map(|character| (character, length))
 }
 
 fn dispatch_text<P: Perform>(performer: &mut P, text: &str) {
@@ -193,7 +209,12 @@ impl Parser {
                 self.reset_params();
                 if bytes.get(index + 1) == Some(&b'[') {
                     self.state = State::CsiEntry;
-                    return index + 2;
+                    index += 2;
+                    index += self.advance_csi_params(performer, &bytes[index..]);
+                    if self.state == State::Ground {
+                        continue;
+                    }
+                    return index;
                 }
                 self.state = State::Escape;
                 return index + 1;
@@ -205,6 +226,11 @@ impl Parser {
                     performer.execute(byte);
                 }
                 index += 1;
+                continue;
+            }
+            if let Some((character, length)) = decode_utf8(&bytes[index..]) {
+                performer.print(character);
+                index += length;
                 continue;
             }
             let end = bytes[index..].iter().position(|&byte| byte < 0x80).map_or(bytes.len(), |offset| index + offset);
@@ -551,11 +577,7 @@ impl Parser {
     }
 
     fn param_digit(&mut self, byte: u8) {
-        if self.params.is_full() {
-            self.ignoring = true;
-        } else {
-            self.param = self.param.saturating_mul(10).saturating_add((byte - b'0') as u16);
-        }
+        self.param = self.param.saturating_mul(10).saturating_add((byte - b'0') as u16);
     }
 
     fn osc_put_param(&mut self) {

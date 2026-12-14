@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use crate::blocks::ShellState;
 use crate::config::builtin_themes;
 use crate::emulator::vt::Terminal;
-use crate::emulator::{Emulator, GridSize, Parser, Settings};
-use crate::frame::{self, CellMetrics, FrameInput};
+use crate::emulator::{Emulator, Engine, GridSize, Parser, Settings};
+use crate::frame::{self, CellMetrics, FrameCache, FrameInput};
 
 const WORDS: [&str; 17] = [
     "build",
@@ -30,6 +30,13 @@ const WORDS: [&str; 17] = [
     "hit",
 ];
 const COLORS: [u8; 7] = [31, 32, 33, 34, 35, 36, 90];
+const ALACRITTY: Settings = Settings {
+    scrollback: 10_000,
+    cursor_shape: crate::emulator::CursorShape::Block,
+    cursor_blinks: false,
+    clipboard_read: false,
+    engine: Engine::Alacritty,
+};
 const PLAIN_LINES: usize = 400_000;
 const COLORED_LINES: usize = 200_000;
 const READ_CHUNK: usize = 64 * 1024;
@@ -154,6 +161,55 @@ fn full_width_output(columns: usize, rows: usize, colored: bool) -> Vec<u8> {
     output.into_bytes()
 }
 
+const UNICODE_WORDS: [&str; 12] =
+    ["café", "naïve", "错误", "日本語", "한국어", "✅", "🚀", "│", "─", "→", "Ünïcödé", "ok"];
+const UNICODE_LINES: usize = 200_000;
+const TUI_FRAMES: usize = 3_000;
+
+fn unicode_output() -> Vec<u8> {
+    let mut random = Random(7);
+    let mut output = String::with_capacity(UNICODE_LINES * 90);
+    for index in 0..UNICODE_LINES {
+        let _ = write!(output, "{index:07}");
+        for _ in 0..10 {
+            output.push(' ');
+            output.push_str(random.pick(&UNICODE_WORDS));
+            output.push(' ');
+            output.push_str(random.pick(&WORDS));
+        }
+        output.push_str("\r\n");
+    }
+    output.into_bytes()
+}
+
+fn tui_output() -> Vec<u8> {
+    let mut random = Random(7);
+    let mut output = String::new();
+    for frame in 0..TUI_FRAMES {
+        output.push_str("\x1b[?25l\x1b[H");
+        for row in 0..PARSE_LINES {
+            let _ = write!(output, "\x1b[{};1H\x1b[7m{:>5}\x1b[0m ", row + 1, frame + row);
+            let mut width = 6;
+            while width + 12 < PARSE_COLUMNS {
+                let color = random.pick(&COLORS);
+                let word = random.pick(&WORDS);
+                let _ = write!(output, "\x1b[{color}m{word:<11}\x1b[0m ");
+                width += 12;
+            }
+            output.push_str("\x1b[K");
+        }
+        let _ = write!(output, "\x1b[{};{}H\x1b[?25h", PARSE_LINES, PARSE_COLUMNS / 2);
+    }
+    output.into_bytes()
+}
+
+fn region_output() -> Vec<u8> {
+    let mut output = format!("\x1b[2;{}r\x1b[{};1H", PARSE_LINES - 1, PARSE_LINES - 1).into_bytes();
+    output.extend(plain_output("\r\n"));
+    output.extend_from_slice(b"\x1b[r");
+    output
+}
+
 fn grid(columns: usize, lines: usize) -> GridSize {
     GridSize { columns, lines, cell_width: 8.0, cell_height: 16.0 }
 }
@@ -181,7 +237,7 @@ fn report_throughput(label: &str, bytes: usize, timing: Timing) {
 }
 
 fn parse_once(output: &[u8]) -> Duration {
-    let emulator = Emulator::new(&Settings::default(), grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
+    let emulator = Emulator::new(&ALACRITTY, grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
     let mut parser = Parser::default();
     let start = Instant::now();
     for chunk in output.chunks(READ_CHUNK) {
@@ -215,6 +271,107 @@ fn native_parse_plain() {
 fn native_parse_colored() {
     let output = colored_output("\r\n");
     report_throughput("native colored", output.len(), measure(PARSE_RUNS, || native_parse_once(&output)));
+}
+
+fn compare_engines(label: &str, output: &[u8]) {
+    let alacritty = measure(PARSE_RUNS, || {
+        let emulator = Emulator::new(&ALACRITTY, grid(PARSE_COLUMNS, PARSE_LINES), |_| {});
+        let mut parser = Parser::default();
+        let start = Instant::now();
+        for chunk in output.chunks(READ_CHUNK) {
+            parser.advance(&emulator, chunk);
+        }
+        let elapsed = start.elapsed();
+        black_box(emulator.lock().cursor_point());
+        elapsed
+    });
+    report_throughput(&format!("parse {label}"), output.len(), alacritty);
+    let native = measure(PARSE_RUNS, || {
+        let mut terminal = Terminal::new(&Settings::default(), grid(PARSE_COLUMNS, PARSE_LINES));
+        let start = Instant::now();
+        for chunk in output.chunks(READ_CHUNK) {
+            terminal.advance(chunk);
+        }
+        let elapsed = start.elapsed();
+        black_box(terminal.cursor_point());
+        elapsed
+    });
+    report_throughput(&format!("native {label}"), output.len(), native);
+}
+
+fn truecolor_output(columns: usize, rows: usize) -> Vec<u8> {
+    let mut random = Random(7);
+    let mut output = String::new();
+    for _ in 0..rows {
+        let mut width = 0;
+        while width < columns {
+            let word = random.pick(&WORDS);
+            let visible = &word[..word.len().min(columns - width)];
+            let color = random.next();
+            let _ = write!(output, "\x1b[38;2;{};{};{}m{visible}\x1b[0m", color as u8, (color >> 8) as u8, (color >> 16) as u8);
+            width += visible.len();
+            if width < columns {
+                output.push(' ');
+                width += 1;
+            }
+        }
+        output.push_str("\r\n");
+    }
+    output.into_bytes()
+}
+
+#[test]
+#[ignore]
+fn truecolor_memory() {
+    let rows = 5 * (Settings::default().scrollback + MEMORY_LINES);
+    let output = truecolor_output(MEMORY_COLUMNS, rows);
+    let report = |label: &str, bytes: usize| {
+        println!(
+            "{label:<18} {MEMORY_COLUMNS}x{MEMORY_LINES} + {} scrollback   {:.1} MB of RGB words   full {:.1} MB",
+            Settings::default().scrollback,
+            output.len() as f64 / 1_000_000.0,
+            bytes as f64 / 1_000_000.0
+        );
+    };
+    let before = live_bytes();
+    let mut parser = Parser::default();
+    let emulator = Emulator::new(&ALACRITTY, grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
+    for chunk in output.chunks(READ_CHUNK) {
+        parser.advance(&emulator, chunk);
+    }
+    report("memory truecolor", live_bytes().saturating_sub(before));
+    drop(emulator);
+    drop(parser);
+    let before = live_bytes();
+    let mut terminal = Terminal::new(&Settings::default(), grid(MEMORY_COLUMNS, MEMORY_LINES));
+    for chunk in output.chunks(READ_CHUNK) {
+        terminal.advance(chunk);
+    }
+    report("native truecolor", live_bytes().saturating_sub(before));
+}
+
+#[test]
+#[ignore]
+fn truecolor() {
+    compare_engines("truecolor", &truecolor_output(PARSE_COLUMNS, COLORED_LINES / 2));
+}
+
+#[test]
+#[ignore]
+fn unicode() {
+    compare_engines("unicode", &unicode_output());
+}
+
+#[test]
+#[ignore]
+fn tui() {
+    compare_engines("tui", &tui_output());
+}
+
+#[test]
+#[ignore]
+fn scroll_region() {
+    compare_engines("region", &region_output());
 }
 
 fn report_native_memory(label: &str, colored: bool) {
@@ -264,7 +421,7 @@ fn report_pane_memory(label: &str, colored: bool) {
     let before = live_bytes();
     let mut parser = Parser::default();
     let parser_bytes = live_bytes().saturating_sub(before);
-    let emulator = Emulator::new(&Settings::default(), grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
+    let emulator = Emulator::new(&ALACRITTY, grid(MEMORY_COLUMNS, MEMORY_LINES), |_| {});
     let empty = live_bytes().saturating_sub(before);
     for chunk in output.chunks(READ_CHUNK) {
         parser.advance(&emulator, chunk);
@@ -288,8 +445,8 @@ fn pane_memory() {
     report_pane_memory("memory colored", true);
 }
 
-fn report_frame_build(label: &str, colored: bool) {
-    let emulator = Emulator::new(&Settings::default(), grid(FRAME_COLUMNS, FRAME_LINES), |_| {});
+fn report_frame_build(label: &str, colored: bool, engine: Engine) {
+    let emulator = Emulator::new(&Settings { engine, ..Settings::default() }, grid(FRAME_COLUMNS, FRAME_LINES), |_| {});
     emulator.feed(&full_width_output(FRAME_COLUMNS, FRAME_LINES * 2, colored));
     let themes = builtin_themes();
     let shell = ShellState::default();
@@ -308,21 +465,39 @@ fn report_frame_build(label: &str, colored: bool) {
     let screen = emulator.lock();
     let timing = measure(FRAME_RUNS, || {
         let start = Instant::now();
-        black_box(frame::build(&screen, &input));
+        black_box(frame::build(&screen, &input, &mut FrameCache::default()));
+        start.elapsed()
+    });
+    let mut cache = FrameCache::default();
+    let mut focused = true;
+    let redrawn = measure(FRAME_RUNS, || {
+        focused = !focused;
+        let input = FrameInput { focused, ..input };
+        let start = Instant::now();
+        black_box(frame::build(&screen, &input, &mut cache));
+        start.elapsed()
+    });
+    let unchanged = measure(FRAME_RUNS, || {
+        let start = Instant::now();
+        black_box(frame::build(&screen, &input, &mut cache));
         start.elapsed()
     });
     println!(
-        "{label:<18} {FRAME_COLUMNS}x{FRAME_LINES}   best {:.0} µs   median {:.0} µs",
+        "{label:<18} {FRAME_COLUMNS}x{FRAME_LINES}   best {:.0} µs   median {:.0} µs   redrawn {:.0} µs   unchanged {:.0} µs",
         timing.best.as_secs_f64() * 1_000_000.0,
-        timing.median.as_secs_f64() * 1_000_000.0
+        timing.median.as_secs_f64() * 1_000_000.0,
+        redrawn.median.as_secs_f64() * 1_000_000.0,
+        unchanged.median.as_secs_f64() * 1_000_000.0
     );
 }
 
 #[test]
 #[ignore]
 fn frame_build() {
-    report_frame_build("frame plain", false);
-    report_frame_build("frame colored", true);
+    report_frame_build("frame plain", false, Engine::Alacritty);
+    report_frame_build("frame colored", true, Engine::Alacritty);
+    report_frame_build("native frame plain", false, Engine::Brisa);
+    report_frame_build("native frame color", true, Engine::Brisa);
 }
 
 #[cfg(unix)]
@@ -334,7 +509,7 @@ mod pty {
     use std::time::{Duration, Instant};
 
     use super::{PARSE_COLUMNS, PARSE_LINES, colored_output, grid, measure, plain_output, report_throughput};
-    use crate::emulator::{Command, Emulator, Event, Settings};
+    use crate::emulator::{Command, Emulator, Engine, Event, Settings};
     use crate::images::{Geometry, ImageStore};
     use crate::shell_stream::ShellFilter;
 
@@ -356,10 +531,10 @@ mod pty {
         }
     }
 
-    fn cat_until_cursor_report(path: &Path) -> Duration {
+    fn cat_until_cursor_report(path: &Path, engine: Engine) -> Duration {
         let (replied, reply) = mpsc::channel();
         let size = grid(PARSE_COLUMNS, PARSE_LINES);
-        let emulator = Emulator::new(&Settings::default(), size, move |event| {
+        let emulator = Emulator::new(&Settings { engine, ..Settings::default() }, size, move |event| {
             if let Event::PtyWrite(_) = event {
                 let _ = replied.send(());
             }
@@ -404,7 +579,8 @@ mod pty {
     fn pty_plain() {
         let output = plain_output("\n");
         let file = DataFile::write("plain", &output);
-        report_throughput("pty plain", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0)));
+        report_throughput("pty plain", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Alacritty)));
+        report_throughput("native pty plain", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Brisa)));
     }
 
     #[test]
@@ -412,6 +588,7 @@ mod pty {
     fn pty_colored() {
         let output = colored_output("\n");
         let file = DataFile::write("colored", &output);
-        report_throughput("pty colored", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0)));
+        report_throughput("pty colored", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Alacritty)));
+        report_throughput("native pty color", output.len(), measure(RUNS, || cat_until_cursor_report(&file.0, Engine::Brisa)));
     }
 }

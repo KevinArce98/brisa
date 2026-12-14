@@ -15,6 +15,8 @@ The same corpus checks Brisa's own core in `src/emulator/vt/`: `native_core_matc
 BRISA_GENERATED_CASES=50000 cargo test --release native_core_matches_alacritty
 ```
 
+`native_core_matches_alacritty_after_style_compaction` writes more than 20 000 distinct styles and hyperlinks, clears the history, switches to the alternate screen and back, restores a saved cursor and resizes, so the core drops unused styles and renumbers the rest several times. Its screen must still match alacritty's.
+
 Two known differences are left out of the generated streams on purpose:
 
 - Synchronized updates. alacritty holds the bytes after `CSI ? 2026 h` until the update ends or a timeout fires, so a resize in between applies before them. Brisa's core applies bytes in order. The test makes alacritty release held bytes before each resize and snapshot.

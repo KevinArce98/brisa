@@ -1,8 +1,8 @@
+mod event_loop;
 mod pty;
 mod search;
 #[cfg(test)]
 mod snapshot;
-#[cfg(test)]
 pub mod vt;
 
 use std::fmt;
@@ -133,15 +133,37 @@ impl Color {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct Palette(Colors);
+#[derive(Clone, Copy, PartialEq)]
+pub struct Palette([Option<Rgb>; term::color::COUNT]);
+
+impl Default for Palette {
+    fn default() -> Self {
+        Self([None; term::color::COUNT])
+    }
+}
 
 impl Palette {
     #[cfg(test)]
     pub const SIZE: usize = term::color::COUNT;
 
     pub fn get(&self, index: usize) -> Option<Rgb> {
-        self.0[index].map(Rgb::from_term)
+        self.0[index]
+    }
+
+    fn from_term(colors: &Colors) -> Self {
+        let mut palette = Self::default();
+        for (index, slot) in palette.0.iter_mut().enumerate() {
+            *slot = colors[index].map(Rgb::from_term);
+        }
+        palette
+    }
+
+    fn from_native(terminal: &vt::Terminal) -> Self {
+        let mut palette = Self::default();
+        for (index, slot) in palette.0.iter_mut().enumerate() {
+            *slot = terminal.palette(index);
+        }
+        palette
     }
 }
 
@@ -228,17 +250,41 @@ impl GridSize {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Engine {
+    Alacritty,
+    #[default]
+    Brisa,
+}
+
+impl Engine {
+    #[cfg(all(test, unix))]
+    pub fn for_tests() -> Self {
+        match std::env::var("BRISA_TEST_ENGINE").as_deref() {
+            Ok("alacritty") => Engine::Alacritty,
+            _ => Engine::Brisa,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub scrollback: usize,
     pub cursor_shape: CursorShape,
     pub cursor_blinks: bool,
     pub clipboard_read: bool,
+    pub engine: Engine,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { scrollback: 10_000, cursor_shape: CursorShape::Block, cursor_blinks: false, clipboard_read: false }
+        Self {
+            scrollback: 10_000,
+            cursor_shape: CursorShape::Block,
+            cursor_blinks: false,
+            clipboard_read: false,
+            engine: Engine::default(),
+        }
     }
 }
 
@@ -339,88 +385,140 @@ impl EventListener for Listener {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hyperlink(TermHyperlink);
+pub struct Hyperlink(HyperlinkKind);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum HyperlinkKind {
+    Alacritty(TermHyperlink),
+    Native(u32, String),
+}
 
 impl Hyperlink {
     pub fn uri(&self) -> &str {
-        self.0.uri()
+        match &self.0 {
+            HyperlinkKind::Alacritty(link) => link.uri(),
+            HyperlinkKind::Native(_, uri) => uri,
+        }
     }
 }
 
 #[derive(Clone, Copy)]
-pub struct Cell<'a>(&'a TermCell);
+pub struct Cell<'a>(CellKind<'a>);
+
+#[derive(Clone, Copy)]
+enum CellKind<'a> {
+    Alacritty(&'a TermCell),
+    Native(vt::CellRef<'a>),
+}
 
 impl<'a> Cell<'a> {
     pub fn character(&self) -> char {
-        self.0.c
+        match self.0 {
+            CellKind::Alacritty(cell) => cell.c,
+            CellKind::Native(cell) => cell.character(),
+        }
     }
 
     pub fn zerowidth(&self) -> &'a [char] {
-        self.0.zerowidth().unwrap_or_default()
+        match self.0 {
+            CellKind::Alacritty(cell) => cell.zerowidth().unwrap_or_default(),
+            CellKind::Native(cell) => cell.zerowidth(),
+        }
     }
 
     pub fn foreground(&self) -> Color {
-        Color::from_term(self.0.fg)
+        match self.0 {
+            CellKind::Alacritty(cell) => Color::from_term(cell.fg),
+            CellKind::Native(cell) => cell.foreground(),
+        }
     }
 
     pub fn background(&self) -> Color {
-        Color::from_term(self.0.bg)
+        match self.0 {
+            CellKind::Alacritty(cell) => Color::from_term(cell.bg),
+            CellKind::Native(cell) => cell.background(),
+        }
     }
 
     pub fn underline_color(&self) -> Option<Color> {
-        self.0.underline_color().map(Color::from_term)
+        match self.0 {
+            CellKind::Alacritty(cell) => cell.underline_color().map(Color::from_term),
+            CellKind::Native(cell) => cell.underline_color(),
+        }
     }
 
     pub fn hyperlink(&self) -> Option<Hyperlink> {
-        self.0.hyperlink().map(Hyperlink)
+        match self.0 {
+            CellKind::Alacritty(cell) => cell.hyperlink().map(|link| Hyperlink(HyperlinkKind::Alacritty(link))),
+            CellKind::Native(cell) => {
+                cell.hyperlink().map(|uri| Hyperlink(HyperlinkKind::Native(cell.hyperlink_id(), uri.to_string())))
+            }
+        }
     }
 
     pub fn is_blank(&self) -> bool {
-        self.0.c == ' ' || self.0.c == '\0'
+        let character = self.character();
+        character == ' ' || character == '\0'
     }
 
     pub fn is_wide(&self) -> bool {
-        self.0.flags.contains(Flags::WIDE_CHAR)
+        match self.0 {
+            CellKind::Alacritty(cell) => cell.flags.contains(Flags::WIDE_CHAR),
+            CellKind::Native(cell) => cell.is_wide(),
+        }
     }
 
     pub fn is_spacer(&self) -> bool {
-        self.0.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+        match self.0 {
+            CellKind::Alacritty(cell) => cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER),
+            CellKind::Native(cell) => cell.is_spacer(),
+        }
     }
 
     pub fn wraps(&self) -> bool {
-        self.0.flags.contains(Flags::WRAPLINE)
+        match self.0 {
+            CellKind::Alacritty(cell) => cell.flags.contains(Flags::WRAPLINE),
+            CellKind::Native(cell) => cell.wraps(),
+        }
+    }
+
+    fn has(&self, flag: Flags, native: impl Fn(&vt::CellRef<'a>) -> bool) -> bool {
+        match &self.0 {
+            CellKind::Alacritty(cell) => cell.flags.intersects(flag),
+            CellKind::Native(cell) => native(cell),
+        }
     }
 
     pub fn bold(&self) -> bool {
-        self.0.flags.contains(Flags::BOLD)
+        self.has(Flags::BOLD, vt::CellRef::bold)
     }
 
     pub fn italic(&self) -> bool {
-        self.0.flags.contains(Flags::ITALIC)
+        self.has(Flags::ITALIC, vt::CellRef::italic)
     }
 
     pub fn dim(&self) -> bool {
-        self.0.flags.contains(Flags::DIM)
+        self.has(Flags::DIM, vt::CellRef::dim)
     }
 
     pub fn inverse(&self) -> bool {
-        self.0.flags.contains(Flags::INVERSE)
+        self.has(Flags::INVERSE, vt::CellRef::inverse)
     }
 
     pub fn hidden(&self) -> bool {
-        self.0.flags.contains(Flags::HIDDEN)
+        self.has(Flags::HIDDEN, vt::CellRef::hidden)
     }
 
     pub fn underlined(&self) -> bool {
-        self.0.flags.intersects(Flags::ALL_UNDERLINES)
+        self.has(Flags::ALL_UNDERLINES, vt::CellRef::underlined)
     }
 
     pub fn double_underline(&self) -> bool {
-        self.0.flags.contains(Flags::DOUBLE_UNDERLINE)
+        self.has(Flags::DOUBLE_UNDERLINE, vt::CellRef::double_underline)
     }
 
     pub fn strikeout(&self) -> bool {
-        self.0.flags.contains(Flags::STRIKEOUT)
+        self.has(Flags::STRIKEOUT, vt::CellRef::strikeout)
     }
 }
 
@@ -439,7 +537,14 @@ pub struct VisibleCell<'a> {
     pub selected: bool,
 }
 
-pub struct VisibleCells<'a> {
+pub struct VisibleCells<'a>(VisibleKind<'a>);
+
+enum VisibleKind<'a> {
+    Alacritty(AlacrittyCells<'a>),
+    Native(NativeCells<'a>),
+}
+
+struct AlacrittyCells<'a> {
     cells: GridIterator<'a, TermCell>,
     selection: Option<SelectionRange>,
     cursor_point: TermPoint,
@@ -448,10 +553,39 @@ pub struct VisibleCells<'a> {
     lines: usize,
 }
 
+struct NativeCells<'a> {
+    terminal: &'a vt::Terminal,
+    display_offset: usize,
+    lines: usize,
+    columns: usize,
+    line: usize,
+    column: usize,
+    selection: Option<vt::selection::SelectionRange>,
+    cursor_point: Point,
+    cursor_shape: CursorShape,
+}
+
+impl VisibleCells<'_> {
+    pub fn skip_rest_of_line(&mut self) {
+        if let VisibleKind::Native(cells) = &mut self.0 {
+            cells.column = cells.columns;
+        }
+    }
+}
+
 impl<'a> Iterator for VisibleCells<'a> {
     type Item = VisibleCell<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        match &mut self.0 {
+            VisibleKind::Alacritty(cells) => cells.next(),
+            VisibleKind::Native(cells) => cells.next(),
+        }
+    }
+}
+
+impl<'a> AlacrittyCells<'a> {
+    fn next(&mut self) -> Option<VisibleCell<'a>> {
         loop {
             let indexed = self.cells.next()?;
             let Some(viewport) = point_to_viewport(self.display_offset, indexed.point) else { continue };
@@ -465,10 +599,30 @@ impl<'a> Iterator for VisibleCells<'a> {
                 point: Point::from_term(indexed.point),
                 line: viewport.line,
                 column: viewport.column.0,
-                cell: Cell(indexed.cell),
+                cell: Cell(CellKind::Alacritty(indexed.cell)),
                 selected,
             });
         }
+    }
+}
+
+impl<'a> NativeCells<'a> {
+    fn next(&mut self) -> Option<VisibleCell<'a>> {
+        if self.column == self.columns {
+            self.column = 0;
+            self.line += 1;
+        }
+        if self.line >= self.lines {
+            return None;
+        }
+        let point = Point::new(self.line as i32 - self.display_offset as i32, self.column);
+        let native = self.terminal.cell(point);
+        let selected = self
+            .selection
+            .is_some_and(|selection| selection.contains_cell(point, native.is_wide(), self.cursor_point, self.cursor_shape));
+        let cell = VisibleCell { point, line: self.line, column: self.column, cell: Cell(CellKind::Native(native)), selected };
+        self.column += 1;
+        Some(cell)
     }
 }
 
@@ -484,25 +638,51 @@ pub struct Parser(Processor);
 
 impl Parser {
     pub fn advance(&mut self, emulator: &Emulator, bytes: &[u8]) {
-        self.0.advance(&mut *emulator.term.lock(), bytes);
+        match &emulator.backend {
+            Backend::Alacritty { term, .. } => self.0.advance(&mut *term.lock(), bytes),
+            Backend::Native { terminal, listener } => {
+                let events = {
+                    let mut terminal = terminal.lock();
+                    terminal.advance(bytes);
+                    terminal.take_events()
+                };
+                for event in events {
+                    (listener.0)(event);
+                }
+            }
+        }
     }
 
     #[cfg(test)]
     pub fn flush(&mut self, emulator: &Emulator) {
-        self.0.stop_sync(&mut *emulator.term.lock());
+        if let Backend::Alacritty { term, .. } = &emulator.backend {
+            self.0.stop_sync(&mut *term.lock());
+        }
     }
 }
 
 pub struct Emulator {
-    term: Arc<FairMutex<Term<Listener>>>,
-    listener: Listener,
+    backend: Backend,
+}
+
+enum Backend {
+    Alacritty { term: Arc<FairMutex<Term<Listener>>>, listener: Listener },
+    Native { terminal: Arc<FairMutex<vt::Terminal>>, listener: Listener },
 }
 
 impl Emulator {
     pub fn new(settings: &Settings, size: GridSize, events: impl Fn(Event) + Send + Clone + 'static) -> Self {
         let listener = Listener(Box::new(events));
-        let term = Term::new(settings.to_term(), &size, listener.clone());
-        Self { term: Arc::new(FairMutex::new(term)), listener }
+        let backend = match settings.engine {
+            Engine::Alacritty => {
+                let term = Term::new(settings.to_term(), &size, listener.clone());
+                Backend::Alacritty { term: Arc::new(FairMutex::new(term)), listener }
+            }
+            Engine::Brisa => {
+                Backend::Native { terminal: Arc::new(FairMutex::new(vt::Terminal::new(settings, size))), listener }
+            }
+        };
+        Self { backend }
     }
 
     #[cfg(test)]
@@ -510,8 +690,17 @@ impl Emulator {
         Self::new(&Settings::default(), GridSize { columns, lines, cell_width: 10.0, cell_height: 20.0 }, |_| {})
     }
 
+    #[cfg(test)]
+    pub fn alacritty_headless(columns: usize, lines: usize) -> Self {
+        let settings = Settings { engine: Engine::Alacritty, ..Settings::default() };
+        Self::new(&settings, GridSize { columns, lines, cell_width: 10.0, cell_height: 20.0 }, |_| {})
+    }
+
     pub fn lock(&self) -> Screen<'_> {
-        Screen(self.term.lock())
+        Screen(match &self.backend {
+            Backend::Alacritty { term, .. } => ScreenKind::Alacritty(term.lock()),
+            Backend::Native { terminal, listener } => ScreenKind::Native(terminal.lock(), listener),
+        })
     }
 
     pub fn feed(&self, bytes: &[u8]) {
@@ -519,39 +708,89 @@ impl Emulator {
     }
 
     pub fn resize(&self, size: GridSize) {
-        self.term.lock().resize(size);
+        match &self.backend {
+            Backend::Alacritty { term, .. } => term.lock().resize(size),
+            Backend::Native { terminal, .. } => terminal.lock().resize(size),
+        }
     }
 }
 
-pub struct Screen<'a>(MutexGuard<'a, Term<Listener>>);
+pub struct Screen<'a>(ScreenKind<'a>);
+
+enum ScreenKind<'a> {
+    Alacritty(MutexGuard<'a, Term<Listener>>),
+    Native(MutexGuard<'a, vt::Terminal>, &'a Listener),
+}
 
 impl Screen<'_> {
+    #[cfg(test)]
+    pub(in crate::emulator) fn alacritty(&self) -> &Term<Listener> {
+        match &self.0 {
+            ScreenKind::Alacritty(term) => term,
+            ScreenKind::Native(..) => panic!("this screen runs on Brisa's core"),
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::emulator) fn alacritty_mut(&mut self) -> &mut Term<Listener> {
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => term,
+            ScreenKind::Native(..) => panic!("this screen runs on Brisa's core"),
+        }
+    }
+
+    fn send_native_events(&mut self) {
+        if let ScreenKind::Native(terminal, listener) = &mut self.0 {
+            for event in terminal.take_events() {
+                (listener.0)(event);
+            }
+        }
+    }
+
     pub fn mode(&self) -> Mode {
-        Mode::from_term(*self.0.mode())
+        match &self.0 {
+            ScreenKind::Alacritty(term) => Mode::from_term(*term.mode()),
+            ScreenKind::Native(terminal, _) => terminal.mode(),
+        }
     }
 
     pub fn columns(&self) -> usize {
-        self.0.columns()
+        match &self.0 {
+            ScreenKind::Alacritty(term) => term.columns(),
+            ScreenKind::Native(terminal, _) => terminal.columns(),
+        }
     }
 
     pub fn screen_lines(&self) -> usize {
-        self.0.screen_lines()
+        match &self.0 {
+            ScreenKind::Alacritty(term) => term.screen_lines(),
+            ScreenKind::Native(terminal, _) => terminal.screen_lines(),
+        }
     }
 
     pub fn last_column(&self) -> usize {
-        self.0.grid().last_column().0
+        self.columns() - 1
     }
 
     pub fn topmost_line(&self) -> i32 {
-        self.0.grid().topmost_line().0
+        match &self.0 {
+            ScreenKind::Alacritty(term) => term.grid().topmost_line().0,
+            ScreenKind::Native(terminal, _) => terminal.topmost_line(),
+        }
     }
 
     pub fn bottommost_line(&self) -> i32 {
-        self.0.grid().bottommost_line().0
+        match &self.0 {
+            ScreenKind::Alacritty(term) => term.grid().bottommost_line().0,
+            ScreenKind::Native(terminal, _) => terminal.bottommost_line(),
+        }
     }
 
     pub fn display_offset(&self) -> usize {
-        self.0.grid().display_offset()
+        match &self.0 {
+            ScreenKind::Alacritty(term) => term.grid().display_offset(),
+            ScreenKind::Native(terminal, _) => terminal.display_offset(),
+        }
     }
 
     pub fn point_at(&self, line: usize, column: usize) -> Point {
@@ -559,72 +798,166 @@ impl Screen<'_> {
     }
 
     pub fn cursor_point(&self) -> Point {
-        Point::from_term(self.0.grid().cursor.point)
+        match &self.0 {
+            ScreenKind::Alacritty(term) => Point::from_term(term.grid().cursor.point),
+            ScreenKind::Native(terminal, _) => terminal.cursor_point(),
+        }
     }
 
     pub fn cell(&self, point: Point) -> Cell<'_> {
-        Cell(&self.0.grid()[Line(point.line)][Column(point.column)])
+        match &self.0 {
+            ScreenKind::Alacritty(term) => Cell(CellKind::Alacritty(&term.grid()[Line(point.line)][Column(point.column)])),
+            ScreenKind::Native(terminal, _) => Cell(CellKind::Native(terminal.cell(point))),
+        }
     }
 
     pub fn wraps(&self, line: i32) -> bool {
-        self.cell(Point::new(line, self.last_column())).wraps()
+        match &self.0 {
+            ScreenKind::Alacritty(_) => self.cell(Point::new(line, self.last_column())).wraps(),
+            ScreenKind::Native(terminal, _) => terminal.wraps(line),
+        }
     }
 
     pub fn text(&self, start: Point, end: Point) -> String {
-        self.0.bounds_to_string(start.to_term(), end.to_term())
+        match &self.0 {
+            ScreenKind::Alacritty(term) => term.bounds_to_string(start.to_term(), end.to_term()),
+            ScreenKind::Native(terminal, _) => vt::selection::bounds_to_string(terminal, start, end),
+        }
     }
 
     pub fn palette(&self) -> Palette {
-        Palette(*self.0.colors())
+        match &self.0 {
+            ScreenKind::Alacritty(term) => Palette::from_term(term.colors()),
+            ScreenKind::Native(terminal, _) => Palette::from_native(terminal),
+        }
     }
 
     pub fn renderable(&self) -> Renderable<'_> {
-        let content = self.0.renderable_content();
-        let cursor = Cursor {
-            viewport: point_to_viewport(content.display_offset, content.cursor.point).map(|point| (point.line, point.column.0)),
-            shape: CursorShape::from_term(content.cursor.shape),
-            blinking: self.0.cursor_style().blinking,
-        };
-        Renderable {
-            cursor,
-            display_offset: content.display_offset,
-            palette: Palette(*content.colors),
-            cells: VisibleCells {
-                cells: content.display_iter,
-                selection: content.selection,
-                cursor_point: content.cursor.point,
-                cursor_shape: content.cursor.shape,
-                display_offset: content.display_offset,
-                lines: self.0.screen_lines(),
-            },
+        match &self.0 {
+            ScreenKind::Alacritty(term) => {
+                let content = term.renderable_content();
+                let cursor = Cursor {
+                    viewport: point_to_viewport(content.display_offset, content.cursor.point)
+                        .map(|point| (point.line, point.column.0)),
+                    shape: CursorShape::from_term(content.cursor.shape),
+                    blinking: term.cursor_style().blinking,
+                };
+                Renderable {
+                    cursor,
+                    display_offset: content.display_offset,
+                    palette: Palette::from_term(content.colors),
+                    cells: VisibleCells(VisibleKind::Alacritty(AlacrittyCells {
+                        cells: content.display_iter,
+                        selection: content.selection,
+                        cursor_point: content.cursor.point,
+                        cursor_shape: content.cursor.shape,
+                        display_offset: content.display_offset,
+                        lines: term.screen_lines(),
+                    })),
+                }
+            }
+            ScreenKind::Native(terminal, _) => {
+                let display_offset = terminal.display_offset();
+                let point = terminal.rendered_cursor_point();
+                let shape = terminal.cursor_shape();
+                let viewport = usize::try_from(point.line + display_offset as i32).ok().map(|line| (line, point.column));
+                Renderable {
+                    cursor: Cursor { viewport, shape, blinking: terminal.cursor_blinking() },
+                    display_offset,
+                    palette: Palette::from_native(terminal),
+                    cells: VisibleCells(VisibleKind::Native(NativeCells {
+                        terminal,
+                        display_offset,
+                        lines: terminal.screen_lines(),
+                        columns: terminal.columns(),
+                        line: 0,
+                        column: 0,
+                        selection: terminal.selection().and_then(|selection| selection.to_range(terminal)),
+                        cursor_point: point,
+                        cursor_shape: shape,
+                    })),
+                }
+            }
+        }
+    }
+
+    pub fn line_stamp(&self, line: i32) -> Option<u64> {
+        match &self.0 {
+            ScreenKind::Alacritty(_) => None,
+            ScreenKind::Native(terminal, _) => Some(terminal.line_stamp(line)),
+        }
+    }
+
+    pub fn selection_range(&self) -> Option<(Point, Point)> {
+        match &self.0 {
+            ScreenKind::Alacritty(term) => {
+                let range = term.selection.as_ref()?.to_range(&**term)?;
+                Some((Point::from_term(range.start), Point::from_term(range.end)))
+            }
+            ScreenKind::Native(terminal, _) => {
+                let range = terminal.selection()?.to_range(terminal)?;
+                Some((range.start, range.end))
+            }
         }
     }
 
     pub fn has_selection(&self) -> bool {
-        self.0.selection.as_ref().is_some_and(|selection| !selection.is_empty())
+        match &self.0 {
+            ScreenKind::Alacritty(term) => term.selection.as_ref().is_some_and(|selection| !selection.is_empty()),
+            ScreenKind::Native(terminal, _) => terminal.selection().is_some_and(|selection| !selection.is_empty()),
+        }
     }
 
     pub fn selection_text(&self) -> Option<String> {
-        self.0.selection_to_string()
+        match &self.0 {
+            ScreenKind::Alacritty(term) => term.selection_to_string(),
+            ScreenKind::Native(terminal, _) => vt::selection::selection_to_string(terminal, terminal.selection()?),
+        }
     }
 
     pub fn word_at(&self, point: Point) -> Option<(Point, Point)> {
-        let range = Selection::new(SelectionType::Semantic, point.to_term(), TermSide::Left).to_range(&*self.0)?;
-        Some((Point::from_term(range.start), Point::from_term(range.end)))
+        match &self.0 {
+            ScreenKind::Alacritty(term) => {
+                let range = Selection::new(SelectionType::Semantic, point.to_term(), TermSide::Left).to_range(&**term)?;
+                Some((Point::from_term(range.start), Point::from_term(range.end)))
+            }
+            ScreenKind::Native(terminal, _) => vt::selection::word_at(terminal, point),
+        }
     }
 
     pub fn select(&mut self, kind: SelectionKind, point: Point, side: Side) {
-        let kind = match kind {
-            SelectionKind::Simple => SelectionType::Simple,
-            SelectionKind::Word => SelectionType::Semantic,
-            SelectionKind::Lines => SelectionType::Lines,
-        };
-        self.0.selection = Some(Selection::new(kind, point.to_term(), side.to_term()));
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => {
+                let kind = match kind {
+                    SelectionKind::Simple => SelectionType::Simple,
+                    SelectionKind::Word => SelectionType::Semantic,
+                    SelectionKind::Lines => SelectionType::Lines,
+                };
+                term.selection = Some(Selection::new(kind, point.to_term(), side.to_term()));
+            }
+            ScreenKind::Native(terminal, _) => {
+                let kind = match kind {
+                    SelectionKind::Simple => vt::selection::SelectionType::Simple,
+                    SelectionKind::Word => vt::selection::SelectionType::Semantic,
+                    SelectionKind::Lines => vt::selection::SelectionType::Lines,
+                };
+                terminal.set_selection(Some(vt::selection::Selection::new(kind, point, side)));
+            }
+        }
     }
 
     pub fn extend_selection(&mut self, point: Point, side: Side) {
-        if let Some(selection) = self.0.selection.as_mut() {
-            selection.update(point.to_term(), side.to_term());
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => {
+                if let Some(selection) = term.selection.as_mut() {
+                    selection.update(point.to_term(), side.to_term());
+                }
+            }
+            ScreenKind::Native(terminal, _) => {
+                if let Some(selection) = terminal.selection_mut() {
+                    selection.update(point, side);
+                }
+            }
         }
     }
 
@@ -639,36 +972,58 @@ impl Screen<'_> {
     }
 
     pub fn clear_selection(&mut self) {
-        self.0.selection = None;
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => term.selection = None,
+            ScreenKind::Native(terminal, _) => terminal.set_selection(None),
+        }
     }
 
     pub fn scroll(&mut self, scroll: Scroll) {
-        self.0.scroll_display(match scroll {
-            Scroll::Delta(lines) => TermScroll::Delta(lines),
-            Scroll::PageUp => TermScroll::PageUp,
-            Scroll::PageDown => TermScroll::PageDown,
-            Scroll::Top => TermScroll::Top,
-            Scroll::Bottom => TermScroll::Bottom,
-        });
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => term.scroll_display(match scroll {
+                Scroll::Delta(lines) => TermScroll::Delta(lines),
+                Scroll::PageUp => TermScroll::PageUp,
+                Scroll::PageDown => TermScroll::PageDown,
+                Scroll::Top => TermScroll::Top,
+                Scroll::Bottom => TermScroll::Bottom,
+            }),
+            ScreenKind::Native(terminal, _) => terminal.scroll_display(scroll),
+        }
     }
 
     pub fn scroll_to(&mut self, point: Point) {
-        self.0.scroll_to_point(point.to_term());
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => term.scroll_to_point(point.to_term()),
+            ScreenKind::Native(terminal, _) => terminal.scroll_to_point(point),
+        }
     }
 
     pub fn clear_scrollback(&mut self) {
-        self.0.clear_screen(ClearMode::Saved);
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => term.clear_screen(ClearMode::Saved),
+            ScreenKind::Native(terminal, _) => terminal.clear_scrollback(),
+        }
     }
 
     pub fn reset_cursor_style(&mut self) {
-        self.0.set_cursor_style(None);
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => term.set_cursor_style(None),
+            ScreenKind::Native(terminal, _) => terminal.reset_cursor_style(),
+        }
+        self.send_native_events();
     }
 
     pub fn set_focused(&mut self, focused: bool) {
-        self.0.is_focused = focused;
+        if let ScreenKind::Alacritty(term) = &mut self.0 {
+            term.is_focused = focused;
+        }
     }
 
     pub fn configure(&mut self, settings: &Settings) {
-        self.0.set_options(settings.to_term());
+        match &mut self.0 {
+            ScreenKind::Alacritty(term) => term.set_options(settings.to_term()),
+            ScreenKind::Native(terminal, _) => terminal.configure(settings),
+        }
+        self.send_native_events();
     }
 }

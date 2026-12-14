@@ -156,7 +156,7 @@ impl Harness {
             env,
         };
         let size = GridSize { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0 };
-        let term = Emulator::new(&Settings::default(), size, |_| {});
+        let term = Emulator::new(&Settings { engine: crate::emulator::Engine::for_tests(), ..Settings::default() }, size, |_| {});
         let geometry = Geometry { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0, scale: 1.0 };
         let mut filter = ShellFilter::new(
             "harness".to_string(),

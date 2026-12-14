@@ -1,19 +1,47 @@
 use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::ops::Range;
 
-use crate::emulator::Color;
+use hashbrown::HashTable;
+
+use crate::emulator::{Color, Rgb, Scroll};
 
 pub const DEFAULT_FOREGROUND: Color = Color::Indexed(256);
 pub const DEFAULT_BACKGROUND: Color = Color::Indexed(257);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+const PACKED_RGB: u32 = 1 << 31;
+const NO_COLOR: u32 = u32::MAX;
+
+const fn pack(color: Color) -> u32 {
+    match color {
+        Color::Indexed(index) => index as u32,
+        Color::Rgb(Rgb { r, g, b }) => PACKED_RGB | (r as u32) << 16 | (g as u32) << 8 | b as u32,
+    }
+}
+
+fn unpack(value: u32) -> Color {
+    if value & PACKED_RGB != 0 {
+        Color::Rgb(Rgb { r: (value >> 16) as u8, g: (value >> 8) as u8, b: value as u8 })
+    } else {
+        Color::Indexed(value as usize)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Style {
-    pub foreground: Color,
-    pub background: Color,
-    pub underline_color: Option<Color>,
-    pub flags: u16,
+    foreground: u32,
+    background: u32,
+    underline_color: u32,
     pub hyperlink: u32,
+    pub flags: u16,
+}
+
+impl Hash for Style {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u64(self.foreground as u64 | (self.background as u64) << 32);
+        state.write_u64(self.underline_color as u64 | (self.hyperlink as u64) << 32);
+        state.write_u16(self.flags);
+    }
 }
 
 impl Style {
@@ -32,11 +60,11 @@ impl Style {
         Self::UNDERLINE | Self::DOUBLE_UNDERLINE | Self::UNDERCURL | Self::DOTTED_UNDERLINE | Self::DASHED_UNDERLINE;
 
     pub const DEFAULT: Style = Style {
-        foreground: DEFAULT_FOREGROUND,
-        background: DEFAULT_BACKGROUND,
-        underline_color: None,
-        flags: 0,
+        foreground: pack(DEFAULT_FOREGROUND),
+        background: pack(DEFAULT_BACKGROUND),
+        underline_color: NO_COLOR,
         hyperlink: 0,
+        flags: 0,
     };
 
     pub fn has(&self, flag: u16) -> bool {
@@ -45,6 +73,42 @@ impl Style {
 
     pub fn blank(&self) -> Style {
         Style { background: self.background, ..Style::DEFAULT }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Style { hyperlink: self.hyperlink, ..Style::DEFAULT };
+    }
+
+    pub fn foreground(&self) -> Color {
+        unpack(self.foreground)
+    }
+
+    pub fn background(&self) -> Color {
+        unpack(self.background)
+    }
+
+    pub fn underline_color(&self) -> Option<Color> {
+        (self.underline_color != NO_COLOR).then(|| unpack(self.underline_color))
+    }
+
+    pub fn set_foreground(&mut self, color: Color) {
+        self.foreground = pack(color);
+    }
+
+    pub fn set_background(&mut self, color: Color) {
+        self.background = pack(color);
+    }
+
+    pub fn set_underline_color(&mut self, color: Option<Color>) {
+        self.underline_color = color.map_or(NO_COLOR, pack);
+    }
+
+    pub fn has_default_colors(&self) -> bool {
+        self.foreground == Style::DEFAULT.foreground && self.background == Style::DEFAULT.background
+    }
+
+    pub fn has_default_background(&self) -> bool {
+        self.background == Style::DEFAULT.background
     }
 }
 
@@ -59,7 +123,7 @@ impl StyleHasher {
 
 impl Hasher for StyleHasher {
     fn finish(&self) -> u64 {
-        self.0
+        self.0.rotate_left(26)
     }
 
     fn write(&mut self, bytes: &[u8]) {
@@ -93,30 +157,113 @@ impl Hasher for StyleHasher {
     }
 }
 
+const MAX_TRANSITIONS: usize = 1 << 14;
+
+fn hash_style(style: &Style) -> u64 {
+    let mut hasher = StyleHasher::default();
+    style.hash(&mut hasher);
+    hasher.finish()
+}
+
 pub struct Styles {
     list: Vec<Style>,
-    ids: HashMap<Style, u32, BuildHasherDefault<StyleHasher>>,
+    blanks: Vec<u32>,
+    ids: HashTable<u32>,
+    transitions: HashMap<u64, u32, BuildHasherDefault<StyleHasher>>,
 }
 
 impl Styles {
     pub fn new() -> Self {
-        let mut ids = HashMap::default();
-        ids.insert(Style::DEFAULT, 0);
-        Self { list: vec![Style::DEFAULT], ids }
+        let mut ids = HashTable::new();
+        ids.insert_unique(hash_style(&Style::DEFAULT), 0, |_| hash_style(&Style::DEFAULT));
+        Self { list: vec![Style::DEFAULT], blanks: vec![0], ids, transitions: HashMap::default() }
     }
 
     pub fn intern(&mut self, style: Style) -> u32 {
-        if let Some(&id) = self.ids.get(&style) {
+        let hash = hash_style(&style);
+        if let Some(&id) = self.ids.find(hash, |&id| self.list[id as usize] == style) {
             return id;
         }
         let id = self.list.len() as u32;
         self.list.push(style);
-        self.ids.insert(style, id);
+        self.blanks.push(0);
+        let list = &self.list;
+        self.ids.insert_unique(hash, id, |&id| hash_style(&list[id as usize]));
+        if !style.has_default_background() {
+            self.blanks[id as usize] = self.intern(style.blank());
+        }
         id
+    }
+
+    pub fn transition(&mut self, id: u32, operation: u32, apply: impl FnOnce(&mut Style)) -> u32 {
+        let key = (id as u64) << 32 | operation as u64;
+        if let Some(&next) = self.transitions.get(&key) {
+            return next;
+        }
+        let mut style = self.list[id as usize];
+        apply(&mut style);
+        let next = self.intern(style);
+        if self.transitions.len() >= MAX_TRANSITIONS {
+            self.transitions.clear();
+        }
+        self.transitions.insert(key, next);
+        next
     }
 
     pub fn get(&self, id: u32) -> &Style {
         &self.list[id as usize]
+    }
+
+    pub fn blank(&self, id: u32) -> u32 {
+        self.blanks[id as usize]
+    }
+
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    pub fn retain(&mut self, used: &[bool], link_remap: Option<&[u32]>) -> Vec<u32> {
+        let mut remap = vec![0; self.list.len()];
+        let mut next = 0;
+        for (old, &used) in used.iter().enumerate() {
+            if used {
+                remap[old] = next;
+                next += 1;
+            }
+        }
+        let mut old = 0;
+        self.list.retain(|_| {
+            old += 1;
+            used[old - 1]
+        });
+        let mut old = 0;
+        let blanks = &mut self.blanks;
+        blanks.retain(|_| {
+            old += 1;
+            used[old - 1]
+        });
+        for blank in blanks.iter_mut() {
+            *blank = remap[*blank as usize];
+        }
+        match link_remap {
+            None => self.ids.retain(|id| {
+                let old = *id as usize;
+                *id = remap[old];
+                used[old]
+            }),
+            Some(link_remap) => {
+                for style in &mut self.list {
+                    style.hyperlink = link_remap[style.hyperlink as usize];
+                }
+                self.ids.clear();
+                let list = &self.list;
+                for (id, style) in list.iter().enumerate() {
+                    self.ids.insert_unique(hash_style(style), id as u32, |&id| hash_style(&list[id as usize]));
+                }
+            }
+        }
+        self.transitions.clear();
+        remap
     }
 }
 
@@ -170,54 +317,71 @@ impl Cell {
     }
 }
 
+type Combining = Vec<(usize, Vec<char>)>;
+
 #[derive(Clone)]
 pub struct Row {
-    pub cells: Vec<Cell>,
-    zerowidth: Vec<(usize, Vec<char>)>,
+    pub cells: Box<[Cell]>,
+    zerowidth: Option<Box<Combining>>,
+    stamp: u64,
 }
 
 impl Row {
     pub fn new(columns: usize, blank: Cell) -> Self {
-        Self { cells: vec![blank; columns], zerowidth: Vec::new() }
+        Self { cells: vec![blank; columns].into_boxed_slice(), zerowidth: None, stamp: 0 }
     }
 
     pub fn reset(&mut self, blank: Cell) {
         self.cells.fill(blank);
-        self.zerowidth.clear();
+        self.zerowidth = None;
+    }
+
+    fn combining(&self) -> &[(usize, Vec<char>)] {
+        self.zerowidth.as_deref().map_or(&[], Vec::as_slice)
+    }
+
+    fn remove_combining(&mut self, column: usize) {
+        if let Some(combining) = self.zerowidth.as_mut() {
+            combining.retain(|(at, _)| *at != column);
+            if combining.is_empty() {
+                self.zerowidth = None;
+            }
+        }
     }
 
     pub fn zerowidth(&self, column: usize) -> &[char] {
         if !self.cells[column].has(Cell::ZEROWIDTH) {
             return &[];
         }
-        self.zerowidth.iter().find(|(at, _)| *at == column).map(|(_, characters)| characters.as_slice()).unwrap_or(&[])
+        self.combining().iter().find(|(at, _)| *at == column).map(|(_, characters)| characters.as_slice()).unwrap_or(&[])
     }
 
     pub fn push_zerowidth(&mut self, column: usize, character: char) {
         self.cells[column].insert(Cell::ZEROWIDTH);
-        match self.zerowidth.iter_mut().find(|(at, _)| *at == column) {
+        let combining = self.zerowidth.get_or_insert_with(Box::default);
+        match combining.iter_mut().find(|(at, _)| *at == column) {
             Some((_, characters)) => characters.push(character),
-            None => self.zerowidth.push((column, vec![character])),
+            None => combining.push((column, vec![character])),
         }
     }
 
     pub fn clear_zerowidth(&mut self, column: usize) {
         if self.cells[column].has(Cell::ZEROWIDTH) {
             self.cells[column].remove(Cell::ZEROWIDTH);
-            self.zerowidth.retain(|(at, _)| *at != column);
+            self.remove_combining(column);
         }
     }
 
     pub fn set(&mut self, column: usize, cell: Cell) {
         if self.cells[column].has(Cell::ZEROWIDTH) {
-            self.zerowidth.retain(|(at, _)| *at != column);
+            self.remove_combining(column);
         }
         self.cells[column] = cell;
     }
 
     pub fn swap(&mut self, first: usize, second: usize) {
         self.cells.swap(first, second);
-        for (at, _) in &mut self.zerowidth {
+        for (at, _) in self.zerowidth.iter_mut().flat_map(|combining| combining.iter_mut()) {
             if *at == first {
                 *at = second;
             } else if *at == second {
@@ -233,13 +397,13 @@ impl Row {
         cell.set_character(' ');
     }
 
-    pub fn take_zerowidth(&mut self) -> Vec<(usize, Vec<char>)> {
-        std::mem::take(&mut self.zerowidth)
+    pub fn take_zerowidth(&mut self) -> Combining {
+        self.zerowidth.take().map(|combining| *combining).unwrap_or_default()
     }
 
     pub fn put_zerowidth(&mut self, column: usize, characters: Vec<char>) {
         self.cells[column].insert(Cell::ZEROWIDTH);
-        self.zerowidth.push((column, characters));
+        self.zerowidth.get_or_insert_with(Box::default).push((column, characters));
     }
 }
 
@@ -320,6 +484,8 @@ pub struct Grid {
     zero: usize,
     history: usize,
     max_history: usize,
+    display_offset: usize,
+    stamp: u64,
     lines: usize,
     columns: usize,
     pub cursor: Cursor,
@@ -328,16 +494,31 @@ pub struct Grid {
 
 impl Grid {
     pub fn new(columns: usize, lines: usize, max_history: usize) -> Self {
-        Self {
+        let mut grid = Self {
             rows: (0..lines).map(|_| Row::new(columns, Cell::default())).collect(),
             zero: 0,
             history: 0,
             max_history,
+            display_offset: 0,
+            stamp: 0,
             lines,
             columns,
             cursor: Cursor::default(),
             saved_cursor: Cursor::default(),
+        };
+        grid.stamp_all();
+        grid
+    }
+
+    fn stamp_all(&mut self) {
+        for row in &mut self.rows {
+            self.stamp += 1;
+            row.stamp = self.stamp;
         }
+    }
+
+    pub fn stamp(&self, line: i32) -> u64 {
+        self.row(line).stamp
     }
 
     pub fn columns(&self) -> usize {
@@ -356,6 +537,30 @@ impl Grid {
         self.max_history
     }
 
+    pub fn display_offset(&self) -> usize {
+        self.display_offset
+    }
+
+    pub fn scroll_display(&mut self, scroll: Scroll) {
+        self.display_offset = match scroll {
+            Scroll::Delta(count) => (self.display_offset as i32 + count).clamp(0, self.history as i32) as usize,
+            Scroll::PageUp => (self.display_offset + self.lines).min(self.history),
+            Scroll::PageDown => self.display_offset.saturating_sub(self.lines),
+            Scroll::Top => self.history,
+            Scroll::Bottom => 0,
+        };
+    }
+
+    pub fn set_max_history(&mut self, max_history: usize) {
+        if self.history > max_history {
+            self.normalize();
+            self.rows.drain(..self.history - max_history);
+            self.history = max_history;
+        }
+        self.display_offset = self.display_offset.min(max_history);
+        self.max_history = max_history;
+    }
+
     pub fn topmost_line(&self) -> i32 {
         -(self.history as i32)
     }
@@ -372,7 +577,10 @@ impl Grid {
 
     pub fn row_mut(&mut self, line: i32) -> &mut Row {
         let index = self.physical(line);
-        &mut self.rows[index]
+        self.stamp += 1;
+        let row = &mut self.rows[index];
+        row.stamp = self.stamp;
+        row
     }
 
     pub fn cell(&self, line: i32, column: usize) -> Cell {
@@ -385,6 +593,14 @@ impl Grid {
 
     pub fn blank(&self) -> Cell {
         Cell::blank(self.cursor.template.blank)
+    }
+
+    pub fn cells(&self) -> impl Iterator<Item = &Cell> {
+        self.rows.iter().flat_map(|row| row.cells.iter())
+    }
+
+    pub fn cells_mut(&mut self) -> impl Iterator<Item = &mut Cell> {
+        self.rows.iter_mut().flat_map(|row| row.cells.iter_mut())
     }
 
     pub fn swap_rows(&mut self, first: i32, second: i32) {
@@ -411,12 +627,21 @@ impl Grid {
         for _ in 0..positions {
             if self.history < self.max_history {
                 self.normalize();
-                self.rows.push(Row::new(self.columns, Cell::default()));
+                self.stamp += 1;
+                let mut row = Row::new(self.columns, Cell::default());
+                row.stamp = self.stamp;
+                self.rows.push(row);
                 self.history += 1;
             } else {
                 self.zero = (self.zero + 1) % self.rows.len();
             }
         }
+    }
+
+    fn contiguous(&mut self, lines: Range<i32>) -> Option<&mut [Row]> {
+        let start = self.physical(lines.start);
+        let end = self.physical(lines.end - 1) + 1;
+        (start < end).then(|| &mut self.rows[start..end])
     }
 
     pub fn scroll_up(&mut self, region: Range<i32>, positions: usize) {
@@ -426,10 +651,15 @@ impl Grid {
             return;
         }
         if region.start == 0 {
+            if self.display_offset != 0 {
+                self.display_offset = (self.display_offset + positions).min(self.max_history);
+            }
             self.advance(positions);
             for line in (region.end..self.lines as i32).rev() {
                 self.swap_rows(line, line - count);
             }
+        } else if let Some(rows) = self.contiguous(region.clone()) {
+            rows.rotate_left(positions);
         } else {
             for line in region.start..region.end - count {
                 self.swap_rows(line, line + count);
@@ -444,8 +674,12 @@ impl Grid {
             self.reset_rows(region);
             return;
         }
-        for line in (region.start + count..region.end).rev() {
-            self.swap_rows(line, line - count);
+        if let Some(rows) = self.contiguous(region.clone()) {
+            rows.rotate_right(positions);
+        } else {
+            for line in (region.start + count..region.end).rev() {
+                self.swap_rows(line, line - count);
+            }
         }
         self.reset_rows(region.start..region.start + count);
     }
@@ -454,6 +688,7 @@ impl Grid {
         self.normalize();
         self.rows.drain(..self.history);
         self.history = 0;
+        self.display_offset = 0;
     }
 
     pub fn reset(&mut self) {
@@ -467,8 +702,7 @@ impl Grid {
         let character = cell.character();
         let style = styles.get(cell.style);
         (character == ' ' || character == '\t')
-            && style.background == DEFAULT_BACKGROUND
-            && style.foreground == DEFAULT_FOREGROUND
+            && style.has_default_colors()
             && !style.has(Style::INVERSE | Style::ALL_UNDERLINES | Style::STRIKEOUT)
             && !cell.has(Cell::WRAPLINE | Cell::SPACER | Cell::LEADING_SPACER | Cell::ZEROWIDTH)
     }
@@ -496,12 +730,14 @@ impl Grid {
         self.reset_rows(0..(self.lines - positions) as i32);
     }
 
-    pub fn rebuild(&mut self, rows: Vec<Row>, columns: usize, lines: usize, history: usize) {
+    pub fn rebuild(&mut self, rows: Vec<Row>, columns: usize, lines: usize, history: usize, display_offset: usize) {
         self.rows = rows;
         self.zero = 0;
         self.columns = columns;
         self.lines = lines;
         self.history = history;
+        self.display_offset = display_offset.min(history);
+        self.stamp_all();
     }
 
     pub fn take_rows(&mut self) -> Vec<Row> {
