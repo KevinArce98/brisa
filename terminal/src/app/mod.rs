@@ -288,6 +288,8 @@ impl ApplicationHandler<UserEvent> for App {
         }
         if self.config.check_for_updates && self.memory.due() {
             self.start_update_check(false);
+        } else if let Some(delay) = self.memory.retry_delay() {
+            self.update_retry = Some(Instant::now() + delay);
         }
         self.register_hotkey();
         self.update_secure_input();

@@ -551,7 +551,7 @@ impl App {
                     let language = self.language();
                     let tr = |english: &'static str| language.tr(english).to_string();
                     let Some(message) = self.dialog_text_lines(id, &url, 0) else {
-                        self.notice(id, tr("Open link from terminal output?"), vec![tr("This link is too long to show in full, so Brisa will not open it.")]);
+                        self.refuse_hidden_text(id, "Open link from terminal output?", "This link is too long to show in full, so Brisa will not open it.");
                         return;
                     };
                     let dialog = Dialog {

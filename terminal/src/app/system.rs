@@ -59,7 +59,7 @@ impl App {
             window.window.focus_window();
         }
         let Some(lines) = self.dialog_text_lines(id, &command, 2) else {
-            self.notice(id, tr("Run this command?"), vec![tr("This command is too long to show in full, so Brisa will not run it.")]);
+            self.refuse_hidden_text(id, "Run this command?", "This command is too long to show in full, so Brisa will not run it.");
             return;
         };
         self.confirming.push(command);
@@ -73,7 +73,12 @@ impl App {
             default: 0,
             cancel: 0,
         };
-        self.show_dialog(id, dialog, DialogPurpose::RunRequest(request));
+        self.show_dialog(id, dialog, DialogPurpose::RunRequest(request, window));
+    }
+
+    pub(super) fn refuse_hidden_text(&mut self, id: WindowId, title: &'static str, reason: &'static str) {
+        let language = self.language();
+        self.notice(id, language.tr(title).to_string(), vec![language.tr(reason).to_string()]);
     }
 
     pub(super) fn dialog_text_lines(&self, id: WindowId, text: &str, reserved: usize) -> Option<Vec<String>> {
@@ -84,7 +89,10 @@ impl App {
         let size = window.window.inner_size();
         let inset = (16.0 * scale).round();
         let gap = (8.0 * scale).round();
-        let width = (520.0 * scale).min(size.width as f32 - inset * 2.0).max(cell.width * 24.0);
+        let width = (520.0 * scale).min(size.width as f32 - inset * 2.0);
+        if width < cell.width * 24.0 {
+            return None;
+        }
         let columns = ((width - inset * 2.0) / cell.width).floor() - 1.0;
         let lines = crate::requests::wrap_columns(text, columns.max(8.0));
         let chrome = inset * 4.0 + cell.height * 2.0 + gap * 2.0 + 12.0 * scale;

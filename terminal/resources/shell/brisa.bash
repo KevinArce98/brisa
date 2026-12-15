@@ -461,8 +461,6 @@ _brisa_command_started() {
 
 _brisa_save_status() {
   _brisa_status=$?
-  [ "$_brisa_status" != 0 ] || return 0
-  [ -z "$(trap -p ERR)" ] || return 0
   return "$_brisa_status"
 }
 
@@ -1123,8 +1121,8 @@ if [ -n "${bash_preexec_imported-}${__bp_imported-}" ]; then
 else
   _brisa_newline=$'\n'
   case $(declare -p PROMPT_COMMAND 2>/dev/null) in
-    'declare -a'*) PROMPT_COMMAND=('_brisa_save_status' "${PROMPT_COMMAND[@]}" '_brisa_precmd') ;;
-    *) PROMPT_COMMAND="_brisa_save_status${PROMPT_COMMAND:+$_brisa_newline$PROMPT_COMMAND}${_brisa_newline}_brisa_precmd" ;;
+    'declare -a'*) PROMPT_COMMAND=('_brisa_save_status && :' "${PROMPT_COMMAND[@]}" '_brisa_precmd') ;;
+    *) PROMPT_COMMAND="_brisa_save_status && :${PROMPT_COMMAND:+$_brisa_newline$PROMPT_COMMAND}${_brisa_newline}_brisa_precmd" ;;
   esac
   unset _brisa_newline
   _brisa_trap=$(trap -p DEBUG)
@@ -1133,8 +1131,8 @@ else
   [ -z "$_brisa_trap" ] || eval "_brisa_trap=$_brisa_trap"
   case $_brisa_trap in
     *_brisa_debug*) ;;
-    '') trap '_brisa_debug "$?" "$_"' DEBUG ;;
-    *) trap -- '_brisa_debug "$?" "$_"'$'\n'"$_brisa_trap" DEBUG ;;
+    '') trap '_brisa_debug "$?" "$_" || : "$_"' DEBUG ;;
+    *) trap -- '_brisa_debug "$?" "$_" && : "$_"'$'\n'"$_brisa_trap" DEBUG ;;
   esac
   unset _brisa_trap
 fi

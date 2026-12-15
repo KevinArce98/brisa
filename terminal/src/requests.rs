@@ -60,7 +60,7 @@ pub fn wrap_columns(text: &str, columns: f32) -> Vec<String> {
     let mut line = String::new();
     let mut used = 0.0;
     for character in text.chars() {
-        let width = crate::frame::columns(character.encode_utf8(&mut [0; 4]));
+        let width = if character.is_ascii() { 1.0 } else { 2.0 };
         if !line.is_empty() && used + width > columns {
             lines.push(std::mem::take(&mut line));
             used = 0.0;
@@ -303,6 +303,7 @@ mod tests {
         assert_eq!(wrap_columns("abcdefg", 3.0), vec!["abc", "def", "g"]);
         assert_eq!(wrap_columns("", 3.0), vec![""]);
         assert_eq!(wrap_columns("漢漢漢", 4.0), vec!["漢漢", "漢"]);
+        assert_eq!(wrap_columns("aéb", 2.0), vec!["a", "é", "b"]);
         assert_eq!(wrap_columns(&"x".repeat(100), 10.0).concat(), "x".repeat(100));
     }
 

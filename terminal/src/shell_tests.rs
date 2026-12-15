@@ -1389,6 +1389,17 @@ mod line_editing {
             let events = shell.events.lock().unwrap();
             assert!(events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { status: 3, .. })), "{events:?}");
         }
+        for (program, _) in bash_programs() {
+            let profile = "set -E\nerrors=0\ntrap 'errors=$((errors + 1))' ERR\nPROMPT_COMMAND='seen=$?'";
+            let shell = Harness::start(Setup { bash: Some((program, profile)), ..Setup::default() }).expect("prompt");
+            shell.write("before=$errors\r");
+            assert!(shell.finished(1), "{}:\n{}", program.display(), shell.screen());
+            shell.write("sh -c 'exit 4'\r");
+            assert!(shell.finished(2), "{}:\n{}", program.display(), shell.screen());
+            shell.write("echo \"seen:$seen errors:$((errors - before))\"\r");
+            assert!(shell.finished(3));
+            assert!(shell.screen().contains("seen:4 errors:1"), "{}:\n{}", program.display(), shell.screen());
+        }
     }
 
     #[test]

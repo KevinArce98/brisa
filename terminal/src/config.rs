@@ -328,6 +328,25 @@ pub fn config_path() -> Option<PathBuf> {
     }
 }
 
+fn resolve_links(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let mut current = path.to_path_buf();
+    for _ in 0..32 {
+        match std::fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                let target = std::fs::read_link(&current)?;
+                current = match current.parent() {
+                    Some(parent) if target.is_relative() => parent.join(target),
+                    _ => target,
+                };
+            }
+            Ok(_) => return Ok(std::fs::canonicalize(&current).unwrap_or(current)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(current),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::other("too many symbolic links in the config path"))
+}
+
 impl Config {
     pub fn read() -> Result<Self, String> {
         let Some(path) = config_path() else { return Ok(Self::default()) };
@@ -649,7 +668,7 @@ impl Config {
     }
 
     pub fn save_to(path: &std::path::Path, update: impl FnOnce(&mut serde_json::Map<String, Value>)) -> std::io::Result<()> {
-        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let path = resolve_links(path)?;
         let mut root = match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Value>(&text) {
                 Ok(Value::Object(map)) => map,
@@ -866,6 +885,15 @@ mod tests {
             .unwrap();
             assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
             let saved: Value = serde_json::from_str(&std::fs::read_to_string(&target).unwrap()).unwrap();
+            assert_eq!(saved["bell"], "none");
+            let dangling = directory.join("dangling.json");
+            std::os::unix::fs::symlink("dotfiles/missing.json", &dangling).unwrap();
+            Config::save_to(&dangling, |root| {
+                root.insert("bell".to_string(), "none".into());
+            })
+            .unwrap();
+            assert!(std::fs::symlink_metadata(&dangling).unwrap().file_type().is_symlink());
+            let saved: Value = serde_json::from_str(&std::fs::read_to_string(directory.join("dotfiles/missing.json")).unwrap()).unwrap();
             assert_eq!(saved["bell"], "none");
         }
         let _ = std::fs::remove_dir_all(&directory);

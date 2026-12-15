@@ -129,7 +129,15 @@ pub fn classify_for(term: &Screen, shell: &ShellState, from: i32, to: i32) -> Ve
     }
     let next_prompt = match kinds.get(unowned) {
         Some((_, RowKind::Prompt(block))) => Some(*block),
-        _ => (to + 1..=term.bottommost_line()).find_map(|line| row_block(term, line)),
+        _ => {
+            let bottom = term.bottommost_line();
+            let scan_end = bottom.min(to.saturating_add(CONTEXT_SCAN));
+            let found = (to + 1..=scan_end).find_map(|line| row_block(term, line));
+            if found.is_none() && scan_end < bottom {
+                return kinds;
+            }
+            found
+        }
     };
     let owner = match next_prompt {
         Some(next) => shell.blocks.range(..next).next_back().map(|(block, _)| *block),

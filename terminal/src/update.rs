@@ -469,6 +469,15 @@ impl Memory {
         now.saturating_sub(self.last_check) >= CHECK_INTERVAL && now.saturating_sub(self.failed_check) >= RETRY_INTERVAL.as_secs()
     }
 
+    pub fn retry_delay(&self) -> Option<std::time::Duration> {
+        let now = now();
+        if now.saturating_sub(self.last_check) < CHECK_INTERVAL {
+            return None;
+        }
+        let waited = now.saturating_sub(self.failed_check);
+        (waited < RETRY_INTERVAL.as_secs()).then(|| RETRY_INTERVAL - std::time::Duration::from_secs(waited))
+    }
+
     pub fn checked(&mut self) {
         self.last_check = now();
         self.failed_check = 0;
@@ -486,6 +495,18 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recent_failed_check_schedules_the_rest_of_its_retry_wait() {
+        let mut memory = Memory::default();
+        assert_eq!(memory.retry_delay(), None);
+        memory.failed_check = now() - 600;
+        let delay = memory.retry_delay().unwrap();
+        assert!(!memory.due());
+        assert!(delay <= RETRY_INTERVAL - std::time::Duration::from_secs(599) && delay >= RETRY_INTERVAL - std::time::Duration::from_secs(605));
+        memory.checked();
+        assert_eq!(memory.retry_delay(), None);
+    }
 
     fn release_json(tag: &str, name: &str, url: &str, digest: &str) -> Value {
         serde_json::json!({

@@ -127,6 +127,10 @@ pub fn is_failure(status: i32) -> bool {
     status != 0 && !INTERRUPTED.contains(&status)
 }
 
+fn ignored_in_osc(byte: u8) -> bool {
+    matches!(byte, 0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1c..=0x1f)
+}
+
 fn is_internal_link(link: &[u8]) -> bool {
     let uri = link.splitn(2, |&byte| byte == b';').nth(1).unwrap_or_default();
     let uri = uri.trim_ascii_start();
@@ -393,6 +397,7 @@ impl ShellFilter {
                     self.body.push(byte);
                 }
             }
+            Decision::Pending if ignored_in_osc(byte) => {}
             Decision::Pending => {
                 self.body.push(byte);
                 self.decide(output);
@@ -440,10 +445,11 @@ impl ShellFilter {
     }
 
     fn handle(&mut self, body: &[u8], terminator: &[u8], output: &mut Vec<u8>) {
-        if let Some(link) = body.strip_prefix(b"8;") {
-            if !is_internal_link(link) {
+        if body.starts_with(b"8;") {
+            let visible: Vec<u8> = body.iter().copied().filter(|&byte| !ignored_in_osc(byte)).collect();
+            if !is_internal_link(&visible[2..]) {
                 output.extend_from_slice(b"\x1b]");
-                output.extend_from_slice(body);
+                output.extend_from_slice(&visible);
                 output.extend_from_slice(terminator);
             }
             return;
@@ -747,6 +753,9 @@ mod tests {
         assert_eq!(output, b"abcd");
         let link: &[u8] = b"\x1b]8;id=1;https://example.com/brisa:x\x07t\x1b]8;;\x07";
         assert_eq!(run(&mut filter, &[link]), link);
+        let output = run(&mut filter, &[b"e\x1b]8;;bri\x01sa:restored\x07f\x1b]\x008;;brisa:block/3\x07g"]);
+        assert_eq!(output, b"efg");
+        assert_eq!(run(&mut filter, &[b"\x1b]8\x02;;brisa:restored\x07x"]), b"x");
     }
 
     #[test]

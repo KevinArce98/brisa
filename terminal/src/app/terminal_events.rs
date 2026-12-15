@@ -241,8 +241,12 @@ impl App {
             self.confirm_run(event_loop, Some(window_id), request, "A program in this terminal wants to run:");
             return;
         }
+        self.dispatch_request(event_loop, window_id, &request.action, directory, command);
+    }
+
+    pub(super) fn dispatch_request(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, action: &str, directory: Option<PathBuf>, command: Option<String>) {
         let quick = self.windows.get(&window_id).is_some_and(|window| window.quick);
-        match request.action.as_str() {
+        match action {
             "new-window" => self.open_window(event_loop, directory, command),
             "new-tab" | "run" if quick => self.open_window(event_loop, directory, command),
             "new-tab" | "run" => {
