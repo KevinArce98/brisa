@@ -7,6 +7,8 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 ### Added
 
 - Full kitty keyboard protocol. Besides disambiguating keys (flag 1), programs can now ask for repeat and release events (flag 2), the shifted and base layout keys (flag 4), every key as an escape code, including Enter, Tab, Backspace, plain letters, modifier keys and the keypad (flag 8), and the text a key types (flag 16). Release events go to the pane that got the key press, so a key used for a Brisa shortcut never sends a release.
+- On-screen search (Cmd+F) can use regular expressions and match case. Turn them on with the `.*` and `Aa` buttons in the search bar, or with Alt+R and Alt+C while typing. Without match case, a query with an uppercase letter is still case-sensitive. A pattern that is not a valid regular expression shows "invalid" instead of the match count. The next search starts with the same choices.
+- Programs can follow the light or dark theme. `CSI ? 996 n` answers `CSI ? 997 ; 1 n` for a dark theme and `CSI ? 997 ; 2 n` for a light one, and with mode 2031 on (`CSI ? 2031 h`) Brisa sends that answer by itself whenever the theme changes, including when it follows the system appearance. Neovim and Helix use it to switch themes on their own. A theme counts as dark when its background is dark.
 - Curly, dotted and dashed underlines (`SGR 4:3`, `4:4` and `4:5`), which Neovim and Helix use to mark errors, are drawn in their own style instead of as a plain underline, and restored sessions keep them.
 
 ### Changed
@@ -16,6 +18,7 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ### Fixed
 
+- On macOS 26 and later, a see-through window has clean rounded corners. Before, the background blur kept the older, smaller corner of macOS 15 and earlier, so a light arc and a flattened border showed at each corner, outside the window's real rounded edge.
 - In zsh older than 5.9, such as zsh 5.8 on Ubuntu 22.04, typing at the prompt works. Before, every key printed an error about a missing widget, `._warp_original_self-insert`, and nothing was typed, because zsh-syntax-highlighting in those versions calls the built-in form of every built-in widget, and the copy Brisa's selection support made of `self-insert` has none.
 - An inline image that cannot be decoded (damaged, too large or in an unsupported format) leaves a short notice in the terminal, in the app's language, instead of disappearing without a trace.
 - In bash, the completion menu opens for file names that are not valid UTF-8, as it already did in zsh. Before, a single such name kept the menu from opening.

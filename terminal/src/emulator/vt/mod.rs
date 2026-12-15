@@ -49,6 +49,7 @@ impl Modes {
     const UTF8_MOUSE: u32 = 1 << 14;
     const ALTERNATE_SCROLL: u32 = 1 << 15;
     const URGENCY_HINTS: u32 = 1 << 16;
+    const COLOR_SCHEME_UPDATES: u32 = 1 << 17;
     const MOUSE_MODE: u32 = Self::MOUSE_REPORT_CLICK | Self::MOUSE_DRAG | Self::MOUSE_MOTION;
     const DEFAULT: Modes = Modes(Self::SHOW_CURSOR | Self::LINE_WRAP | Self::ALTERNATE_SCROLL | Self::URGENCY_HINTS);
 
@@ -105,6 +106,7 @@ struct State {
     palette: Vec<Option<Rgb>>,
     preceding_char: Option<char>,
     clipboard_read: bool,
+    dark: bool,
     selection: Option<Selection>,
     events: Vec<Event>,
 }
@@ -138,6 +140,7 @@ impl Terminal {
             palette: vec![None; PALETTE_SIZE],
             preceding_char: None,
             clipboard_read: settings.clipboard_read,
+            dark: true,
             selection: None,
             events: Vec::new(),
         };
@@ -265,6 +268,16 @@ impl Terminal {
             point.column -= 1;
         }
         point
+    }
+
+    pub fn set_color_scheme(&mut self, dark: bool) {
+        if self.state.dark == dark {
+            return;
+        }
+        self.state.dark = dark;
+        if self.state.mode.contains(Modes::COLOR_SCHEME_UPDATES) {
+            self.state.report_color_scheme();
+        }
     }
 
     pub fn configure(&mut self, settings: &Settings) {
@@ -1168,6 +1181,7 @@ impl State {
             1007 => Modes::ALTERNATE_SCROLL,
             1042 => Modes::URGENCY_HINTS,
             2004 => Modes::BRACKETED_PASTE,
+            2031 => Modes::COLOR_SCHEME_UPDATES,
             3 => {
                 self.deccolm();
                 return;
@@ -1245,6 +1259,7 @@ impl State {
             1049 => state(self.mode.contains(Modes::ALT_SCREEN)),
             2004 => state(self.mode.contains(Modes::BRACKETED_PASTE)),
             2026 => 2,
+            2031 => state(self.mode.contains(Modes::COLOR_SCHEME_UPDATES)),
             _ => 0,
         };
         self.reply(format!("\x1b[?{mode};{value}$y"));
@@ -1289,6 +1304,17 @@ impl State {
             None => self.reply("\x1b[?6c".to_string()),
             Some(b'>') => self.reply(format!("\x1b[>0;{DEVICE_VERSION};1c")),
             Some(_) => {}
+        }
+    }
+
+    fn report_color_scheme(&mut self) {
+        let scheme = if self.dark { 1 } else { 2 };
+        self.reply(format!("\x1b[?997;{scheme}n"));
+    }
+
+    fn private_device_status(&mut self, argument: u16) {
+        if argument == 996 {
+            self.report_color_scheme();
         }
     }
 
@@ -1576,6 +1602,7 @@ impl Perform for State {
                 }
             }
             (b'n', []) => self.device_status(arguments.next_or(0)),
+            (b'n', [b'?']) => self.private_device_status(arguments.next_or(0)),
             (b'P', []) => self.delete_chars(arguments.next_or(1) as usize),
             (b'p', [b'$']) => self.report_mode(arguments.next_or(0)),
             (b'p', [b'?', b'$']) => self.report_private_mode(arguments.next_or(0)),
@@ -1969,6 +1996,25 @@ mod tests {
         assert_eq!(replies(&mut terminal), ["\x1b[?4u", "\x1b[?31u", "\x1b[?31u"]);
         terminal.advance(b"\x1b[?1049h\x1b[?u\x1b[>1u\x1b[?1049l\x1b[?u\x1b[<5u\x1b[?u\x1b[?1049h\x1b[?u");
         assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?31u", "\x1b[?0u", "\x1b[?1u"]);
+    }
+
+    #[test]
+    fn the_color_scheme_is_reported_on_request_and_on_change_while_mode_2031_is_on() {
+        let mut terminal = terminal(4, 1, b"\x1b[?996n");
+        assert_eq!(replies(&mut terminal), ["\x1b[?997;1n"]);
+        terminal.set_color_scheme(false);
+        assert!(replies(&mut terminal).is_empty());
+        terminal.advance(b"\x1b[?996n\x1b[?2031$p\x1b[?2031h\x1b[?2031$p");
+        assert_eq!(replies(&mut terminal), ["\x1b[?997;2n", "\x1b[?2031;2$y", "\x1b[?2031;1$y"]);
+        terminal.set_color_scheme(false);
+        assert!(replies(&mut terminal).is_empty());
+        terminal.set_color_scheme(true);
+        assert_eq!(replies(&mut terminal), ["\x1b[?997;1n"]);
+        terminal.advance(b"\x1bc");
+        terminal.set_color_scheme(false);
+        assert!(replies(&mut terminal).is_empty());
+        terminal.advance(b"\x1b[?996n");
+        assert_eq!(replies(&mut terminal), ["\x1b[?997;2n"]);
     }
 
     #[test]

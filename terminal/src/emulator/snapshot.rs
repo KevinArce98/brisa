@@ -635,6 +635,8 @@ impl Generator {
             ("", "", b'P') => first > 1 || self.wide,
             ("", "", b'@' | b'X') => self.wide,
             ("", "", b'J') => first == 1,
+            ("?", "", b'n') => first == 996,
+            ("?", "$", b'p') => first == 2031,
             ("", "", b'b') => self.combining_last,
             ("", "", b'h') => self.wide && numbers.iter().any(|number| parsed_number(number) == 4),
             ("", "", b'A' | b'B' | b'E' | b'F' | b'e' | b'G' | b'`' | b'n') => self.partial_region,

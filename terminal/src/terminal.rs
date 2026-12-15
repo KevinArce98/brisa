@@ -157,6 +157,16 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_change_reaches_programs_that_asked_for_color_scheme_updates() {
+        let (term, replies) = recording();
+        term.lock().set_color_scheme(false);
+        assert!(replies.lock().unwrap().is_empty());
+        term.feed(b"\x1b[?2031h");
+        term.lock().set_color_scheme(true);
+        assert_eq!(replies.lock().unwrap().as_slice(), ["\x1b[?997;1n"]);
+    }
+
+    #[test]
     fn endless_keyboard_protocol_pushes_through_the_shell_filter_do_not_crash_the_terminal() {
         let geometry = Geometry { columns: 40, lines: 10, cell_width: 10.0, cell_height: 20.0, scale: 1.0 };
         let mut filter = ShellFilter::new("t".into(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())));

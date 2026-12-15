@@ -88,13 +88,14 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 ### Find and open
 
 - Command palette (Cmd+Shift+P) with fuzzy search over actions, themes, settings, snippets, profiles, tab colors, tabs, folders, SSH hosts from `~/.ssh/config` and your shell history.
-- On-screen search (Cmd+F).
+- On-screen search (Cmd+F), with regular expressions (`.*`, Alt+R) and match case (`Aa`, Alt+C).
 - Cmd+click (Ctrl+click on Windows and Linux) opens links and paths; holding the key underlines them. A `file:line:column` path opens in VS Code, Cursor, Zed, Sublime Text or Xcode at that line.
 - Drag files onto a pane to paste their escaped paths. Inline images with `imgcat`.
 
 ### Themes and settings
 
 - Four built-in themes (Bruma, Tinta, Grafito, Papel). Follow the system light/dark mode with one theme for each.
+- Programs that ask, such as Neovim and Helix, learn whether the theme is light or dark and hear when it changes (mode 2031).
 - Import themes from iTerm2 (`.itermcolors`), Ghostty, base16 and Brisa; they are kept in `~/.config/brisa/themes/`.
 - Settings (Cmd+,) for theme and every color, font, cursor, opacity, padding, tabs, interface language (one of nine, which shell messages also follow), command line, quick terminal, bell, notifications, shortcuts and snippets. Everything is saved to `~/.config/brisa/config.json` (`%APPDATA%\Brisa\config.json` on Windows), which reloads by itself when you edit it and reports mistakes.
 - Profiles give a tab its own theme, font, text size, start command and folder, chosen from the palette or applied when you enter a folder.

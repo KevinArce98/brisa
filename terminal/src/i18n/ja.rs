@@ -313,4 +313,5 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Image not shown: damaged, too large or in an unsupported format",
         "画像を表示できません: 破損している、大きすぎる、または対応していない形式です",
     ),
+    ("Search|invalid", "無効"),
 ];

@@ -13,9 +13,31 @@ pub fn escape(query: &str) -> String {
     pattern
 }
 
+fn has_uppercase(query: &str, regex: bool) -> bool {
+    let mut escaped = false;
+    query.chars().any(|character| {
+        let literal = !escaped;
+        escaped = regex && character == '\\' && !escaped;
+        literal && character.is_uppercase()
+    })
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    pub match_case: bool,
+    pub regex: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Toggle {
+    MatchCase,
+    Regex,
+}
+
 pub struct Search {
     pub query: String,
     pub editing: bool,
+    pub options: Options,
     regex: Option<Regex>,
     pub current: Option<Match>,
     pub index: usize,
@@ -23,16 +45,35 @@ pub struct Search {
 }
 
 impl Search {
-    pub fn new() -> Self {
-        Self { query: String::new(), editing: true, regex: None, current: None, index: 0, total: 0 }
+    pub fn new(options: Options) -> Self {
+        Self { query: String::new(), editing: true, options, regex: None, current: None, index: 0, total: 0 }
     }
 
     pub fn has_regex(&self) -> bool {
         self.regex.is_some()
     }
 
+    pub fn invalid(&self) -> bool {
+        !self.query.is_empty() && self.regex.is_none()
+    }
+
+    fn pattern(&self) -> String {
+        let body = if self.options.regex { self.query.clone() } else { escape(&self.query) };
+        let sensitive = self.options.match_case || has_uppercase(&self.query, self.options.regex);
+        format!("{}{body}", if sensitive { "(?-i)" } else { "(?i)" })
+    }
+
     fn rebuild(&mut self) {
-        self.regex = if self.query.is_empty() { None } else { Regex::new(&escape(&self.query)) };
+        self.regex = if self.query.is_empty() { None } else { Regex::new(&self.pattern()) };
+    }
+
+    pub fn toggle(&mut self, term: &Screen, toggle: Toggle) {
+        match toggle {
+            Toggle::MatchCase => self.options.match_case = !self.options.match_case,
+            Toggle::Regex => self.options.regex = !self.options.regex,
+        }
+        let query = std::mem::take(&mut self.query);
+        self.set_query(term, query);
     }
 
     pub fn count_label(&self) -> String {
@@ -106,7 +147,7 @@ mod tests {
     fn counts_matches_and_starts_at_the_bottom() {
         let term = terminal("foo one\r\nbar\r\nFoo two\r\nfoo.three");
         let term = term.lock();
-        let mut search = Search::new();
+        let mut search = Search::new(Options::default());
         search.set_query(&term, "foo".into());
         assert_eq!(search.total, 3);
         assert_eq!(search.index, 3);
@@ -117,7 +158,7 @@ mod tests {
     fn stepping_moves_up_and_down_with_wraparound() {
         let term = terminal("foo one\r\nbar\r\nfoo two\r\nfoo three");
         let term = term.lock();
-        let mut search = Search::new();
+        let mut search = Search::new(Options::default());
         search.set_query(&term, "foo".into());
         search.step(&term, true);
         assert_eq!(search.index, 2);
@@ -131,7 +172,7 @@ mod tests {
     fn uppercase_queries_are_case_sensitive_and_dots_are_literal() {
         let term = terminal("foo one\r\nFoo two\r\nfooXthree\r\nfoo.three");
         let term = term.lock();
-        let mut search = Search::new();
+        let mut search = Search::new(Options::default());
         search.set_query(&term, "Foo".into());
         assert_eq!(search.total, 1);
         search.set_query(&term, "foo.".into());
@@ -144,7 +185,7 @@ mod tests {
         term.feed("a a a a a a a a a a\r\n".repeat(1199).as_bytes());
         term.feed(b"a last");
         let term = term.lock();
-        let mut search = Search::new();
+        let mut search = Search::new(Options::default());
         search.set_query(&term, "last".into());
         assert_eq!(search.count_label(), "1/1");
         search.set_query(&term, "a".into());
@@ -153,10 +194,58 @@ mod tests {
     }
 
     #[test]
+    fn regex_mode_uses_the_query_as_a_pattern_and_reports_invalid_ones() {
+        let term = terminal("foo 12\r\nbar 345\r\nfoo.x");
+        let term = term.lock();
+        let mut search = Search::new(Options { regex: true, ..Options::default() });
+        search.set_query(&term, "[0-9]+".into());
+        assert_eq!(search.total, 2);
+        search.set_query(&term, "foo.".into());
+        assert_eq!(search.total, 2);
+        search.set_query(&term, "(".into());
+        assert!(search.invalid());
+        assert_eq!(search.total, 0);
+        search.toggle(&term, Toggle::Regex);
+        assert!(!search.invalid());
+        assert_eq!(search.total, 0);
+        search.set_query(&term, "foo.".into());
+        assert_eq!(search.total, 1);
+    }
+
+    #[test]
+    fn match_case_makes_lowercase_queries_exact_and_keeps_the_query() {
+        let term = terminal("foo one\r\nFoo two\r\nFOO three");
+        let term = term.lock();
+        let mut search = Search::new(Options::default());
+        search.set_query(&term, "foo".into());
+        assert_eq!(search.total, 3);
+        search.toggle(&term, Toggle::MatchCase);
+        assert_eq!((search.query.as_str(), search.total), ("foo", 1));
+        search.toggle(&term, Toggle::MatchCase);
+        assert_eq!(search.total, 3);
+    }
+
+    #[test]
+    fn escaped_regex_classes_do_not_turn_on_case_sensitivity() {
+        let term = terminal("Foo bar\r\nfoo baz");
+        let term = term.lock();
+        let mut search = Search::new(Options { regex: true, ..Options::default() });
+        search.set_query(&term, "foo\\Sb".into());
+        assert_eq!(search.total, 0);
+        search.set_query(&term, "foo\\sb".into());
+        assert_eq!(search.total, 2);
+        search.set_query(&term, "Foo\\sb".into());
+        assert_eq!(search.total, 1);
+        assert!(has_uppercase("\\\\W", true));
+        assert!(!has_uppercase("\\W", true));
+        assert!(has_uppercase("\\W", false));
+    }
+
+    #[test]
     fn empty_queries_find_nothing() {
         let term = terminal("anything");
         let term = term.lock();
-        let mut search = Search::new();
+        let mut search = Search::new(Options::default());
         search.set_query(&term, String::new());
         assert_eq!((search.total, search.index), (0, 0));
         assert!(search.visible(&term).is_empty());

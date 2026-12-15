@@ -86,13 +86,14 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 ### Buscar y abrir
 
 - Paleta de comandos (Cmd+Shift+P) con búsqueda aproximada en acciones, temas, ajustes, snippets, perfiles, colores de pestaña, pestañas, carpetas, hosts SSH de `~/.ssh/config` y tu historial.
-- Búsqueda en pantalla (Cmd+F).
+- Búsqueda en pantalla (Cmd+F), con expresiones regulares (`.*`, Alt+R) y distinción de mayúsculas (`Aa`, Alt+C).
 - Cmd+clic (Ctrl+clic en Windows y Linux) abre enlaces y rutas; al mantener la tecla se subrayan. Una ruta `archivo:línea:columna` se abre en VS Code, Cursor, Zed, Sublime Text o Xcode en esa línea.
 - Arrastra archivos a un panel para pegar sus rutas escapadas. Imágenes en línea con `imgcat`.
 
 ### Temas y ajustes
 
 - Cuatro temas incluidos (Bruma, Tinta, Grafito, Papel). Sigue el modo claro u oscuro del sistema con un tema para cada uno.
+- Los programas que lo piden, como Neovim y Helix, saben si el tema es claro u oscuro y se enteran cuando cambia (modo 2031).
 - Importa temas de iTerm2 (`.itermcolors`), Ghostty, base16 y Brisa; se guardan en `~/.config/brisa/themes/`.
 - Ajustes (Cmd+,) para tema y todos sus colores, fuente, cursor, opacidad, margen, pestañas, idioma de la interfaz (uno de nueve, que también siguen los mensajes de la shell), línea de comando, terminal rápida, campana, avisos, atajos y snippets. Todo se guarda en `~/.config/brisa/config.json` (`%APPDATA%\Brisa\config.json` en Windows), que se recarga solo al editarlo y avisa de los errores.
 - Los perfiles dan a una pestaña su propio tema, fuente, tamaño de texto, comando inicial y carpeta, elegidos desde la paleta o al entrar en una carpeta.

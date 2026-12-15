@@ -217,14 +217,16 @@ impl App {
                 }
             }
             Action::Find => {
+                let options = self.search_options;
                 if let Some(pane) = self.windows.get_mut(&id).and_then(BrisaWindow::focused_pane_mut) {
                     match pane.search.as_mut() {
                         Some(search) => search.editing = true,
-                        None => pane.search = Some(Search::new()),
+                        None => pane.search = Some(Search::new(options)),
                     }
                 }
             }
             Action::FindNext | Action::FindPrevious => {
+                let options = self.search_options;
                 if let Some(pane) = self.windows.get_mut(&id).and_then(BrisaWindow::focused_pane_mut) {
                     match pane.search.as_mut() {
                         Some(search) if search.has_regex() => {
@@ -235,7 +237,7 @@ impl App {
                             }
                         }
                         Some(search) => search.editing = true,
-                        None => pane.search = Some(Search::new()),
+                        None => pane.search = Some(Search::new(options)),
                     }
                 }
             }
@@ -516,6 +518,22 @@ impl App {
             {
                 redraw.request_redraw();
                 let mut term = pane.session.term.lock();
+                let toggle = match input::key_name(&event) {
+                    Some(input::KeyName::Char(name)) if chord.alt && !chord.ctrl => match name.as_str() {
+                        "c" => Some(search::Toggle::MatchCase),
+                        "r" => Some(search::Toggle::Regex),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(toggle) = toggle {
+                    search.toggle(&term, toggle);
+                    self.search_options = search.options;
+                    if let Some(found) = search.current.clone() {
+                        term.scroll_to(*found.start());
+                    }
+                    return;
+                }
                 match &event.logical_key {
                     Key::Named(NamedKey::Escape) => {
                         drop(term);
