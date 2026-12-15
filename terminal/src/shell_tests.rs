@@ -12,6 +12,7 @@ use crate::shell_stream::{ShellEvent, ShellFilter};
 const RESOURCES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/resources");
 const COLUMNS: usize = 64;
 const LINES: usize = 16;
+const REQUIRED_SHELLS: &str = "BRISA_REQUIRE_SHELLS";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct LineState {
@@ -87,6 +88,15 @@ fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
     condition()
 }
 
+fn required(shell: &str) -> bool {
+    std::env::var(REQUIRED_SHELLS).is_ok_and(|shells| shells.split([',', ' ']).any(|name| name == shell))
+}
+
+fn unavailable(shell: &str, reason: &str) {
+    assert!(!required(shell), "{REQUIRED_SHELLS} asks for {shell}, but {reason}");
+    eprintln!("skipped: {reason}");
+}
+
 #[derive(Default)]
 struct Setup<'a> {
     brisa_prompt: bool,
@@ -107,6 +117,15 @@ struct Harness {
 
 impl Harness {
     fn start(setup: Setup) -> Option<Self> {
+        let shell = if setup.bash.is_some() { "bash" } else { "zsh" };
+        let harness = Self::launch(setup);
+        if harness.is_none() {
+            unavailable(shell, &format!("{shell} did not reach its prompt"));
+        }
+        harness
+    }
+
+    fn launch(setup: Setup) -> Option<Self> {
         let home = temporary("brisa-shell");
         let state_file = home.join("line-state");
         let mut env: HashMap<String, String> = [
@@ -339,10 +358,7 @@ macro_rules! harness {
     ($setup:expr) => {
         match Harness::start($setup) {
             Some(harness) => harness,
-            None => {
-                eprintln!("skipped: zsh did not reach its prompt");
-                return;
-            }
+            None => return,
         }
     };
 }
@@ -474,7 +490,7 @@ print -r -- "branch=$_brisa_git_branch"
 
     #[test]
     fn shell_messages_follow_the_app_language() {
-        let Some(english) = run("en") else { return };
+        let Some(english) = run("en") else { return unavailable("zsh", "zsh did not run the message script") };
         for expected in [
             "warning=%F{red}no matches%f",
             "usage: imgcat file.png",
@@ -508,6 +524,7 @@ print -r -- "branch=$_brisa_git_branch"
     #[test]
     fn command_line_tool_falls_back_to_the_locale() {
         if zsh().is_none() {
+            unavailable("zsh", "zsh is not installed");
             return;
         }
         let output = Command::new(format!("{RESOURCES}/bin/brisa"))
@@ -524,6 +541,7 @@ print -r -- "branch=$_brisa_git_branch"
     #[test]
     fn command_line_tool_outside_brisa_leaves_a_request() {
         if zsh().is_none() {
+            unavailable("zsh", "zsh is not installed");
             return;
         }
         let requests = temporary("brisa-requests");
@@ -562,10 +580,7 @@ mod mouse_editing {
         () => {
             match shell() {
                 Some(harness) => harness,
-                None => {
-                    eprintln!("skipped: zsh did not reach its prompt");
-                    return;
-                }
+                None => return,
             }
         };
     }
@@ -768,10 +783,7 @@ precmd_functions+=(_harness_register)";
         () => {
             match project() {
                 Some(project) => project,
-                None => {
-                    eprintln!("skipped: zsh did not reach its prompt");
-                    return;
-                }
+                None => return unavailable("zsh", "the zsh completion project did not start"),
             }
         };
     }
@@ -969,7 +981,10 @@ mod bash {
     use std::process::Command;
 
     fn start(minimum: u32, profile: &str, directory: Option<&Path>) -> Option<Harness> {
-        let program = modern_bash(minimum)?;
+        let Some(program) = modern_bash(minimum) else {
+            unavailable("bash", &format!("no bash {}.{} or newer is installed", minimum / 100, minimum % 100));
+            return None;
+        };
         Harness::start(Setup { bash: Some((program, profile)), directory, ..Setup::default() })
     }
 
@@ -980,10 +995,7 @@ mod bash {
         ($minimum:expr, $profile:expr, $directory:expr) => {
             match start($minimum, $profile, $directory) {
                 Some(harness) => harness,
-                None => {
-                    eprintln!("skipped: no bash {} or newer reached its prompt", $minimum);
-                    return;
-                }
+                None => return,
             }
         };
     }
@@ -1020,7 +1032,7 @@ z nowhere-at-all
 
     #[test]
     fn messages_and_git_status_follow_the_app_language() {
-        let Some(english) = run("en") else { return };
+        let Some(english) = run("en") else { return unavailable("bash", "bash did not run the message script") };
         for expected in [
             "usage: imgcat file.png",
             "imgcat: cannot read /no/such/image.png",
@@ -1051,7 +1063,7 @@ z nowhere-at-all
 
     #[test]
     fn prompts_get_marks_and_only_default_ones_are_replaced() {
-        let Some((program, _)) = bash_programs().first() else { return };
+        let Some((program, _)) = bash_programs().first() else { return unavailable("bash", "bash is not installed") };
         let script = r#"
 source "$1/shell/brisa.bash"
 _brisa_system_ps1=system
@@ -1080,7 +1092,7 @@ printf 'marked:%s\n' "$PS1"
 
     #[test]
     fn z_prefers_frequent_and_recent_folders() {
-        let Some((program, _)) = bash_programs().first() else { return };
+        let Some((program, _)) = bash_programs().first() else { return unavailable("bash", "bash is not installed") };
         let workspace = temporary("jump");
         for folder in ["work/brisa", "old/brisa-notes", "work/other"] {
             std::fs::create_dir_all(workspace.join(folder)).unwrap();
@@ -1209,10 +1221,7 @@ harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\
         () => {
             match project() {
                 Some(project) => project,
-                None => {
-                    eprintln!("skipped: no bash 4 or newer reached its prompt");
-                    return;
-                }
+                None => return,
             }
         };
     }
@@ -1427,7 +1436,7 @@ harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\
 
     #[test]
     fn clicks_find_the_input_after_the_two_line_prompt_is_redrawn() {
-        let Some(program) = modern_bash(400) else { return };
+        let Some(program) = modern_bash(400) else { return unavailable("bash", "no bash 4.0 or newer is installed") };
         let shell = Harness::start(Setup { bash: Some((program, "")), brisa_prompt: true, ..Setup::default() }).expect("prompt");
         let row = shell.enter("echo 漢字 x");
         assert!(shell.screen().contains("╰ ❯ echo"), "{}", shell.screen());
@@ -1668,7 +1677,10 @@ mod fish {
 
     impl Fish {
         fn start(directory: Option<&Path>) -> Option<Self> {
-            let program = fish()?;
+            let Some(program) = fish() else {
+                unavailable("fish", "fish is not installed");
+                return None;
+            };
             let home = temporary("brisa-fish");
             let config = home.join(".config/fish");
             std::fs::create_dir_all(&config).ok()?;
@@ -1717,7 +1729,7 @@ mod fish {
             if shell.wait(Duration::from_secs(20), || shell.events().contains(&ShellEvent::AtPrompt)) {
                 Some(shell)
             } else {
-                eprintln!("skipped: fish did not reach its prompt:\n{}", shell.screen());
+                unavailable("fish", &format!("fish did not reach its prompt:\n{}", shell.screen()));
                 None
             }
         }

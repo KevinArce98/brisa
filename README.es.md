@@ -165,6 +165,8 @@ BRISA_SKIP_NOTARIZE=1 ./scripts/build-app.sh   # terminal/dist/Brisa.app (Apple 
 ./scripts/package.sh x86_64-pc-windows-msvc    # terminal/dist/Brisa-<versión>-windows-x86_64.zip
 ```
 
+Las pruebas de la integración con los shells se saltan un shell que no está instalado o que no llega a su prompt. Pon en `BRISA_REQUIRE_SHELLS` los shells que deben correr (`zsh`, `bash`, `fish` o `powershell`, separados por espacios) y esas pruebas fallan en lugar de saltarse, como en CI: `BRISA_REQUIRE_SHELLS="zsh bash fish" cargo test`.
+
 ### Publicar una versión
 
 ```bash
