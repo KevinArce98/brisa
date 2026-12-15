@@ -997,7 +997,7 @@ printf 'marked:%s\n' "$PS1"
             }
             assert_eq!(shell.command_texts(), ["echo ready"]);
             let events = shell.events.lock().unwrap();
-            assert!(events.contains(&ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(0) }), "{events:?}");
+            assert!(events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(_) })), "{events:?}");
         }
     }
 

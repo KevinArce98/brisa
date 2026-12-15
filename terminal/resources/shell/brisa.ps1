@@ -406,7 +406,7 @@ function global:__brisaSelect([int]$mark, [int]$cursor) {
 }
 
 function global:__brisaRender {
-    try { [void]$global:__brisaReadLine.GetMethod('Render', [Reflection.BindingFlags]'NonPublic,Instance').Invoke((__brisaSingleton), $null) } catch {}
+    try { [void]$global:__brisaReadLine.GetMethod('ForceRender', [Reflection.BindingFlags]'NonPublic,Instance', $null, [Type[]]@(), $null).Invoke((__brisaSingleton), $null) } catch {}
 }
 
 function global:__brisaPlace([int]$cursor) {

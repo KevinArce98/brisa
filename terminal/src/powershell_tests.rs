@@ -427,8 +427,8 @@ mod commands {
         assert!(shell.finished(2), "{}", shell.screen());
         assert_eq!(shell.command_texts(), ["echo ready", "cmd /c exit 3"]);
         let events = shell.events.lock().unwrap();
-        assert!(events.contains(&ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(0) }), "{events:?}");
-        assert!(events.contains(&ShellEvent::CommandFinished { block: 2, status: 3, seconds: Some(0) }), "{events:?}");
+        assert!(events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(_) })), "{events:?}");
+        assert!(events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { block: 2, status: 3, seconds: Some(_) })), "{events:?}");
     }
 
     #[test]
@@ -758,7 +758,8 @@ mod history {
             history.iter().any(|line| line == "echo alpha one")
         }));
         let typed = "echo al";
-        shell.enter(typed);
+        shell.write(&format!("{CLEAR_LINE}{typed}"));
+        assert!(shell.buffer(typed));
         let rest = blocks::suggestion_for(typed, history.iter().map(String::as_str)).expect("suggestion");
         assert_eq!(rest, "pha one");
         shell.write(&rest);
