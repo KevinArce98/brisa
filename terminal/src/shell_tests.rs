@@ -1191,6 +1191,8 @@ printf 'marked:%s\n' "$PS1"
 
     const COMPLETIONS: &str = "_harness_fruit() { COMPREPLY=($(compgen -W 'apple apricot banana' -- \"$2\")); }\n\
 complete -F _harness_fruit fruit\n\
+_harness_bytes() { COMPREPLY=($'caf\\xe9' cafe2 café); }\n\
+complete -F _harness_bytes bytes\n\
 harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\nHARNESS_VALUE_TWO=2";
 
     fn project() -> Option<Project> {
@@ -1278,6 +1280,22 @@ harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\
         assert_eq!(texts(&inner), ["inner-one", "inner-two"]);
         shell.answer(&choose(&mut Menu::new(inner), vec![MenuKey::Down, MenuKey::Enter]));
         assert!(shell.buffer("cat alpine/inner-two "));
+    }
+
+    #[test]
+    fn candidates_that_are_not_utf8_still_open_the_menu() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("bytes caf");
+        assert!(shell.buffer("bytes caf"));
+        shell.tab("bytes");
+        let candidates = shell.menu("bytes").expect("menu");
+        let mut names = texts(&candidates);
+        names.sort();
+        assert_eq!(names, ["cafe2", "café", "caf\u{fffd}"]);
+        shell.answer(&Menu::new(candidates).handle(MenuKey::Escape));
+        shell.write("x");
+        assert!(shell.buffer("bytes cafx"));
     }
 
     #[test]

@@ -583,13 +583,35 @@ _brisa_ignore_answer() {
   return 0
 }
 
+_brisa_menu_encode() {
+  REPLY=${1//%/%25}
+  REPLY=${REPLY//;/%3B}
+  REPLY=${REPLY//[[:cntrl:]]/ }
+  local LC_ALL=C
+  case $REPLY in *[![:print:]]*) ;; *) return 0 ;; esac
+  local readable=$REPLY character code
+  local -i index value
+  REPLY=
+  for (( index = 0; index < ${#readable}; index++ )); do
+    character=${readable:index:1}
+    case $character in
+      [[:print:]]) REPLY+=$character ;;
+      *)
+        builtin printf -v value '%d' "'$character"
+        (( value >= 0 )) || value+=256
+        builtin printf -v code '%%%02X' "$value"
+        REPLY+=$code
+        ;;
+    esac
+  done
+}
+
 _brisa_menu_publish() {
   local token=$1 item items=
   shift
   for item in "$@"; do
-    item=${item//%/%25}
-    item=${item//;/%3B}
-    items+=";${item//[[:cntrl:]]/ }"
+    _brisa_menu_encode "$item"
+    items+=";$REPLY"
   done
   builtin printf '\e]7770;menu;%s%s\a' "$token" "$items"
 }
