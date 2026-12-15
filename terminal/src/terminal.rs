@@ -175,7 +175,7 @@ mod tests {
         term.feed(b"\x1b[?u");
         assert_eq!(replies.lock().unwrap().as_slice(), ["\x1b[?0u"]);
         term.feed(b"\x1b[>5u");
-        assert_eq!(term.lock().mode().kitty_flags, Mode::KITTY_DISAMBIGUATE);
+        assert_eq!(term.lock().mode().kitty_flags, Mode::KITTY_DISAMBIGUATE | Mode::KITTY_ALTERNATE_KEYS);
         term.feed(b"\x1b[>1u\x1b[<99u");
         assert_eq!(term.lock().mode().kitty_flags, 0);
     }

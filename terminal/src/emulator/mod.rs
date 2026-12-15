@@ -217,26 +217,23 @@ pub struct Mode {
 
 impl Mode {
     pub const KITTY_DISAMBIGUATE: u8 = 1;
-    #[cfg(test)]
+    pub const KITTY_EVENT_TYPES: u8 = 2;
     pub const KITTY_ALTERNATE_KEYS: u8 = 4;
     pub const KITTY_ALL_KEYS: u8 = 8;
+    pub const KITTY_ASSOCIATED_TEXT: u8 = 16;
 
     pub fn mouse_reporting(&self) -> bool {
         self.mouse_clicks || self.mouse_drag || self.mouse_motion
-    }
-
-    pub fn kitty_keys(&self) -> bool {
-        self.kitty_flags & (Self::KITTY_DISAMBIGUATE | Self::KITTY_ALL_KEYS) != 0
     }
 
     #[cfg(test)]
     fn from_term(mode: TermMode) -> Self {
         let kitty = [
             (TermMode::DISAMBIGUATE_ESC_CODES, Self::KITTY_DISAMBIGUATE),
-            (TermMode::REPORT_EVENT_TYPES, 2),
+            (TermMode::REPORT_EVENT_TYPES, Self::KITTY_EVENT_TYPES),
             (TermMode::REPORT_ALTERNATE_KEYS, Self::KITTY_ALTERNATE_KEYS),
             (TermMode::REPORT_ALL_KEYS_AS_ESC, Self::KITTY_ALL_KEYS),
-            (TermMode::REPORT_ASSOCIATED_TEXT, 16),
+            (TermMode::REPORT_ASSOCIATED_TEXT, Self::KITTY_ASSOCIATED_TEXT),
         ];
         Self {
             alt_screen: mode.contains(TermMode::ALT_SCREEN),

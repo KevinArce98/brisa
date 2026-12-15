@@ -388,8 +388,24 @@ impl App {
         }
     }
 
+    pub(super) fn release_key(&mut self, id: WindowId, event: &KeyEvent) {
+        let Some(targets) = self.held_keys.remove(&(id, event.physical_key)) else { return };
+        let option_as_meta = self.config.option_as_meta;
+        let Some(window) = self.windows.get_mut(&id) else { return };
+        let chord = Chord::from_modifiers(&window.modifiers);
+        let meta = input::alt_is_meta(&window.modifiers, option_as_meta);
+        for pane_id in targets {
+            let Some(pane) = window.panes.get_mut(&pane_id) else { continue };
+            let mode = pane.session.term.lock().mode();
+            if let Some(bytes) = input::encode_key(event, chord, meta, mode) {
+                pane.session.write(bytes);
+            }
+        }
+    }
+
     pub(super) fn keyboard(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: KeyEvent) {
         if event.state != ElementState::Pressed {
+            self.release_key(id, &event);
             return;
         }
         let Some(chord) = self.windows.get(&id).map(|window| Chord::from_modifiers(&window.modifiers)) else { return };
@@ -584,9 +600,12 @@ impl App {
             }
         }
         let mode = pane.session.term.lock().mode();
-        if let Some(bytes) = input::encode_key(&event, chord, meta, mode) {
-            self.write_input(id, bytes);
+        let Some(bytes) = input::encode_key(&event, chord, meta, mode) else { return };
+        if mode.kitty_flags & Mode::KITTY_EVENT_TYPES != 0 {
+            let targets = Self::input_targets(window);
+            self.held_keys.insert((id, event.physical_key), targets);
         }
+        self.write_input(id, bytes);
     }
 
     pub(super) fn type_text(&mut self, id: WindowId, text: String) {

@@ -20,7 +20,8 @@ const PALETTE_SIZE: usize = 269;
 const TITLE_STACK_MAX_DEPTH: usize = 64;
 const MAX_TITLE_LENGTH: usize = 4096;
 const KEYBOARD_STACK_MAX_DEPTH: usize = 16;
-const SUPPORTED_KEYBOARD_FLAGS: u8 = Mode::KITTY_DISAMBIGUATE;
+const SUPPORTED_KEYBOARD_FLAGS: u8 =
+    Mode::KITTY_DISAMBIGUATE | Mode::KITTY_EVENT_TYPES | Mode::KITTY_ALTERNATE_KEYS | Mode::KITTY_ALL_KEYS | Mode::KITTY_ASSOCIATED_TEXT;
 const TAB_INTERVAL: usize = 8;
 const FOREGROUND_INDEX: usize = 256;
 const CURSOR_INDEX: usize = 258;
@@ -1959,15 +1960,15 @@ mod tests {
     }
 
     #[test]
-    fn kitty_keyboard_flags_follow_the_stack_and_report_what_is_supported() {
+    fn kitty_keyboard_flags_follow_the_stack_and_report_what_is_set() {
         let mut terminal = terminal(4, 1, b"\x1b[=5u\x1b[?u");
-        assert_eq!(replies(&mut terminal), ["\x1b[?1u"]);
+        assert_eq!(replies(&mut terminal), ["\x1b[?5u"]);
         terminal.advance(b"\x1b[>0u\x1b[?u\x1b[<u\x1b[?u");
-        assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?1u"]);
-        terminal.advance(b"\x1b[=1;3u\x1b[?u\x1b[=31;2u\x1b[?u");
-        assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?1u"]);
+        assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?5u"]);
+        terminal.advance(b"\x1b[=1;3u\x1b[?u\x1b[=31;2u\x1b[?u\x1b[=255u\x1b[?u");
+        assert_eq!(replies(&mut terminal), ["\x1b[?4u", "\x1b[?31u", "\x1b[?31u"]);
         terminal.advance(b"\x1b[?1049h\x1b[?u\x1b[>1u\x1b[?1049l\x1b[?u\x1b[<5u\x1b[?u\x1b[?1049h\x1b[?u");
-        assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?1u", "\x1b[?0u", "\x1b[?1u"]);
+        assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?31u", "\x1b[?0u", "\x1b[?1u"]);
     }
 
     #[test]

@@ -624,7 +624,6 @@ impl Generator {
     fn diverges_from_alacritty_by_design(&mut self, prefix: &str, numbers: &[String], intermediate: &str, last: u8) -> bool {
         let first = numbers.first().map_or(0, |number| parsed_number(number));
         match (prefix, intermediate, last) {
-            (">", "", b'u') => first & 0x1e != 0,
             ("?", "", b'h') => {
                 self.alt_screen |= numbers.iter().any(|number| number == "1049");
                 false
@@ -753,6 +752,7 @@ fn generated_case(seed: u64) -> Case {
         if random.below(60) == 0 {
             steps.push(Step::Bytes(std::mem::take(&mut bytes)));
             let next = 2 + random.below(30);
+            let previous = (current_columns, generator.lines);
             current_columns = if wide && generator.alt_screen {
                 current_columns
             } else if backgrounds {
@@ -761,7 +761,9 @@ fn generated_case(seed: u64) -> Case {
                 next
             };
             generator.lines = 1 + random.below(10);
-            generator.partial_region = false;
+            if (current_columns, generator.lines) != previous {
+                generator.partial_region = false;
+            }
             steps.push(Step::Resize(current_columns, generator.lines));
         }
         generator.sequence(&mut random, &mut bytes);

@@ -15,6 +15,7 @@ mod input;
 #[cfg(not(target_os = "macos"))]
 mod instance;
 mod keymap;
+mod kitty_keyboard;
 mod layout;
 mod links;
 #[cfg(target_os = "macos")]
