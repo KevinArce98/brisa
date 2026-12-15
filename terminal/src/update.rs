@@ -15,6 +15,8 @@ const DOWNLOAD_PREFIX: &str = "https://github.com/KevinArce98/brisa/releases/dow
 const PAGE_PREFIX: &str = "https://github.com/KevinArce98/brisa/";
 #[cfg(target_os = "macos")]
 const BUNDLE_IDENTIFIER: &str = "kevinarce98.brisa.terminal";
+const UPDATE_PUBLIC_KEY: &str = include_str!("../resources/update-signing.pub");
+const SIGNATURE_LIMIT: &str = "65536";
 const CHECK_INTERVAL: u64 = 24 * 60 * 60;
 pub const RETRY_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
@@ -33,9 +35,11 @@ fn console_free(program: impl AsRef<std::ffi::OsStr>) -> Command {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asset {
+    pub name: String,
     pub url: String,
     pub sha256: String,
     pub size: u64,
+    pub signature_url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,9 +116,18 @@ pub fn parse_release(json: &Value) -> Option<Release> {
         .unwrap_or(RELEASES_PAGE)
         .to_string();
     let wanted = asset_name(version);
-    let asset = json
-        .get("assets")
-        .and_then(Value::as_array)
+    let assets = json.get("assets").and_then(Value::as_array);
+    let download_url = |name: &str| {
+        assets?
+            .iter()
+            .find(|asset| asset.get("name").and_then(Value::as_str) == Some(name))?
+            .get("browser_download_url")?
+            .as_str()
+            .filter(|url| url.starts_with(DOWNLOAD_PREFIX))
+            .map(str::to_string)
+    };
+    let signature_url = download_url(&format!("{wanted}.minisig"));
+    let asset = assets
         .and_then(|assets| assets.iter().find(|asset| asset.get("name").and_then(Value::as_str) == Some(wanted.as_str())))
         .and_then(|asset| {
             let url = asset.get("browser_download_url")?.as_str()?;
@@ -125,7 +138,16 @@ pub fn parse_release(json: &Value) -> Option<Release> {
             if digest.len() != 64 || !digest.chars().all(|c| c.is_ascii_hexdigit()) {
                 return None;
             }
-            Some(Asset { url: url.to_string(), sha256: digest, size: asset.get("size").and_then(Value::as_u64).unwrap_or(0) })
+            if signature_url.is_none() && !cfg!(target_os = "macos") {
+                return None;
+            }
+            Some(Asset {
+                name: wanted.clone(),
+                url: url.to_string(),
+                sha256: digest,
+                size: asset.get("size").and_then(Value::as_u64).unwrap_or(0),
+                signature_url: signature_url.clone(),
+            })
         });
     let prerelease = json.get("prerelease").and_then(Value::as_bool).unwrap_or(false) || is_prerelease(version);
     Some(Release { version: version.to_string(), page, asset, prerelease, installable: false })
@@ -237,7 +259,53 @@ pub fn download(asset: &Asset, destination: &Path, progress: impl Fn(f32)) -> Re
     if digest != asset.sha256 {
         return Err("the download does not match the published SHA-256".to_string());
     }
+    if let Some(signature_url) = &asset.signature_url {
+        let signature = download_signature(signature_url)?;
+        verify_signature(destination, &signature, &asset.name, UPDATE_PUBLIC_KEY)?;
+    } else if !cfg!(target_os = "macos") {
+        return Err("the release has no signature".to_string());
+    }
     progress(1.0);
+    Ok(())
+}
+
+fn download_signature(url: &str) -> Result<String, String> {
+    if !url.starts_with(DOWNLOAD_PREFIX) {
+        return Err("the signature is not on the release page".to_string());
+    }
+    let output = console_free(curl())
+        .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "60", "--max-filesize", SIGNATURE_LIMIT, "-H", &user_agent()])
+        .arg(url)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|error| format!("curl: {error}"))?;
+    if !output.status.success() {
+        return Err("cannot download the signature".to_string());
+    }
+    String::from_utf8(output.stdout).map_err(|_| "the signature is not text".to_string())
+}
+
+pub fn verify_signature(archive: &Path, signature: &str, file_name: &str, public_key: &str) -> Result<(), String> {
+    use std::io::Read;
+    let invalid = |_| "the download does not match Brisa's signature".to_string();
+    let key = minisign_verify::PublicKey::decode(public_key.trim()).map_err(|_| "Brisa's update key is invalid".to_string())?;
+    let signature = minisign_verify::Signature::decode(signature).map_err(invalid)?;
+    let mut verifier = key.verify_stream(&signature).map_err(invalid)?;
+    let mut file = std::fs::File::open(archive).map_err(|error| error.to_string())?;
+    let mut chunk = vec![0u8; 1 << 20];
+    loop {
+        let read = file.read(&mut chunk).map_err(|error| error.to_string())?;
+        if read == 0 {
+            break;
+        }
+        verifier.update(&chunk[..read]);
+    }
+    verifier.finalize().map_err(invalid)?;
+    let expected = format!("file:{file_name}");
+    if !signature.trusted_comment().split_whitespace().any(|field| field == expected) {
+        return Err("the signature is for another file".to_string());
+    }
     Ok(())
 }
 
@@ -512,8 +580,84 @@ mod tests {
         serde_json::json!({
             "tag_name": tag,
             "html_url": "https://github.com/KevinArce98/brisa/releases/tag/v0.8.0",
-            "assets": [{"name": name, "browser_download_url": url, "digest": digest, "size": 1234}]
+            "assets": [
+                {"name": name, "browser_download_url": url, "digest": digest, "size": 1234},
+                {"name": format!("{name}.minisig"), "browser_download_url": format!("{url}.minisig"), "size": 300}
+            ]
         })
+    }
+
+    const TEST_PUBLIC_KEY: &str = "untrusted comment: minisign public key 8877665544332211\nRWQRIjNEVWZ3iIKr2p3A8OlWXAuumkAlx2jfo4aet6DcTXJ02BXdybcP\n";
+    const TEST_ARCHIVE: &[u8] = b"Brisa update test archive\n";
+    const TEST_NAME: &str = "Brisa-9.9.9-linux-x86_64.tar.gz";
+    const SIGNED_WITH_FILE_COMMENT: &str = "untrusted comment: signature from minisign secret key\nRUQRIjNEVWZ3iODfiKhUN1M56OCHgx7iHTv1y+Cxc3Ec4Ye3EaWeeHX8gUbSW37T15FPHq9NXzXI1YApmbYCYEr5m0aRVVqu+Qs=\ntrusted comment: file:Brisa-9.9.9-linux-x86_64.tar.gz\nBfhlTLT7E4FpK56SaH1eh38WkwwUI33bLeLSE61bNUyU7PoMaqypkFcXRtUKiZE5l9E8E6OZEbZD9A9WnIfTAg==\n";
+    const SIGNED_WITH_DEFAULT_COMMENT: &str = "untrusted comment: signature from minisign secret key\nRUQRIjNEVWZ3iODfiKhUN1M56OCHgx7iHTv1y+Cxc3Ec4Ye3EaWeeHX8gUbSW37T15FPHq9NXzXI1YApmbYCYEr5m0aRVVqu+Qs=\ntrusted comment: timestamp:1765000000\tfile:Brisa-9.9.9-linux-x86_64.tar.gz\thashed\nc5kZNDvV1V60bjhnJLU9xk6CqnKDihszmO+gR1gbx4UQfgnYclbDm/ho8f7kss9cE0OGbVzzZms70rJHhQoTDQ==\n";
+
+    fn test_archive(contents: &[u8]) -> (PathBuf, PathBuf) {
+        let directory = std::env::temp_dir().join(format!("brisa-signature-{}-{}", std::process::id(), sha256_hex(contents)));
+        std::fs::create_dir_all(&directory).unwrap();
+        let archive = directory.join(TEST_NAME);
+        std::fs::write(&archive, contents).unwrap();
+        (directory, archive)
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        Sha256::digest(bytes).iter().take(4).map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    #[test]
+    fn signed_archives_are_accepted_only_with_the_right_key_contents_and_name() {
+        let (directory, archive) = test_archive(TEST_ARCHIVE);
+        assert_eq!(verify_signature(&archive, SIGNED_WITH_FILE_COMMENT, TEST_NAME, TEST_PUBLIC_KEY), Ok(()));
+        assert_eq!(verify_signature(&archive, SIGNED_WITH_DEFAULT_COMMENT, TEST_NAME, TEST_PUBLIC_KEY), Ok(()));
+        assert!(verify_signature(&archive, SIGNED_WITH_FILE_COMMENT, "Brisa-1.0.0-linux-x86_64.tar.gz", TEST_PUBLIC_KEY).is_err());
+        let tampered_comment = SIGNED_WITH_FILE_COMMENT.replace("9.9.9", "9.9.8");
+        assert!(verify_signature(&archive, &tampered_comment, "Brisa-9.9.8-linux-x86_64.tar.gz", TEST_PUBLIC_KEY).is_err());
+        let other_key = "untrusted comment: minisign public key\nRWQRIjNEVWZ3iAAr2p3A8OlWXAuumkAlx2jfo4aet6DcTXJ02BXdybcP\n";
+        assert!(verify_signature(&archive, SIGNED_WITH_FILE_COMMENT, TEST_NAME, other_key).is_err());
+        assert!(verify_signature(&archive, "not a signature", TEST_NAME, TEST_PUBLIC_KEY).is_err());
+        let _ = std::fs::remove_dir_all(&directory);
+        let (directory, archive) = test_archive(b"Brisa update test archivE\n");
+        assert!(verify_signature(&archive, SIGNED_WITH_FILE_COMMENT, TEST_NAME, TEST_PUBLIC_KEY).is_err());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn post_quantum_signatures_from_minisign_2_are_accepted() {
+        let public_key = include_str!("../tests/update/slh-dsa.pub");
+        let signature = include_str!("../tests/update/slh-dsa.minisig");
+        let (directory, archive) = test_archive(TEST_ARCHIVE);
+        assert_eq!(verify_signature(&archive, signature, TEST_NAME, public_key), Ok(()));
+        assert!(verify_signature(&archive, signature, "Brisa-1.0.0-linux-x86_64.tar.gz", public_key).is_err());
+        assert!(verify_signature(&archive, signature, TEST_NAME, TEST_PUBLIC_KEY).is_err());
+        let _ = std::fs::remove_dir_all(&directory);
+        let (directory, archive) = test_archive(b"Brisa update test archivE\n");
+        assert!(verify_signature(&archive, signature, TEST_NAME, public_key).is_err());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_shipped_update_key_is_a_real_minisign_key_and_not_the_test_key() {
+        assert!(minisign_verify::PublicKey::decode(UPDATE_PUBLIC_KEY.trim()).is_ok());
+        assert_ne!(UPDATE_PUBLIC_KEY.trim(), TEST_PUBLIC_KEY.trim());
+        assert_ne!(UPDATE_PUBLIC_KEY.trim(), include_str!("../tests/update/slh-dsa.pub").trim());
+    }
+
+    #[test]
+    fn windows_and_linux_releases_need_a_signature_file() {
+        let name = asset_name("0.8.0");
+        let url = format!("{DOWNLOAD_PREFIX}v0.8.0/{name}");
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let mut json = release_json("v0.8.0", &name, &url, &digest);
+        let release = parse_release(&json).unwrap();
+        assert_eq!(release.asset.as_ref().and_then(|asset| asset.signature_url.clone()), Some(format!("{url}.minisig")));
+        json["assets"][1]["browser_download_url"] = "https://example.com/x.minisig".into();
+        let elsewhere = parse_release(&json).unwrap();
+        assert_eq!(elsewhere.asset.is_some(), cfg!(target_os = "macos"));
+        json["assets"].as_array_mut().unwrap().truncate(1);
+        let unsigned = parse_release(&json).unwrap();
+        assert_eq!(unsigned.asset.is_some(), cfg!(target_os = "macos"));
+        assert!(unsigned.asset.as_ref().is_none_or(|asset| asset.signature_url.is_none()));
     }
 
     #[test]
@@ -607,9 +751,11 @@ mod network {
         if asset.is_none() {
             name = format!("Brisa-{}.dmg", release.version);
             asset = Some(Asset {
+                name: name.clone(),
                 url: format!("{DOWNLOAD_PREFIX}v{}/{name}", release.version),
                 sha256: std::env::var("BRISA_TEST_SHA256").expect("BRISA_TEST_SHA256"),
                 size: 0,
+                signature_url: None,
             });
         }
         let asset = asset.unwrap();

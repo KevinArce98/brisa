@@ -8,6 +8,10 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 - The pointer is an arrow over the update banner and its buttons, the command palette, the completion menu and the dialogs, instead of the text cursor. It is the text cursor over the palette's search field, the tab name while you rename a tab, and the text fields in Settings. A click on the update banner outside its buttons no longer selects text in the pane under it.
 
+### Security
+
+- On Windows and Linux, Brisa installs an update only if it is signed with Brisa's own update key (minisign, with post-quantum SLH-DSA or Ed25519 keys), in addition to matching the SHA-256 that GitHub publishes. The signature also names the file, so a signed archive cannot be passed off as another version. A release without a valid signature is offered only as a link to its page.
+
 ## [1.0.0] - 2026-12-14
 
 Brisa 1.0: the Rust rewrite of Brisa for macOS, Windows and Linux, now on its own terminal engine, with an interface in nine languages and the fixes from a security audit. The changes from 0.6 to 1.0 are spread over this release and the three betas below.
