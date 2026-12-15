@@ -69,6 +69,11 @@ pub struct Banner {
     pub buttons: Vec<(BannerButton, String)>,
 }
 
+pub struct BannerGeometry {
+    pub rect: Rect,
+    pub buttons: Vec<(Rect, BannerButton)>,
+}
+
 pub struct PaletteGeometry {
     pub rect: Rect,
     pub first_row_y: f32,
@@ -101,7 +106,7 @@ pub struct BrisaWindow {
     pub palette: Option<Palette>,
     pub palette_geometry: Option<PaletteGeometry>,
     pub language: Language,
-    pub banner_buttons: Vec<(Rect, BannerButton)>,
+    pub banner_geometry: Option<BannerGeometry>,
     pub popup: Option<Popup<PopupCommand>>,
     pub popup_geometry: Option<PopupGeometry>,
     pub dialog: Option<(Dialog, DialogPurpose)>,
@@ -830,7 +835,7 @@ pub fn palette_overlay(window: &BrisaWindow, palette: &Palette, layer: &mut Laye
     PaletteGeometry { rect: Rect::new(x, y, width, height), first_row_y, row_height, rows: rows.len() }
 }
 
-pub fn banner(window: &BrisaWindow, banner: &Banner, layer: &mut Layer) -> Vec<(Rect, BannerButton)> {
+pub fn banner(window: &BrisaWindow, banner: &Banner, layer: &mut Layer) -> BannerGeometry {
     let theme = &window.theme;
     let cell = window.cell;
     let scale = window.scale();
@@ -872,7 +877,7 @@ pub fn banner(window: &BrisaWindow, banner: &Banner, layer: &mut Layer) -> Vec<(
         hits.push((area, *button));
         button_x += button_width + gap;
     }
-    hits
+    BannerGeometry { rect: Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0), buttons: hits }
 }
 
 pub struct PopupGeometry {

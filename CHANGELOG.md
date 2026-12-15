@@ -2,6 +2,12 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The pointer is an arrow over the update banner and its buttons, the command palette, the completion menu and the dialogs, instead of the text cursor. It is the text cursor over the palette's search field, the tab name while you rename a tab, and the text fields in Settings. A click on the update banner outside its buttons no longer selects text in the pane under it.
+
 ## [1.0.0] - 2026-12-14
 
 Brisa 1.0: the Rust rewrite of Brisa for macOS, Windows and Linux, now on its own terminal engine, with an interface in nine languages and the fixes from a security audit. The changes from 0.6 to 1.0 are spread over this release and the three betas below.
@@ -195,6 +201,7 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
+[Unreleased]: https://github.com/KevinArce98/brisa/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0
 [1.0.0-beta.3]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.2
