@@ -11,6 +11,7 @@ use crate::shell::{EditorRequest, LineEditor, POWERSHELL_INTEGRATION};
 use crate::shell_stream::{ShellEvent, ShellFilter};
 
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/resources/shell/brisa.ps1");
+const REQUIRED_SHELLS: &str = "BRISA_REQUIRE_SHELLS";
 const COLUMNS: usize = 64;
 const LINES: usize = 16;
 const REPORT_STATE: &str = "\x1b[23;8~";
@@ -71,6 +72,12 @@ fn temporary(prefix: &str) -> PathBuf {
     let directory = std::env::temp_dir().join(format!("{prefix}-{suffix}"));
     std::fs::create_dir_all(&directory).unwrap();
     plain_path(directory.canonicalize().unwrap())
+}
+
+fn unavailable(reason: &str) {
+    let required = std::env::var(REQUIRED_SHELLS).is_ok_and(|shells| shells.split([',', ' ']).any(|name| name == "powershell"));
+    assert!(!required, "{REQUIRED_SHELLS} asks for powershell, but {reason}");
+    eprintln!("skipped: {reason}");
 }
 
 fn plain_path(path: PathBuf) -> PathBuf {
@@ -137,7 +144,10 @@ struct Harness {
 
 impl Harness {
     fn start(setup: Setup) -> Option<Self> {
-        let program = powershell()?;
+        let Some(program) = powershell() else {
+            unavailable("PowerShell is not installed");
+            return None;
+        };
         let slot = Slot::take();
         let home = temporary("brisa-powershell");
         let state_file = home.join("line-state");
@@ -181,7 +191,7 @@ impl Harness {
         if harness.wait_for_prompt() {
             Some(harness)
         } else {
-            eprintln!("{} did not reach its prompt:\n{}", program.display(), harness.screen());
+            unavailable(&format!("{} did not reach its prompt:\n{}", program.display(), harness.screen()));
             None
         }
     }
@@ -379,10 +389,7 @@ macro_rules! shell {
     ($setup:expr) => {
         match Harness::start($setup) {
             Some(harness) => harness,
-            None => {
-                eprintln!("skipped: PowerShell did not reach its prompt");
-                return;
-            }
+            None => return,
         }
     };
     () => {
@@ -594,10 +601,7 @@ mod completion_menu {
         () => {
             match project() {
                 Some(project) => project,
-                None => {
-                    eprintln!("skipped: PowerShell did not reach its prompt");
-                    return;
-                }
+                None => return,
             }
         };
     }
@@ -867,7 +871,7 @@ mod messages {
 
     #[test]
     fn messages_follow_the_app_language() {
-        let Some(english) = run("en") else { return };
+        let Some(english) = run("en") else { return unavailable("PowerShell did not run the message script") };
         for expected in [
             "usage: imgcat file.png",
             "imgcat: cannot read C:\\no\\such\\image.png",

@@ -16,6 +16,7 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ### Fixed
 
+- In zsh older than 5.9, such as zsh 5.8 on Ubuntu 22.04, typing at the prompt works. Before, every key printed an error about a missing widget, `._warp_original_self-insert`, and nothing was typed, because zsh-syntax-highlighting in those versions calls the built-in form of every built-in widget, and the copy Brisa's selection support made of `self-insert` has none.
 - An inline image that cannot be decoded (damaged, too large or in an unsupported format) leaves a short notice in the terminal, in the app's language, instead of disappearing without a trace.
 - In bash, the completion menu opens for file names that are not valid UTF-8, as it already did in zsh. Before, a single such name kept the menu from opening.
 - The pointer is an arrow over the update banner and its buttons, the command palette, the completion menu and the dialogs, instead of the text cursor. It is the text cursor over the palette's search field, the tab name while you rename a tab, and the text fields in Settings. A click on the update banner outside its buttons no longer selects text in the pane under it.

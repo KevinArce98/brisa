@@ -97,14 +97,23 @@ for movement_widget in backward-word forward-word beginning-of-line end-of-line;
   zle -N $movement_widget _warp_deselect_$movement_widget
 done
 
+_warp_keep_original() {
+  if [[ $widgets[$1] == builtin ]]; then
+    functions[_warp_call_original_$1]="zle .$1 -- \"\$@\""
+    zle -N _warp_original_$1 _warp_call_original_$1
+  else
+    zle -A $1 _warp_original_$1
+  fi
+}
+
 for replacing_widget in self-insert bracketed-paste; do
-  zle -A $replacing_widget _warp_original_$replacing_widget
+  _warp_keep_original $replacing_widget
   functions[_warp_replace_$replacing_widget]="if _warp_selection_is_current; then _warp_delete_selection; else REGION_ACTIVE=0; fi; zle _warp_original_$replacing_widget -- \"\$@\""
   zle -N $replacing_widget _warp_replace_$replacing_widget
 done
 
 for deleting_widget in backward-delete-char delete-char; do
-  zle -A $deleting_widget _warp_original_$deleting_widget
+  _warp_keep_original $deleting_widget
   functions[_warp_delete_$deleting_widget]="if _warp_selection_is_current; then _warp_delete_selection; else REGION_ACTIVE=0; zle _warp_original_$deleting_widget -- \"\$@\"; fi"
   zle -N $deleting_widget _warp_delete_$deleting_widget
 done
