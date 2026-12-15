@@ -317,6 +317,21 @@ impl Reflow<'_> {
         self.grid.saved_cursor.column = self.grid.saved_cursor.column.min(columns - 1);
     }
 
+    fn repair_cut_wide_characters(&mut self, old_columns: usize) {
+        let last = self.columns - 1;
+        for line in &mut self.lines {
+            if old_columns <= last {
+                line[old_columns - 1].cell.remove(Cell::LEADING_SPACER);
+            }
+            let slot = &mut line[last];
+            if slot.cell.has(Cell::WIDE) {
+                slot.cell.remove(Cell::WIDE | Cell::ZEROWIDTH);
+                slot.cell.set_character(' ');
+                slot.zerowidth.clear();
+            }
+        }
+    }
+
     fn wraps_at(&self, screen_line: usize, columns: usize) -> bool {
         let index = self.lines.len() - self.screen_lines + screen_line;
         self.lines[index][columns - 1].cell.has(Cell::WRAPLINE)
@@ -347,6 +362,9 @@ pub fn resize(grid: &mut Grid, styles: &Styles, columns: usize, lines: usize, re
         std::cmp::Ordering::Less => reflow_state.grow_columns(reflow, columns),
         std::cmp::Ordering::Greater => reflow_state.shrink_columns(reflow, columns),
         std::cmp::Ordering::Equal => {}
+    }
+    if !reflow && old_columns != columns {
+        reflow_state.repair_cut_wide_characters(old_columns);
     }
     let display_offset = reflow_state.display_offset;
     let result: Vec<Row> = std::mem::take(&mut reflow_state.lines).into_iter().map(to_row).collect();

@@ -120,6 +120,29 @@ pub fn classify(term: &Screen, from: i32, to: i32) -> Vec<(i32, RowKind)> {
     kinds
 }
 
+pub fn classify_for(term: &Screen, shell: &ShellState, from: i32, to: i32) -> Vec<(i32, RowKind)> {
+    let mut kinds = classify(term, from, to);
+    let unowned = kinds.iter().take_while(|(_, kind)| *kind == RowKind::Unknown).count();
+    let scan_was_cut_short = from - CONTEXT_SCAN > term.topmost_line();
+    if unowned == 0 || !scan_was_cut_short {
+        return kinds;
+    }
+    let next_prompt = match kinds.get(unowned) {
+        Some((_, RowKind::Prompt(block))) => Some(*block),
+        _ => (to + 1..=term.bottommost_line()).find_map(|line| row_block(term, line)),
+    };
+    let owner = match next_prompt {
+        Some(next) => shell.blocks.range(..next).next_back().map(|(block, _)| *block),
+        None => shell.blocks.keys().next_back().copied(),
+    };
+    if let Some(owner) = owner {
+        for (_, kind) in kinds.iter_mut().take(unowned) {
+            *kind = RowKind::Output(owner);
+        }
+    }
+    kinds
+}
+
 pub fn input_start(term: &Screen) -> Option<(i32, usize)> {
     let cursor = term.cursor_point().line;
     let limit = (cursor - 50).max(term.topmost_line());
@@ -324,6 +347,24 @@ mod tests {
         let term = terminal(b"\x1b]133;A\x07$ \x1b]133;B\x07echo aaaaaaaaaaaaaaaaaaaaaaaa\r\n\x1b]133;C\x07aaaa\r\n");
         let kinds: Vec<RowKind> = classify(&term.lock(), 0, 2).into_iter().map(|(_, kind)| kind).collect();
         assert_eq!(kinds, vec![RowKind::Prompt(1), RowKind::Command(1), RowKind::Output(1)]);
+    }
+
+    #[test]
+    fn long_output_keeps_its_block_beyond_the_scan_window() {
+        let mut script = b"\x1b]133;A\x07$ \x1b]133;B\x07seq\r\n\x1b]133;C\x07".to_vec();
+        for number in 0..6000 {
+            script.extend_from_slice(format!("{number}\r\n").as_bytes());
+        }
+        script.extend_from_slice(b"\x1b]133;D;1\x07\x1b]133;A\x07$ \x1b]133;B\x07");
+        let term = terminal(&script);
+        let mut state = ShellState::default();
+        state.apply(ShellEvent::CommandStarted { block: 1 });
+        state.apply(ShellEvent::CommandFinished { block: 1, status: 1, seconds: None });
+        let term = term.lock();
+        let kinds: Vec<RowKind> = classify_for(&term, &state, 0, 7).into_iter().map(|(_, kind)| kind).collect();
+        assert_eq!(kinds[..7], [RowKind::Output(1); 7]);
+        assert_eq!(kinds[7], RowKind::Prompt(2));
+        assert_eq!(classify(&term, 0, 0)[0].1, RowKind::Unknown);
     }
 
     #[test]

@@ -1,13 +1,15 @@
 use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io::{self, Read};
-use std::mem::MaybeUninit;
+use std::mem::{ManuallyDrop, MaybeUninit};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command as Process};
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use polling::{Event, PollMode, Poller};
 use signal_hook::SigId;
@@ -19,10 +21,12 @@ use crate::emulator::{Command, GridSize};
 
 pub const PTY_READ_WRITE_TOKEN: usize = 0;
 pub const PTY_CHILD_EVENT_TOKEN: usize = 1;
+const HANGUP_GRACE: Duration = Duration::from_secs(3);
+const REAP_INTERVAL: Duration = Duration::from_millis(50);
 
 pub struct Pty {
     child: Child,
-    file: File,
+    file: ManuallyDrop<File>,
     signals: UnixStream,
     signal_id: SigId,
 }
@@ -143,7 +147,7 @@ pub fn new(command: &Command, size: GridSize, window_id: u64) -> io::Result<Pty>
     match process.spawn() {
         Ok(child) => {
             set_nonblocking(controller_descriptor);
-            Ok(Pty { child, file: File::from(controller), signals, signal_id })
+            Ok(Pty { child, file: ManuallyDrop::new(File::from(controller)), signals, signal_id })
         }
         Err(error) => {
             unregister(signal_id);
@@ -154,9 +158,36 @@ pub fn new(command: &Command, size: GridSize, window_id: u64) -> io::Result<Pty>
 
 impl Drop for Pty {
     fn drop(&mut self) {
-        unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGHUP) };
         unregister(self.signal_id);
-        let _ = self.child.wait();
+        unsafe { ManuallyDrop::drop(&mut self.file) };
+        if !matches!(self.child.try_wait(), Ok(None)) {
+            return;
+        }
+        let pid = self.child.id() as libc::pid_t;
+        unsafe { libc::kill(pid, libc::SIGHUP) };
+        let reaper = thread::Builder::new().name("PTY reaper".into()).spawn(move || reap(pid));
+        if reaper.is_err() {
+            reap(pid);
+        }
+    }
+}
+
+fn reap(pid: libc::pid_t) {
+    let deadline = Instant::now() + HANGUP_GRACE;
+    let mut status = 0;
+    loop {
+        match unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) } {
+            0 if Instant::now() < deadline => thread::sleep(REAP_INTERVAL),
+            0 => {
+                unsafe {
+                    libc::kill(pid, libc::SIGKILL);
+                    libc::waitpid(pid, &mut status, 0);
+                }
+                return;
+            }
+            -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => {}
+            _ => return,
+        }
     }
 }
 
@@ -167,19 +198,19 @@ impl EventedReadWrite for Pty {
     unsafe fn register(&mut self, poller: &Arc<Poller>, mut interest: Event, mode: PollMode) -> io::Result<()> {
         interest.key = PTY_READ_WRITE_TOKEN;
         unsafe {
-            poller.add_with_mode(&self.file, interest, mode)?;
+            poller.add_with_mode(&*self.file, interest, mode)?;
             poller.add_with_mode(&self.signals, Event::readable(PTY_CHILD_EVENT_TOKEN), PollMode::Level)
         }
     }
 
     fn reregister(&mut self, poller: &Arc<Poller>, mut interest: Event, mode: PollMode) -> io::Result<()> {
         interest.key = PTY_READ_WRITE_TOKEN;
-        poller.modify_with_mode(&self.file, interest, mode)?;
+        poller.modify_with_mode(&*self.file, interest, mode)?;
         poller.modify_with_mode(&self.signals, Event::readable(PTY_CHILD_EVENT_TOKEN), PollMode::Level)
     }
 
     fn deregister(&mut self, poller: &Arc<Poller>) -> io::Result<()> {
-        poller.delete(&self.file)?;
+        poller.delete(&*self.file)?;
         poller.delete(&self.signals)
     }
 
@@ -209,5 +240,43 @@ impl OnResize for Pty {
     fn on_resize(&mut self, size: GridSize) {
         let window = window_size(size);
         unsafe { libc::ioctl(self.file.as_raw_fd(), libc::TIOCSWINSZ, &window as *const libc::winsize) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    #[test]
+    fn dropping_the_pty_does_not_wait_for_a_child_that_ignores_hangup() {
+        let command = Command {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), "trap '' HUP; printf ready; sleep 6".into()],
+            working_directory: None,
+            env: HashMap::new(),
+        };
+        let size = GridSize { columns: 40, lines: 10, cell_width: 10.0, cell_height: 20.0 };
+        let mut pty = new(&command, size, 0).expect("spawn the shell");
+        let mut ready = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ready.ends_with(b"ready") {
+            assert!(Instant::now() < deadline, "the child never became ready");
+            let mut buffer = [0; 64];
+            match pty.reader().read(&mut buffer) {
+                Ok(count) => ready.extend_from_slice(&buffer[..count]),
+                Err(_) => thread::sleep(REAP_INTERVAL),
+            }
+        }
+        let pid = pty.child.id() as libc::pid_t;
+        let started = Instant::now();
+        drop(pty);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let deadline = Instant::now() + HANGUP_GRACE + Duration::from_secs(5);
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            assert!(Instant::now() < deadline, "the child was neither killed nor reaped");
+            thread::sleep(REAP_INTERVAL);
+        }
     }
 }

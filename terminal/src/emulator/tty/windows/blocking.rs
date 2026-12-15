@@ -117,7 +117,7 @@ impl<R: Read + Send + 'static> Read for UnblockedReader<R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let waker = Waker::from(self.registration.clone());
         match self.pipe.poll_drain_bytes(&mut Context::from_waker(&waker), buffer) {
-            Poll::Pending => Ok(0),
+            Poll::Pending => Err(io::ErrorKind::WouldBlock.into()),
             Poll::Ready(count) => Ok(count),
         }
     }

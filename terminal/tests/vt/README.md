@@ -17,10 +17,13 @@ BRISA_GENERATED_CASES=50000 cargo test --release native_core_matches_alacritty
 
 `native_core_matches_alacritty_after_style_compaction` writes more than 20 000 distinct styles and hyperlinks, clears the history, switches to the alternate screen and back, restores a saved cursor and resizes, so the core drops unused styles and renumbers the rest several times. Its screen must still match alacritty's.
 
-Two known differences are left out of the generated streams on purpose:
+Some known differences are left out of the generated streams on purpose:
 
 - Synchronized updates. alacritty holds the bytes after `CSI ? 2026 h` until the update ends or a timeout fires, so a resize in between applies before them. Brisa's core applies bytes in order. The test makes alacritty release held bytes before each resize and snapshot.
 - Stale backgrounds after widening. alacritty only clears a row up to the last cell it wrote, unless the last cell's background differs from the new one. Cells added by a wider resize break that rule, so a row cleared with a colored background, widened and then cleared again keeps the old color. Brisa's core clears the whole row. Generated streams that use background colors never widen the terminal.
+- Fixes alacritty does not have. Brisa's core blanks a wide character cut in half by `ICH`, `DCH`, `ECH`, insert mode or an alternate screen resize, clamps `DCH` to the end of the line, keeps cursor moves relative to the scroll region in origin mode and stops `CUU`/`CUD` at the margins, rejects a scrolling region that starts below the screen, clears the first line on `ED 1` from the second, caps combining characters per cell, resets the title and colors on `ESC c`, and only accepts the kitty keyboard flags it implements. The generators skip the input that would show those differences: `ESC c`, `ED 1`, `DCH` past one character, pushed kitty flags other than 1, scrolling regions starting below the screen, relative moves while a partial region is set, `REP` of a combining character, and, in streams with wide characters, `ICH`, `DCH`, `ECH`, insert mode and column resizes on the alternate screen.
+
+When Brisa's core intentionally differs from alacritty on a written case, its expected output lives in `NAME.native.snap` next to `NAME.snap`; `native_core_matches_snapshots` prefers it.
 
 ## Cases
 

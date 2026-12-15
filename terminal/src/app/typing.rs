@@ -54,7 +54,7 @@ impl App {
                     message: risk.reasons,
                     preview: risk.preview,
                     buttons: vec![tr("Cancel"), tr("Paste")],
-                    default: 1,
+                    default: 0,
                     cancel: 0,
                 };
                 self.show_dialog(window_id, dialog, DialogPurpose::Paste(text, from_clipboard));
@@ -396,6 +396,9 @@ impl App {
             .and_then(|name| self.keymap.lookup(&name).cloned());
         let Some(window) = self.windows.get_mut(&id) else { return };
         window.wake_cursor();
+        if window.ime_composing {
+            return;
+        }
         let redraw = window.window.clone();
 
         if let Some((dialog, _)) = window.dialog.as_ref() {
@@ -553,9 +556,6 @@ impl App {
         let completion_menu = self.config.completion_menu;
         let option_as_meta = self.config.option_as_meta;
         let Some(window) = self.windows.get_mut(&id) else { return };
-        if window.ime_composing {
-            return;
-        }
         let broadcast = window.active_tab().is_some_and(|tab| tab.broadcast);
         let meta = input::alt_is_meta(&window.modifiers, option_as_meta);
         let Some(pane) = window.focused_pane_mut() else { return };

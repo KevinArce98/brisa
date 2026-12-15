@@ -174,7 +174,7 @@ impl App {
             self.proxy.clone(),
             id,
             directory.clone(),
-            &self.token,
+            &random_text(32),
             replay.as_ref(),
         ) {
             Ok(session) => {
@@ -316,12 +316,29 @@ impl App {
         }
         window.relayout();
         window.update_title();
+        self.report_pane_focus(window_id, Some(focused));
+    }
+
+    fn report_pane_focus(&mut self, window_id: WindowId, previous: Option<PaneId>) {
+        let Some(window) = self.windows.get_mut(&window_id) else { return };
+        let current = window.focused_id();
+        if !window.focused || previous == current {
+            return;
+        }
+        for (pane_id, report) in [(previous, &b"\x1b[O"[..]), (current, &b"\x1b[I"[..])] {
+            let Some(pane) = pane_id.and_then(|pane_id| window.panes.get_mut(&pane_id)) else { continue };
+            if pane.session.term.lock().mode().focus_reports {
+                pane.session.write(report);
+            }
+        }
     }
 
     pub(super) fn close_pane(&mut self, event_loop: &ActiveEventLoop, pane_id: PaneId) {
         self.session_changed();
         let Some(window_id) = self.owners.remove(&pane_id) else { return };
         let Some(window) = self.windows.get_mut(&window_id) else { return };
+        let previous = window.focused_id();
+        let mut active_tab_closed = false;
         window.panes.remove(&pane_id);
         if window.captured == Some(pane_id) {
             window.captured = None;
@@ -339,6 +356,7 @@ impl App {
                     }
                 }
                 None => {
+                    active_tab_closed = index == window.active;
                     window.tabs.remove(index);
                     if window.active >= window.tabs.len() || index < window.active {
                         window.active = window.active.saturating_sub(1);
@@ -350,8 +368,14 @@ impl App {
             self.close_window(event_loop, window_id);
             return;
         }
-        window.relayout();
-        window.update_title();
+        if active_tab_closed {
+            let active = window.active;
+            self.select_tab(window_id, active);
+        } else {
+            window.relayout();
+            window.update_title();
+        }
+        self.report_pane_focus(window_id, previous.filter(|previous| *previous != pane_id));
     }
 
     pub(super) fn close_tab(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, index: usize) {
@@ -368,6 +392,7 @@ impl App {
 
     pub(super) fn close_window(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId) {
         self.session_changed();
+        self.keep_session_before_closing(window_id);
         if let Some(window) = self.windows.remove(&window_id) {
             for id in window.panes.keys() {
                 self.owners.remove(id);
@@ -391,6 +416,7 @@ impl App {
         if index >= window.tabs.len() {
             return;
         }
+        let previous = window.focused_id().filter(|pane_id| window.panes.contains_key(pane_id));
         window.active = index;
         window.renaming = None;
         window.reveal_tab(index);
@@ -403,6 +429,7 @@ impl App {
         window.relayout();
         window.update_title();
         self.refresh_tab_look(window_id);
+        self.report_pane_focus(window_id, previous);
     }
 
     pub(super) fn focus_pane(&mut self, window_id: WindowId, pane_id: PaneId) {
@@ -411,6 +438,7 @@ impl App {
         if !tab.root.panes().contains(&pane_id) || tab.focused == pane_id {
             return;
         }
+        let previous = tab.focused;
         tab.focused = pane_id;
         if let Some(pane) = window.panes.get_mut(&pane_id) {
             pane.bell = false;
@@ -418,6 +446,7 @@ impl App {
         window.wake_cursor();
         window.update_title();
         window.window.request_redraw();
+        self.report_pane_focus(window_id, Some(previous));
     }
 
     pub(super) fn move_tab(&mut self, id: WindowId, index: usize, delta: isize) {
@@ -456,11 +485,9 @@ impl App {
         let always = self.config.always_show_tab_bar;
         let Some(window) = self.windows.get_mut(&id) else { return };
         let Some(window::Rename { index, text, .. }) = window.renaming.take() else { return };
-        if save {
-            if let Some(tab) = window.tabs.get_mut(index) {
-                let name = text.trim_matches([' ', '\t']).to_string();
-                tab.name = (!name.is_empty()).then_some(name);
-            }
+        if save && let Some(tab) = window.tabs.get_mut(index) {
+            let name = text.trim_matches([' ', '\t']).to_string();
+            tab.name = (!name.is_empty()).then_some(name);
         }
         if window.always_show_tab_bar != always {
             window.always_show_tab_bar = always;

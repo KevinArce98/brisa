@@ -546,12 +546,17 @@ impl App {
             Target::Url(url) if opener::opens_directly(&url) => opener::open_url(&url),
             Target::Url(url) => match opener::file_url_path(&url) {
                 Some(path) => opener::open_path(path, None, None, editor),
+                None if !opener::openable_link(&url) => crate::secure::beep(),
                 None => {
                     let language = self.language();
                     let tr = |english: &'static str| language.tr(english).to_string();
+                    let Some(message) = self.dialog_text_lines(id, &url, 0) else {
+                        self.notice(id, tr("Open link from terminal output?"), vec![tr("This link is too long to show in full, so Brisa will not open it.")]);
+                        return;
+                    };
                     let dialog = Dialog {
                         title: tr("Open link from terminal output?"),
-                        message: vec![url.clone()],
+                        message,
                         preview: Vec::new(),
                         buttons: vec![tr("Cancel"), tr("Open Link")],
                         default: 0,

@@ -16,6 +16,7 @@ impl App {
                 crate::requests::from_path(std::path::Path::new(&item))
             };
             match outcome {
+                crate::requests::Outcome::Open(request) if !request.trusted && !crate::requests::allow_external_request() => {}
                 crate::requests::Outcome::Open(request) => self.open_request(event_loop, request),
                 crate::requests::Outcome::Rejected => crate::secure::beep(),
                 crate::requests::Outcome::Ignored => {}
@@ -26,32 +27,69 @@ impl App {
     pub(super) fn open_request(&mut self, event_loop: &ActiveEventLoop, request: crate::requests::OpenRequest) {
         #[cfg(target_os = "macos")]
         crate::macos::activate();
-        let Some(command) = request.command.clone().filter(|_| !request.trusted) else {
+        if request.trusted || request.command.is_none() {
             self.perform_request(event_loop, request);
             return;
-        };
+        }
+        self.confirm_run(event_loop, None, request, "A link opened outside Brisa wants to run:");
+    }
+
+    pub(super) fn confirm_run(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window: Option<WindowId>,
+        request: crate::requests::OpenRequest,
+        intro: &'static str,
+    ) {
+        let Some(command) = request.command.clone() else { return };
         if self.confirming.contains(&command) {
             return;
         }
-        if self.key_window().is_none() {
+        if crate::requests::has_hidden_characters(&command) {
+            crate::secure::beep();
+            return;
+        }
+        if window.is_none() && self.key_window().is_none() {
             self.open_window(event_loop, None, None);
         }
-        let Some(id) = self.key_window() else { return };
-        self.confirming.push(command.clone());
+        let Some(id) = window.filter(|id| self.windows.contains_key(id)).or_else(|| self.key_window()) else { return };
         let language = self.language();
         let tr = |english: &'static str| language.tr(english).to_string();
+        if let Some(window) = self.windows.get(&id) {
+            window.window.focus_window();
+        }
+        let Some(lines) = self.dialog_text_lines(id, &command, 2) else {
+            self.notice(id, tr("Run this command?"), vec![tr("This command is too long to show in full, so Brisa will not run it.")]);
+            return;
+        };
+        self.confirming.push(command);
+        let mut message = vec![tr(intro), String::new()];
+        message.extend(lines);
         let dialog = Dialog {
             title: tr("Run this command?"),
-            message: vec![tr("A link opened outside Brisa wants to run:"), String::new(), command],
+            message,
             preview: Vec::new(),
             buttons: vec![tr("Cancel"), tr("Run")],
             default: 0,
             cancel: 0,
         };
-        if let Some(window) = self.windows.get(&id) {
-            window.window.focus_window();
-        }
         self.show_dialog(id, dialog, DialogPurpose::RunRequest(request));
+    }
+
+    pub(super) fn dialog_text_lines(&self, id: WindowId, text: &str, reserved: usize) -> Option<Vec<String>> {
+        const MOST_DIALOG_LINES: usize = 24;
+        let window = self.windows.get(&id)?;
+        let scale = window.scale();
+        let cell = window.cell;
+        let size = window.window.inner_size();
+        let inset = (16.0 * scale).round();
+        let gap = (8.0 * scale).round();
+        let width = (520.0 * scale).min(size.width as f32 - inset * 2.0).max(cell.width * 24.0);
+        let columns = ((width - inset * 2.0) / cell.width).floor() - 1.0;
+        let lines = crate::requests::wrap_columns(text, columns.max(8.0));
+        let chrome = inset * 4.0 + cell.height * 2.0 + gap * 2.0 + 12.0 * scale;
+        let room = ((size.height as f32 - window.titlebar - chrome) / cell.height).floor().max(0.0) as usize;
+        (lines.len() + reserved <= room.min(MOST_DIALOG_LINES)).then_some(lines)
     }
 
     pub(super) fn perform_request(&mut self, event_loop: &ActiveEventLoop, request: crate::requests::OpenRequest) {

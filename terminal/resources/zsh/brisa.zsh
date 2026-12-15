@@ -26,7 +26,57 @@ _brisa_report_directory() {
 chpwd_functions+=(_brisa_report_directory)
 _brisa_report_directory
 
-[[ ${BRISA_PROMPT:-1} == 0 ]] || builtin source $BRISA_ZSH/prompt.zsh
+_brisa_user_prompt_active() {
+  emulate -L zsh
+  (( $+functions[starship_precmd] || $+functions[prompt_powerlevel9k_setup] || $+functions[prompt_powerlevel10k_setup] )) && return 0
+  (( $+functions[_p9k_precmd] || $+functions[prompt_pure_setup] || $+functions[_omp_precmd] )) && return 0
+  [[ -n ${STARSHIP_SHELL-}${POSH_THEME-}${POSH_PID-}${SPACESHIP_VERSION-}${ZSH_THEME-} ]] && return 0
+  [[ -n ${(M)${(k)parameters}:#POWERLEVEL9K_*} ]] && return 0
+  [[ -z $PROMPT || $PROMPT == ('%m%# '|'%n@%m %1~ %# '|'%n@%m %~ %# '|'[%n@%m]%~%# '|'%n@%m:%~%# ') ]] && return 1
+  return 0
+}
+case ${BRISA_PROMPT-} in
+  0) ;;
+  1) builtin source $BRISA_ZSH/prompt.zsh ;;
+  *) _brisa_user_prompt_active || builtin source $BRISA_ZSH/prompt.zsh ;;
+esac
+unfunction _brisa_user_prompt_active
+
+_brisa_keep_integration_across_exec() {
+  emulate -L zsh
+  setopt extended_glob
+  local -a words=(${(z)1})
+  [[ $words[1] == exec && -n ${BRISA_ZSH-} ]] || return 0
+  local word program= skip_next=
+  for word in $words[2,-1]; do
+    if [[ -n $skip_next ]]; then
+      skip_next=
+    elif [[ $word == -a ]]; then
+      skip_next=1
+    elif [[ $word != -* ]]; then
+      program=$word
+      break
+    fi
+  done
+  [[ $program == ('$SHELL'|'${SHELL}'|'"$SHELL"') ]] && program=$SHELL
+  [[ ${program:t} == zsh(-[0-9.]##|) ]] || return 0
+  [[ -z ${ZDOTDIR-} ]] || export BRISA_USER_ZDOTDIR=$ZDOTDIR
+  export ZDOTDIR=$BRISA_ZSH
+}
+preexec_functions+=(_brisa_keep_integration_across_exec)
+
+_brisa_clear_line() {
+  BUFFER=
+  CURSOR=0
+  if [[ $KEYMAP == vicmd ]]; then
+    zle -K viins
+  fi
+}
+zle -N _brisa_clear_line
+bindkey -M emacs '^[[7777~' _brisa_clear_line
+bindkey -M viins '^[[7777~' _brisa_clear_line
+bindkey -M vicmd '^[[7777~' _brisa_clear_line
+
 [[ ${BRISA_HISTORY_SEARCH:-1} == 0 ]] || builtin source $BRISA_ZSH/history-search.zsh
 
 [[ -z ${BRISA_BIN-} || -n ${path[(r)$BRISA_BIN]} ]] || path+=($BRISA_BIN)

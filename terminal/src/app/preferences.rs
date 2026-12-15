@@ -8,6 +8,7 @@ impl App {
             return;
         }
         let Some(gpu) = self.gpu.as_ref() else { return };
+        settings::forget_installed_shells();
         let title = self.language().tr("Settings");
         let attributes = titlebar::configure(
             Window::default_attributes()
@@ -144,14 +145,14 @@ impl App {
     pub(super) fn apply_setting(&mut self, event_loop: &ActiveEventLoop, key: settings::Key, change: form::Change) {
         let families = self.fonts.families();
         let (effect, updates) = settings::apply(&mut self.config, &key, change, &families);
-        if !updates.is_empty() {
-            if let Err(error) = self.store_config(|root| {
+        if !updates.is_empty()
+            && let Err(error) = self.store_config(|root| {
                 for (key, value) in updates {
                     root.insert(key, value);
                 }
-            }) {
-                eprintln!("brisa: cannot save the settings: {error}");
-            }
+            })
+        {
+            eprintln!("brisa: cannot save the settings: {error}");
         }
         match effect {
             settings::Effect::Rejected | settings::Effect::Saved => {}
@@ -213,7 +214,9 @@ impl App {
                 }
             }
             settings::Effect::OpenConfig => {
-                let _ = self.store_config(|_| {});
+                if crate::config::config_path().is_some_and(|path| !path.exists()) {
+                    let _ = self.store_config(|_| {});
+                }
                 if let Some(path) = crate::config::config_path() {
                     opener::open_url(&path.to_string_lossy());
                 }

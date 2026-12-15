@@ -232,11 +232,14 @@ pub fn register(language: Language) {
     if std::fs::create_dir_all(&applications).is_err() || std::fs::write(&file, text).is_err() {
         return;
     }
-    let _ = std::process::Command::new("xdg-mime")
-        .args(["default", "brisa.desktop", "x-scheme-handler/brisa"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
+    std::thread::spawn(|| {
+        let _ = std::process::Command::new("xdg-mime")
+            .args(["default", "brisa.desktop", "x-scheme-handler/brisa"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    });
 }
 
 #[cfg(test)]

@@ -82,10 +82,17 @@ for selection_widget in warp-select-left-char warp-select-right-char warp-select
   zle -N $selection_widget
 done
 
-zle -N backward-char warp-backward-char
-zle -N forward-char warp-forward-char
+zmodload zsh/zleparameter 2>/dev/null
+
+_warp_widget_is_replaceable() {
+  [[ ${widgets[$1]-builtin} == (builtin|user:_zsh_autosuggest_*|user:_zsh_highlight_widget_*|user:_warp_*|user:warp-*) ]]
+}
+
+_warp_widget_is_replaceable backward-char && zle -N backward-char warp-backward-char
+_warp_widget_is_replaceable forward-char && zle -N forward-char warp-forward-char
 
 for movement_widget in backward-word forward-word beginning-of-line end-of-line; do
+  _warp_widget_is_replaceable $movement_widget || continue
   functions[_warp_deselect_$movement_widget]="REGION_ACTIVE=0; zle .$movement_widget -- \"\$@\""
   zle -N $movement_widget _warp_deselect_$movement_widget
 done
@@ -106,11 +113,23 @@ unset selection_widget movement_widget replacing_widget deleting_widget
 
 zle_highlight+=(region:bg=8,fg=15)
 
-bindkey '^[[1;2D' warp-select-left-char
-bindkey '^[[1;2C' warp-select-right-char
-bindkey '^[[29~' warp-select-left-word
-bindkey '^[[31~' warp-select-right-word
-bindkey '^[[32~' warp-select-to-line-start
-bindkey '^[[25~' warp-select-to-line-end
-bindkey '^[[33~' warp-copy
-bindkey '^X^W' warp-cut
+typeset -A _warp_current_bindings
+for _warp_binding_line in "${(@f)$(bindkey)}"; do
+  _warp_current_bindings[${(Q)${_warp_binding_line% *}}]=${_warp_binding_line##* }
+done
+unset _warp_binding_line
+
+_warp_bind_unless_taken() {
+  [[ ${_warp_current_bindings[$1]:-undefined-key} == (undefined-key|warp-*) ]] && bindkey -- $1 $2
+}
+
+_warp_bind_unless_taken '^[[1;2D' warp-select-left-char
+_warp_bind_unless_taken '^[[1;2C' warp-select-right-char
+_warp_bind_unless_taken '^[[29~' warp-select-left-word
+_warp_bind_unless_taken '^[[31~' warp-select-right-word
+_warp_bind_unless_taken '^[[32~' warp-select-to-line-start
+_warp_bind_unless_taken '^[[25~' warp-select-to-line-end
+_warp_bind_unless_taken '^[[33~' warp-copy
+_warp_bind_unless_taken '^X^W' warp-cut
+unset _warp_current_bindings
+unfunction _warp_bind_unless_taken _warp_widget_is_replaceable

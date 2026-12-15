@@ -567,6 +567,8 @@ pub struct WindowRenderer {
     image_instances: wgpu::Buffer,
     image_capacity: usize,
     window: Arc<Window>,
+    reconfigure_pending: bool,
+    last_frame_suboptimal: bool,
 }
 
 fn linear(channel: u8) -> f32 {
@@ -712,6 +714,8 @@ impl WindowRenderer {
             image_instances,
             image_capacity,
             window,
+            reconfigure_pending: false,
+            last_frame_suboptimal: false,
         }
     }
 
@@ -833,10 +837,7 @@ impl WindowRenderer {
         self.labels.retain(|key, _| wanted.contains(key));
         for label in labels() {
             let key = LabelKey::of(label, cell, &fonts.family);
-            if !self.labels.contains_key(&key) {
-                let shaped = shape_label(fonts, label, cell);
-                self.labels.insert(key, shaped);
-            }
+            self.labels.entry(key).or_insert_with(|| shape_label(fonts, label, cell));
         }
     }
 
@@ -878,14 +879,28 @@ impl WindowRenderer {
     }
 
     fn acquire_frame(&mut self, gpu: &Gpu) -> Option<wgpu::SurfaceTexture> {
+        if std::mem::take(&mut self.reconfigure_pending) {
+            self.surface.configure(&gpu.device, &self.config);
+        }
         match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(texture) => Some(texture),
+            wgpu::CurrentSurfaceTexture::Success(texture) => {
+                self.last_frame_suboptimal = false;
+                Some(texture)
+            }
+            wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
+                if !self.last_frame_suboptimal {
+                    self.window.request_redraw();
+                }
+                self.last_frame_suboptimal = true;
+                self.reconfigure_pending = true;
+                Some(texture)
+            }
             wgpu::CurrentSurfaceTexture::Occluded => None,
             wgpu::CurrentSurfaceTexture::Timeout => {
                 self.window.request_redraw();
                 None
             }
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Suboptimal(_) => {
+            wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&gpu.device, &self.config);
                 self.window.request_redraw();
                 None

@@ -83,7 +83,7 @@ impl App {
                 }
                 self.paste_now(id, text);
             }
-            DialogPurpose::OpenLink(url) => opener::open_url(&url),
+            DialogPurpose::OpenLink(url) => opener::open_link(&url),
             DialogPurpose::Notice => {}
             DialogPurpose::Close(closing) => self.close_now(event_loop, id, closing),
             DialogPurpose::RunRequest(request) => {

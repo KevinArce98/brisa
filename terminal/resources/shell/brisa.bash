@@ -345,7 +345,7 @@ _brisa_git_status() {
     done
   fi
   local output
-  output=$(GIT_OPTIONAL_LOCKS=0 command git status --porcelain=v1 --branch 2>/dev/null) || return 0
+  output=$(GIT_OPTIONAL_LOCKS=0 command git -c core.fsmonitor=false status --porcelain=v1 --branch 2>/dev/null) || return 0
   _brisa_git_parse "$output"
 }
 
@@ -358,11 +358,17 @@ _brisa_prompt_is_default() {
   return 1
 }
 
+_brisa_prompt_framework_active() {
+  declare -F starship_precmd >/dev/null && return 0
+  declare -F _omp_hook >/dev/null && return 0
+  [ -n "${STARSHIP_SHELL-}${POSH_THEME-}${POSH_PID-}" ]
+}
+
 _brisa_prompt=
 case ${BRISA_PROMPT-} in
   0) ;;
   1) _brisa_prompt=1 ;;
-  *) ! _brisa_prompt_is_default || _brisa_prompt=1 ;;
+  *) _brisa_prompt_framework_active || ! _brisa_prompt_is_default || _brisa_prompt=1 ;;
 esac
 _brisa_prompt_parent=
 _brisa_prompt_folder=
@@ -404,7 +410,7 @@ _brisa_prompt_build() {
     prompt+="$divider\[\e[32m\]$REPLY$reset$_brisa_git_marks"
   fi
   [ -z "$_brisa_duration" ] || prompt+="$divider$gray$_brisa_duration$reset"
-  PS1="$prompt\n\[\e]133;P\a\]${gray}╰$reset ${arrow}❯$reset \[\e]133;B\a\e]7770;prompt\a\]"
+  PS1="$prompt\n\[\e]133;P\a\]${gray}╰$reset ${arrow}❯$reset \[\e]133;B\a\e]7770;prompt${BRISA_TOKEN:+;$BRISA_TOKEN}\a\]"
 }
 
 _brisa_mark_prompt() {
@@ -415,7 +421,7 @@ _brisa_mark_prompt() {
   literal=${prompt%$'\n'*}
   if [ "$literal" != "$prompt" ] && (( ${#literal} + 1 > at )); then at=$(( ${#literal} + 1 )); fi
   (( at == 0 )) || prompt="${prompt:0:at}\[\e]133;P\a\]${prompt:at}"
-  PS1="\[\e]133;A\a\]$prompt\[\e]133;B\a\e]7770;prompt\a\]"
+  PS1="\[\e]133;A\a\]$prompt\[\e]133;B\a\e]7770;prompt${BRISA_TOKEN:+;$BRISA_TOKEN}\a\]"
 }
 
 _brisa_started=
@@ -423,6 +429,8 @@ _brisa_started_real=
 _brisa_at_prompt=0
 _brisa_status=0
 _brisa_histcmd=
+_brisa_history_entry=
+_brisa_history_entry_known=
 
 _brisa_command_started() {
   _brisa_at_prompt=0
@@ -431,6 +439,13 @@ _brisa_command_started() {
   local text=
   if (( BASH_VERSINFO[0] < 5 )) || [ "${HISTCMD-}" = "$_brisa_histcmd" ]; then
     text=$(HISTTIMEFORMAT= builtin history 1)
+    if (( BASH_VERSINFO[0] < 5 )); then
+      if [ "$text" = "$_brisa_history_entry" ]; then
+        text=
+      else
+        _brisa_history_entry=$text
+      fi
+    fi
     text=${text#"${text%%[![:space:]]*}"}
     text=${text#"${text%%[!0-9]*}"}
     text=${text:2}
@@ -444,9 +459,16 @@ _brisa_command_started() {
   builtin printf '\e]7770;start;%s\a\e]133;C\a' "${text:0:120}"
 }
 
+_brisa_save_status() {
+  _brisa_status=$?
+  [ "$_brisa_status" != 0 ] || return 0
+  [ -z "$(trap -p ERR)" ] || return 0
+  return "$_brisa_status"
+}
+
 _brisa_debug() {
   if [ "$_brisa_at_prompt" = 1 ] && [ -z "${COMP_LINE-}" ] && [ -z "${READLINE_LINE+set}" ]; then
-    if [ "$BASH_COMMAND" = '_brisa_status=$?' ]; then
+    if [ "$BASH_COMMAND" = '_brisa_save_status' ]; then
       _brisa_at_prompt=0
     else
       _brisa_command_started
@@ -476,7 +498,7 @@ _brisa_precmd() {
   local status=$_brisa_status
   _brisa_duration=
   if [ -n "$_brisa_started" ]; then
-    builtin printf '\e]133;D;%d\a\e]7770;end;%d;%d\a' "$status" "$status" "$(( SECONDS - _brisa_started ))"
+    builtin printf '\e]133;D;%d\a\e]7770;end;%s;%d;%d\a' "$status" "${BRISA_TOKEN-}" "$status" "$(( SECONDS - _brisa_started ))"
     _brisa_duration_since
     _brisa_started=
   fi
@@ -489,6 +511,10 @@ _brisa_precmd() {
   fi
   [ -z "$_brisa_editor" ] || _brisa_announce_editor
   _brisa_histcmd=${HISTCMD-}
+  if [ -z "$_brisa_history_entry_known" ] && (( BASH_VERSINFO[0] < 5 )); then
+    _brisa_history_entry=$(HISTTIMEFORMAT= builtin history 1)
+    _brisa_history_entry_known=1
+  fi
   _brisa_at_prompt=1
 }
 
@@ -1066,6 +1092,10 @@ if shopt -oq emacs || shopt -oq vi; then
   for _brisa_sequence in '\e[25~' '\e[29~' '\e[31~' '\e[32~' '\e[33~'; do
     bind "\"$_brisa_sequence\": \"\"" 2>/dev/null
   done
+  bind -m emacs '"\e[7777~": kill-whole-line' 2>/dev/null
+  bind -m vi-insert '"\e[7777~": kill-whole-line' 2>/dev/null
+  bind -m vi-command '"\e[7778~": kill-whole-line' 2>/dev/null
+  bind -m vi-command '"\e[7777~": "\e[7778~i"' 2>/dev/null
   if [ -n "$_brisa_editor" ]; then
     for _brisa_keymap in emacs vi-insert vi-command; do
       bind -m "$_brisa_keymap" -x '"\e[7790~": _brisa_complete_menu'
@@ -1093,8 +1123,8 @@ if [ -n "${bash_preexec_imported-}${__bp_imported-}" ]; then
 else
   _brisa_newline=$'\n'
   case $(declare -p PROMPT_COMMAND 2>/dev/null) in
-    'declare -a'*) PROMPT_COMMAND=('_brisa_status=$?' "${PROMPT_COMMAND[@]}" '_brisa_precmd') ;;
-    *) PROMPT_COMMAND="_brisa_status=\$?${PROMPT_COMMAND:+$_brisa_newline$PROMPT_COMMAND}${_brisa_newline}_brisa_precmd" ;;
+    'declare -a'*) PROMPT_COMMAND=('_brisa_save_status' "${PROMPT_COMMAND[@]}" '_brisa_precmd') ;;
+    *) PROMPT_COMMAND="_brisa_save_status${PROMPT_COMMAND:+$_brisa_newline$PROMPT_COMMAND}${_brisa_newline}_brisa_precmd" ;;
   esac
   unset _brisa_newline
   _brisa_trap=$(trap -p DEBUG)

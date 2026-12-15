@@ -199,6 +199,7 @@ pub struct Mode {
     pub mouse_drag: bool,
     pub mouse_motion: bool,
     pub sgr_mouse: bool,
+    pub utf8_mouse: bool,
     pub kitty_flags: u8,
 }
 
@@ -235,6 +236,7 @@ impl Mode {
             mouse_drag: mode.contains(TermMode::MOUSE_DRAG),
             mouse_motion: mode.contains(TermMode::MOUSE_MOTION),
             sgr_mouse: mode.contains(TermMode::SGR_MOUSE),
+            utf8_mouse: mode.contains(TermMode::UTF8_MOUSE),
             kitty_flags: kitty.iter().filter(|(flag, _)| mode.contains(*flag)).fold(0, |flags, (_, bit)| flags | bit),
         }
     }
@@ -566,6 +568,14 @@ impl<'a> Cell<'a> {
             #[cfg(test)]
             CellKind::Alacritty(cell) => cell.flags.contains(Flags::STRIKEOUT),
             CellKind::Native(cell) => cell.strikeout(),
+        }
+    }
+
+    pub fn hyperlink_uri(&self) -> Option<std::borrow::Cow<'a, str>> {
+        match self.0 {
+            #[cfg(test)]
+            CellKind::Alacritty(cell) => cell.hyperlink().map(|link| std::borrow::Cow::Owned(link.uri().to_string())),
+            CellKind::Native(cell) => cell.hyperlink().map(std::borrow::Cow::Borrowed),
         }
     }
 }
@@ -1115,5 +1125,29 @@ impl Screen<'_> {
             ScreenKind::Native(terminal, _) => terminal.configure(settings),
         }
         self.send_native_events();
+    }
+
+    pub fn primary_topmost_line(&self) -> i32 {
+        match &self.0 {
+            #[cfg(test)]
+            ScreenKind::Alacritty(_) => self.topmost_line(),
+            ScreenKind::Native(terminal, _) => terminal.primary_topmost_line(),
+        }
+    }
+
+    pub fn primary_wraps(&self, line: i32) -> bool {
+        match &self.0 {
+            #[cfg(test)]
+            ScreenKind::Alacritty(_) => self.wraps(line),
+            ScreenKind::Native(terminal, _) => terminal.primary_wraps(line),
+        }
+    }
+
+    pub fn primary_cell(&self, point: Point) -> Cell<'_> {
+        match &self.0 {
+            #[cfg(test)]
+            ScreenKind::Alacritty(_) => self.cell(point),
+            ScreenKind::Native(terminal, _) => Cell(CellKind::Native(terminal.primary_cell(point))),
+        }
     }
 }

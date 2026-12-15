@@ -32,6 +32,7 @@ pub enum Key {
     OptionAsMeta,
     Editor,
     ClipboardRead,
+    ClipboardWrite,
     QuickTerminal,
     QuickHotkey,
     QuickPosition,
@@ -103,10 +104,32 @@ fn number(key: Key, label: String, value: f32, range: (f32, f32), step: f32, suf
     }
 }
 
+type InstalledShells = Option<(Language, Vec<(String, String)>)>;
+
+static INSTALLED_SHELLS: std::sync::Mutex<InstalledShells> = std::sync::Mutex::new(None);
+
+pub fn forget_installed_shells() {
+    *INSTALLED_SHELLS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+fn installed_shells(language: Language, any_language: bool) -> Vec<(String, String)> {
+    let mut cached = INSTALLED_SHELLS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, shells)) = cached.as_ref().filter(|(cached_language, _)| any_language || *cached_language == language) {
+        return shells.clone();
+    }
+    let shells = crate::shell::available(language);
+    *cached = Some((language, shells.clone()));
+    shells
+}
+
 fn shell_values(config: &Config, language: Language) -> Vec<(String, String)> {
+    shell_values_in(config, language, false)
+}
+
+fn shell_values_in(config: &Config, language: Language, any_language: bool) -> Vec<(String, String)> {
     let automatic = tr(language, "Automatic");
     let mut values = vec![(String::new(), automatic)];
-    values.extend(crate::shell::available(language));
+    values.extend(installed_shells(language, any_language));
     let current = config.shell.trim();
     if !current.is_empty() && !values.iter().any(|(value, _)| value.eq_ignore_ascii_case(current)) {
         values.push((current.to_string(), current.to_string()));
@@ -376,6 +399,11 @@ pub fn pages(
             tr(language, "Let programs read the clipboard (OSC 52)"),
             config.clipboard_read,
         ),
+        toggle(
+            Key::ClipboardWrite,
+            tr(language, "Let programs write to the clipboard (OSC 52)"),
+            config.clipboard_write,
+        ),
     ]);
     if cfg!(target_os = "macos") {
         behavior.push(toggle(Key::SecureInput, tr(language, "Secure keyboard entry"), config.secure_keyboard_entry));
@@ -642,7 +670,7 @@ pub fn apply(config: &mut Config, key: &Key, change: Change, families: &[String]
             (Effect::Theme, saved(vec![("language", config.language.clone().into())]))
         }
         Key::Shell => {
-            let Some((shell, _)) = index.and_then(|index| shell_values(config, Language::English).into_iter().nth(index)) else {
+            let Some((shell, _)) = index.and_then(|index| shell_values_in(config, Language::English, true).into_iter().nth(index)) else {
                 return (Effect::Rejected, Vec::new());
             };
             config.shell = shell;
@@ -685,6 +713,10 @@ pub fn apply(config: &mut Config, key: &Key, change: Change, families: &[String]
         Key::ClipboardRead => {
             config.clipboard_read = flag.unwrap_or(false);
             (Effect::Terminal, saved(vec![("clipboard_read", config.clipboard_read.into())]))
+        }
+        Key::ClipboardWrite => {
+            config.clipboard_write = flag.unwrap_or(true);
+            (Effect::Saved, saved(vec![("clipboard_write", config.clipboard_write.into())]))
         }
         Key::QuickTerminal => {
             config.quick_terminal = flag.unwrap_or(true);

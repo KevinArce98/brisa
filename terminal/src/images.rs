@@ -12,7 +12,9 @@ pub const IMAGE_URI: &str = "brisa:image/";
 const STORE_BUDGET: usize = 256 * 1024 * 1024;
 const MAX_TEXTURE_SIDE: u32 = 4096;
 const MAX_SOURCE_SIDE: u32 = 16_384;
-const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_RGBA_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_SCREENS_TALL: f32 = 4.0;
 
 const LENIENT_BASE64: GeneralPurpose = GeneralPurpose::new(
     &alphabet::STANDARD,
@@ -130,6 +132,13 @@ fn layout(natural: (u32, u32), width: Dimension, height: Dimension, preserve: bo
         }
         (Some(width), Some(height)) => (width, height),
     };
+    let tallest = geometry.lines.max(1) as f32 * geometry.cell_height * MAX_SCREENS_TALL;
+    if !width.is_finite() {
+        width = available_width;
+    }
+    if !height.is_finite() {
+        height = tallest;
+    }
     if width > available_width {
         let shrink = available_width / width;
         width = available_width;
@@ -137,11 +146,19 @@ fn layout(natural: (u32, u32), width: Dimension, height: Dimension, preserve: bo
             height *= shrink;
         }
     }
+    if height > tallest {
+        let shrink = tallest / height;
+        height = tallest;
+        if preserve {
+            width *= shrink;
+        }
+    }
     width = width.max(1.0);
     height = height.max(1.0);
+    let most_rows = (geometry.lines.max(1) as f32 * MAX_SCREENS_TALL).ceil() as usize;
     Placement {
         columns: ((width / geometry.cell_width).ceil() as usize).clamp(1, geometry.columns.max(1)),
-        rows: ((height / geometry.cell_height).ceil() as usize).max(1),
+        rows: ((height / geometry.cell_height).ceil() as usize).clamp(1, most_rows),
         width,
         height,
     }
@@ -176,7 +193,15 @@ fn reservation(id: u64, placement: &Placement, keep_cursor: bool) -> Vec<u8> {
     bytes
 }
 
+fn fits_in_memory(width: u32, height: u32) -> bool {
+    width <= MAX_SOURCE_SIDE && height <= MAX_SOURCE_SIDE && u64::from(width) * u64::from(height) * 4 <= MAX_RGBA_BYTES
+}
+
 fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
+    let (width, height) = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    if !fits_in_memory(width, height) {
+        return None;
+    }
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SOURCE_SIDE);
@@ -274,6 +299,55 @@ mod tests {
     fn cell_width_keeps_aspect() {
         let placement = layout((200, 100), Dimension::Cells(10.0), Dimension::Auto, true, &GEOMETRY);
         assert_eq!((placement.width, placement.height), (100.0, 50.0));
+    }
+
+    #[test]
+    fn huge_or_infinite_heights_stay_within_a_few_screens() {
+        let most = (GEOMETRY.lines as f32 * MAX_SCREENS_TALL) as usize;
+        for height in [Dimension::Cells(1e30), Dimension::Pixels(f32::MAX), Dimension::Percent(100.0), Dimension::Cells(f32::MAX)] {
+            let placement = layout((1, 1), Dimension::Auto, height, false, &GEOMETRY);
+            assert!(placement.rows <= most, "{height:?} {placement:?}");
+            assert!(placement.height.is_finite());
+        }
+        let tall = layout((1, 16_384), Dimension::Percent(100.0), Dimension::Auto, true, &GEOMETRY);
+        assert!(tall.rows <= most, "{tall:?}");
+        assert!(tall.width <= 800.0);
+        let wide = layout((1, 1), Dimension::Cells(f32::MAX), Dimension::Cells(f32::MAX), false, &GEOMETRY);
+        assert!(wide.columns <= GEOMETRY.columns && wide.rows <= most, "{wide:?}");
+    }
+
+    #[test]
+    fn huge_osc_height_reserves_a_bounded_number_of_rows() {
+        let payload = base64::engine::general_purpose::STANDARD.encode(png(1, 1));
+        let body = format!("File=inline=1;height=1e30;preserveAspectRatio=0:{payload}");
+        let mut store = ImageStore::default();
+        let bytes = handle_osc(body.as_bytes(), &GEOMETRY, &mut store).expect("image placed");
+        assert!(String::from_utf8(bytes).unwrap().matches(IMAGE_URI).count() <= GEOMETRY.lines * 4);
+    }
+
+    #[test]
+    fn images_too_large_to_decode_are_refused_before_decoding() {
+        assert!(fits_in_memory(3840, 2160));
+        assert!(!fits_in_memory(16_384, 16_384));
+        assert!(!fits_in_memory(MAX_SOURCE_SIDE + 1, 1));
+        let mut bytes = png(1, 1);
+        bytes[16..24].copy_from_slice(&[0, 0, 0x40, 0, 0, 0, 0x40, 0]);
+        let checksum = crc32(&bytes[12..29]);
+        bytes[29..33].copy_from_slice(&checksum.to_be_bytes());
+        let reader = ImageReader::new(Cursor::new(&bytes)).with_guessed_format().unwrap();
+        assert_eq!(reader.into_dimensions().unwrap(), (16_384, 16_384));
+        assert!(decode(&bytes).is_none());
+    }
+
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = u32::MAX;
+        for byte in bytes {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
     }
 
     #[test]

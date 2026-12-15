@@ -4,7 +4,33 @@ impl App {
     pub(super) fn store_config(&mut self, update: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>)) -> std::io::Result<()> {
         let result = Config::save(update);
         self.config_stamp = Config::modified();
+        if let Err(error) = &result {
+            self.report_save_failure(error);
+        }
         result
+    }
+
+    fn report_save_failure(&mut self, error: &std::io::Error) {
+        let language = self.language();
+        let mut message = Vec::new();
+        if error.kind() == std::io::ErrorKind::InvalidData {
+            message.push(language.tr("config.json has an error, so the change was not saved. Fix the file and try again.").to_string());
+        }
+        message.push(error.to_string());
+        if let Some(path) = crate::config::config_path() {
+            message.push(path.to_string_lossy().into_owned());
+        }
+        if let Some(id) = self.notice_window() {
+            self.notice(id, language.tr("Could not save the settings").to_string(), message);
+        }
+    }
+
+    fn notice_window(&self) -> Option<WindowId> {
+        self.windows
+            .iter()
+            .find(|(_, window)| window.focused && !window.quick)
+            .or_else(|| self.windows.iter().find(|(_, window)| !window.quick))
+            .map(|(id, _)| *id)
     }
 
     pub(super) fn update_secure_input(&mut self) {
@@ -89,9 +115,7 @@ impl App {
         let loaded = match Config::read() {
             Ok(config) => config,
             Err(_) => {
-                if manual {
-                    self.report_config_problems(Vec::new());
-                }
+                self.show_config_problems(Vec::new(), manual);
                 return;
             }
         };
@@ -133,23 +157,29 @@ impl App {
         if let Some(settings) = self.settings.as_ref() {
             settings.window.request_redraw();
         }
-        if manual {
-            self.report_config_problems(problems.iter().map(|problem| problem.message(language)).collect());
-        }
+        self.show_config_problems(problems.iter().map(|problem| problem.message(language)).collect(), manual);
         let _ = event_loop;
     }
 
-    pub(super) fn report_config_problems(&mut self, mut problems: Vec<String>) {
+    pub(super) fn report_config_problems(&mut self, problems: Vec<String>) {
+        self.show_config_problems(problems, true);
+    }
+
+    fn show_config_problems(&mut self, mut problems: Vec<String>, even_if_unchanged: bool) {
         let language = self.language();
         problems.splice(0..0, Config::read_problems(language));
         let family = &self.config.font_family;
         if !family.is_empty() && !self.fonts.has_family(family) {
             problems.push(language.tr_with("Font not found: {family}", &[("family", family)]));
         }
+        if !even_if_unchanged && problems == self.reported_config_problems {
+            return;
+        }
+        self.reported_config_problems = problems.clone();
         if problems.is_empty() {
             return;
         }
-        let Some(id) = self.windows.iter().find(|(_, window)| window.focused && !window.quick).or_else(|| self.windows.iter().find(|(_, window)| !window.quick)).map(|(id, _)| *id) else {
+        let Some(id) = self.notice_window() else {
             return;
         };
         let path = crate::config::config_path().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();

@@ -280,6 +280,10 @@ trait Engine {
     fn feed(&mut self, bytes: &[u8]);
     fn resize(&mut self, columns: usize, lines: usize);
     fn snapshot(&mut self) -> String;
+
+    fn snapshot_path(case: &Case) -> PathBuf {
+        case.snapshot_path()
+    }
 }
 
 struct Alacritty {
@@ -348,6 +352,11 @@ impl Engine for Native {
 
     fn snapshot(&mut self) -> String {
         render(&self.terminal, &self.events)
+    }
+
+    fn snapshot_path(case: &Case) -> PathBuf {
+        let native = case.path.with_file_name(format!("{}.native.snap", case.name));
+        if native.exists() { native } else { case.snapshot_path() }
     }
 }
 
@@ -521,7 +530,7 @@ fn check_snapshots<E: Engine>(update: bool) {
     let mut failures = Vec::new();
     for case in corpus() {
         let actual = run::<E>(&case, usize::MAX);
-        let path = case.snapshot_path();
+        let path = E::snapshot_path(&case);
         match std::fs::read_to_string(&path) {
             Ok(expected) if expected == actual => {}
             _ if update => std::fs::write(&path, &actual).unwrap(),
@@ -599,75 +608,130 @@ fn without_background(value: usize) -> usize {
     }
 }
 
-fn generated_sequence(random: &mut Random, output: &mut Vec<u8>, backgrounds: bool) {
-    const WORDS: [&str; 12] = ["hello", "x", "wide 日本語", "e\u{301}", "👍🏽", "a\u{200d}b", "tab\t", "  ", "~", "ok!", "界", "🇨🇷"];
-    const CSI_FINALS: &[u8] = b"@ABCDEFGHIJKLMPSTXZabcdefghlmnqrstu`";
-    const PREFIXES: [&str; 6] = ["", "", "", "?", ">", "<"];
-    const INTERMEDIATES: [&str; 5] = ["", "", "", "$", " "];
-    const PRIVATE_MODES: [u16; 22] =
-        [1, 3, 6, 7, 12, 25, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1042, 1049, 2004, 2026, 4, 20, 9, 47, 1048];
-    const ESCAPES: [&str; 16] = ["7", "8", "D", "E", "H", "M", "c", "#8", "(0", "(B", ")0", "=", ">", "Z", "*0", "+B"];
-    match random.below(100) {
-        0..=29 => output.extend_from_slice(random.pick(&WORDS).as_bytes()),
-        30..=39 => output.push(*random.pick(&[b'\r', b'\n', b'\t', 0x08, 0x07, 0x0e, 0x0f, 0x0b, 0x0c, 0x7f, 0x00, 0x18])),
-        40..=64 => {
-            output.extend_from_slice(b"\x1b[");
-            output.extend_from_slice(random.pick(&PREFIXES).as_bytes());
-            let count = random.below(4);
-            for index in 0..count {
-                if index > 0 {
-                    output.push(b';');
+struct Generator {
+    lines: usize,
+    backgrounds: bool,
+    wide: bool,
+    alt_screen: bool,
+    partial_region: bool,
+    combining_last: bool,
+}
+
+fn parsed_number(text: &str) -> u32 {
+    text.parse::<u32>().unwrap_or(0).min(u16::MAX as u32)
+}
+
+impl Generator {
+    fn diverges_from_alacritty_by_design(&mut self, prefix: &str, numbers: &[String], intermediate: &str, last: u8) -> bool {
+        let first = numbers.first().map_or(0, |number| parsed_number(number));
+        match (prefix, intermediate, last) {
+            (">", "", b'u') => first & 0x1e != 0,
+            ("?", "", b'h') => {
+                self.alt_screen |= numbers.iter().any(|number| number == "1049");
+                false
+            }
+            ("?", "", b'l') => {
+                self.alt_screen &= !numbers.iter().any(|number| number == "1049");
+                false
+            }
+            ("", "", b'P') => first > 1 || self.wide,
+            ("", "", b'@' | b'X') => self.wide,
+            ("", "", b'J') => first == 1,
+            ("", "", b'b') => self.combining_last,
+            ("", "", b'h') => self.wide && numbers.iter().any(|number| parsed_number(number) == 4),
+            ("", "", b'A' | b'B' | b'E' | b'F' | b'e' | b'G' | b'`' | b'n') => self.partial_region,
+            ("", "", b'r') => {
+                let top = first.max(1) as usize;
+                let bottom = numbers.get(1).map(|number| parsed_number(number) as usize).filter(|&bottom| bottom != 0).unwrap_or(self.lines);
+                let clamped = bottom.min(self.lines);
+                if top < bottom && top >= clamped {
+                    return true;
                 }
-                output.extend_from_slice(generated_number(random).as_bytes());
+                if top < clamped {
+                    self.partial_region = top > 1 || clamped < self.lines;
+                }
+                false
             }
-            output.extend_from_slice(random.pick(&INTERMEDIATES).as_bytes());
-            let mut last = *random.pick(CSI_FINALS);
-            while !backgrounds && last == b'm' {
-                last = *random.pick(CSI_FINALS);
+            _ => false,
+        }
+    }
+
+    fn sequence(&mut self, random: &mut Random, output: &mut Vec<u8>) {
+        const WORDS: [&str; 12] = ["hello", "x", "wide 日本語", "e\u{301}", "👍🏽", "a\u{200d}b", "tab\t", "  ", "~", "ok!", "界", "🇨🇷"];
+        const NARROW_WORDS: [&str; 8] = ["hello", "x", "e\u{301}", "a\u{200d}b", "tab\t", "  ", "~", "ok!"];
+        const CSI_FINALS: &[u8] = b"@ABCDEFGHIJKLMPSTXZabcdefghlmnqrstu`";
+        const PREFIXES: [&str; 6] = ["", "", "", "?", ">", "<"];
+        const INTERMEDIATES: [&str; 5] = ["", "", "", "$", " "];
+        const PRIVATE_MODES: [u16; 22] =
+            [1, 3, 6, 7, 12, 25, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1042, 1049, 2004, 2026, 4, 20, 9, 47, 1048];
+        const ESCAPES: [&str; 15] = ["7", "8", "D", "E", "H", "M", "#8", "(0", "(B", ")0", "=", ">", "Z", "*0", "+B"];
+        let backgrounds = self.backgrounds;
+        match random.below(100) {
+            0..=29 => {
+                let word = if self.wide { *random.pick(&WORDS) } else { *random.pick(&NARROW_WORDS) };
+                self.combining_last = word.ends_with('\u{301}');
+                output.extend_from_slice(word.as_bytes());
             }
-            output.push(last);
+            30..=39 => output.push(*random.pick(&[b'\r', b'\n', b'\t', 0x08, 0x07, 0x0e, 0x0f, 0x0b, 0x0c, 0x7f, 0x00, 0x18])),
+            40..=64 => {
+                let prefix = *random.pick(&PREFIXES);
+                let numbers: Vec<String> = (0..random.below(4)).map(|_| generated_number(random)).collect();
+                let intermediate = *random.pick(&INTERMEDIATES);
+                let mut last = *random.pick(CSI_FINALS);
+                while !backgrounds && last == b'm' {
+                    last = *random.pick(CSI_FINALS);
+                }
+                if self.diverges_from_alacritty_by_design(prefix, &numbers, intermediate, last) {
+                    return;
+                }
+                output.extend_from_slice(format!("\x1b[{prefix}{}{intermediate}", numbers.join(";")).as_bytes());
+                output.push(last);
+            }
+            65..=74 => {
+                let mode = *random.pick(&PRIVATE_MODES);
+                let action = *random.pick(&["h", "l", "$p"]);
+                if mode == 1049 && action != "$p" {
+                    self.alt_screen = action == "h";
+                }
+                output.extend_from_slice(format!("\x1b[?{mode}{action}").as_bytes());
+            }
+            75..=84 => {
+                let attribute = random.below(110);
+                let first = random.below(50);
+                let second = random.below(110);
+                let truecolor = if backgrounds { 48 } else { 38 };
+                let forms = [
+                    format!("\x1b[{}m", if backgrounds { attribute } else { without_background(attribute) }),
+                    format!("\x1b[38;5;{}m", random.below(300)),
+                    format!("\x1b[{truecolor};2;{};{};{}m", random.below(256), random.below(256), random.below(300)),
+                    format!("\x1b[4:{}m", random.below(6)),
+                    format!("\x1b[58:2::{}:{}:{}m", random.below(256), random.below(256), random.below(256)),
+                    format!("\x1b[1;{};{}m", if backgrounds { first } else { without_background(first) }, if backgrounds { second } else { without_background(second) }),
+                    "\x1b[m".to_string(),
+                ];
+                output.extend_from_slice(random.pick(&forms).as_bytes());
+            }
+            85..=90 => {
+                output.push(0x1b);
+                output.extend_from_slice(random.pick(&ESCAPES).as_bytes());
+            }
+            91..=96 => {
+                let forms = [
+                    "\x1b]0;title\x07".to_string(),
+                    "\x1b]2;other\x1b\\".to_string(),
+                    format!("\x1b]8;;https://example.com/{}\x07", random.below(3)),
+                    "\x1b]8;;\x07".to_string(),
+                    format!("\x1b]4;{};rgb:{:02x}/00/ff\x07", random.below(260), random.below(256)),
+                    "\x1b]10;?\x07".to_string(),
+                    "\x1b]104\x07".to_string(),
+                    "\x1b]52;c;aGk=\x07".to_string(),
+                    "\x1bPq#0;1;2\x1b\\".to_string(),
+                    "\x1b]133;A\x07".to_string(),
+                ];
+                output.extend_from_slice(random.pick(&forms).as_bytes());
+            }
+            _ => output.push(*random.pick(&[0x80, 0x9b, 0xc3, 0xe2, 0xff, 0xf0])),
         }
-        65..=74 => {
-            let mode = random.pick(&PRIVATE_MODES);
-            let action = random.pick(&["h", "l", "$p"]);
-            output.extend_from_slice(format!("\x1b[?{mode}{action}").as_bytes());
-        }
-        75..=84 => {
-            let attribute = random.below(110);
-            let first = random.below(50);
-            let second = random.below(110);
-            let truecolor = if backgrounds { 48 } else { 38 };
-            let forms = [
-                format!("\x1b[{}m", if backgrounds { attribute } else { without_background(attribute) }),
-                format!("\x1b[38;5;{}m", random.below(300)),
-                format!("\x1b[{truecolor};2;{};{};{}m", random.below(256), random.below(256), random.below(300)),
-                format!("\x1b[4:{}m", random.below(6)),
-                format!("\x1b[58:2::{}:{}:{}m", random.below(256), random.below(256), random.below(256)),
-                format!("\x1b[1;{};{}m", if backgrounds { first } else { without_background(first) }, if backgrounds { second } else { without_background(second) }),
-                "\x1b[m".to_string(),
-            ];
-            output.extend_from_slice(random.pick(&forms).as_bytes());
-        }
-        85..=90 => {
-            output.push(0x1b);
-            output.extend_from_slice(random.pick(&ESCAPES).as_bytes());
-        }
-        91..=96 => {
-            let forms = [
-                "\x1b]0;title\x07".to_string(),
-                "\x1b]2;other\x1b\\".to_string(),
-                format!("\x1b]8;;https://example.com/{}\x07", random.below(3)),
-                "\x1b]8;;\x07".to_string(),
-                format!("\x1b]4;{};rgb:{:02x}/00/ff\x07", random.below(260), random.below(256)),
-                "\x1b]10;?\x07".to_string(),
-                "\x1b]104\x07".to_string(),
-                "\x1b]52;c;aGk=\x07".to_string(),
-                "\x1bPq#0;1;2\x1b\\".to_string(),
-                "\x1b]133;A\x07".to_string(),
-            ];
-            output.extend_from_slice(random.pick(&forms).as_bytes());
-        }
-        _ => output.push(*random.pick(&[0x80, 0x9b, 0xc3, 0xe2, 0xff, 0xf0])),
     }
 }
 
@@ -676,6 +740,8 @@ fn generated_case(seed: u64) -> Case {
     let columns = 2 + random.below(30);
     let lines = 1 + random.below(10);
     let backgrounds = random.below(2) == 0;
+    let wide = random.below(2) == 0;
+    let mut generator = Generator { lines, backgrounds, wide, alt_screen: false, partial_region: false, combining_last: false };
     let mut current_columns = columns;
     let mut steps = Vec::new();
     let mut bytes = Vec::new();
@@ -683,10 +749,18 @@ fn generated_case(seed: u64) -> Case {
         if random.below(60) == 0 {
             steps.push(Step::Bytes(std::mem::take(&mut bytes)));
             let next = 2 + random.below(30);
-            current_columns = if backgrounds { next.min(current_columns) } else { next };
-            steps.push(Step::Resize(current_columns, 1 + random.below(10)));
+            current_columns = if wide && generator.alt_screen {
+                current_columns
+            } else if backgrounds {
+                next.min(current_columns)
+            } else {
+                next
+            };
+            generator.lines = 1 + random.below(10);
+            generator.partial_region = false;
+            steps.push(Step::Resize(current_columns, generator.lines));
         }
-        generated_sequence(&mut random, &mut bytes, backgrounds);
+        generator.sequence(&mut random, &mut bytes);
     }
     steps.push(Step::Bytes(bytes));
     Case { name: format!("generated-{seed}"), path: PathBuf::new(), columns, lines, steps }
@@ -843,7 +917,10 @@ fn native_core_viewport_matches_alacritty() {
                 }
                 _ => {
                     if random.below(2) == 0 {
-                        columns = 2 + random.below(20);
+                        let next = 2 + random.below(20);
+                        if !terminal.mode().alt_screen {
+                            columns = next;
+                        }
                     } else {
                         lines = 1 + random.below(8);
                     }

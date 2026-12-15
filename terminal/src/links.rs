@@ -122,6 +122,9 @@ pub fn find(line: &str, column: usize, directory: Option<&Path>, home: Option<&P
     }
     let (raw, line_number, column_number) = split_position(&token);
     let path = expand(raw, directory, home)?;
+    if cfg!(windows) && crate::opener::is_network_path(&path.to_string_lossy()) {
+        return None;
+    }
     let metadata = std::fs::metadata(&path).ok()?;
     let target = if metadata.is_dir() {
         Target::Folder(path)
@@ -235,6 +238,14 @@ mod tests {
         assert_eq!(found.target, Target::Url("https://x.io/abc".to_string()));
         assert_eq!(text.cells[found.start], (0, 7));
         assert_eq!(text.cells[found.end - 1], (2, 2));
+    }
+
+    #[test]
+    fn network_paths_are_never_touched() {
+        if cfg!(windows) {
+            assert!(find(r"\\server\share\notes.md", 3, None, None).is_none());
+            assert!(find("//server/share/notes.md", 3, None, None).is_none());
+        }
     }
 
     #[test]

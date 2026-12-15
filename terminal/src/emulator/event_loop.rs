@@ -12,6 +12,7 @@ use super::{Event, GridSize};
 
 const READ_BUFFER_SIZE: usize = 0x10_0000;
 const MAX_BYTES_PER_BATCH: usize = u16::MAX as usize;
+const MAX_BATCHES_DRAINED_AT_EXIT: usize = 64;
 
 enum Message {
     Input(Cow<'static, [u8]>),
@@ -72,6 +73,13 @@ where
 }
 
 #[derive(PartialEq, Eq)]
+enum Input {
+    Received,
+    Idle,
+    Ended,
+}
+
+#[derive(PartialEq, Eq)]
 enum Stop {
     Requested,
     Closed,
@@ -113,6 +121,7 @@ where
 
     fn poll(&mut self, interest: &mut PollingEvent) -> Stop {
         let mut events = Events::new();
+        let mut registered = *interest;
         loop {
             events.clear();
             if let Err(error) = self.poller.wait(&mut events, None) {
@@ -128,6 +137,9 @@ where
                 match event.key {
                     PTY_CHILD_EVENT_TOKEN => {
                         if let Some(ChildEvent::Exited) = self.pty.next_child_event() {
+                            if interest.readable {
+                                self.drain();
+                            }
                             return Stop::Closed;
                         }
                     }
@@ -135,10 +147,11 @@ where
                         if event.is_interrupt() {
                             continue;
                         }
-                        if event.readable {
+                        if event.readable && interest.readable {
                             match self.read() {
-                                Ok(()) => {}
-                                Err(error) if client_hung_up(&error) => continue,
+                                Ok(Input::Received | Input::Idle) => {}
+                                Ok(Input::Ended) => interest.readable = false,
+                                Err(error) if client_hung_up(&error) => interest.readable = false,
                                 Err(_) => return Stop::Closed,
                             }
                         }
@@ -149,9 +162,9 @@ where
                     _ => {}
                 }
             }
-            let needs_write = !self.pending.is_empty();
-            if needs_write != interest.writable {
-                interest.writable = needs_write;
+            interest.writable = !self.pending.is_empty();
+            if interest.readable != registered.readable || interest.writable != registered.writable {
+                registered = *interest;
                 if self.pty.reregister(&self.poller, *interest, PollMode::Level).is_err() {
                     return Stop::Closed;
                 }
@@ -170,23 +183,46 @@ where
         }
     }
 
-    fn read(&mut self) -> io::Result<()> {
+    fn read(&mut self) -> io::Result<Input> {
         let mut processed = 0;
+        let mut ended = false;
         while processed < MAX_BYTES_PER_BATCH {
             match self.pty.reader().read(&mut self.buffer) {
-                Ok(0) => break,
+                Ok(0) => {
+                    ended = true;
+                    break;
+                }
                 Ok(count) => {
                     (self.parse)(&self.buffer[..count]);
                     processed += count;
                 }
                 Err(error) if interrupted_or_would_block(&error) => break,
-                Err(error) => return Err(error),
+                Err(error) => {
+                    if processed > 0 {
+                        (self.notify)(Event::Wakeup);
+                    }
+                    return Err(error);
+                }
             }
         }
         if processed > 0 {
             (self.notify)(Event::Wakeup);
         }
-        Ok(())
+        Ok(if ended {
+            Input::Ended
+        } else if processed > 0 {
+            Input::Received
+        } else {
+            Input::Idle
+        })
+    }
+
+    fn drain(&mut self) {
+        for _ in 0..MAX_BATCHES_DRAINED_AT_EXIT {
+            if !matches!(self.read(), Ok(Input::Received)) {
+                return;
+            }
+        }
     }
 
     fn write(&mut self) -> io::Result<()> {
@@ -373,6 +409,14 @@ mod tests {
         session.wait_until(|transcript| transcript.bytes.len() >= expected.len() && transcript.unannounced == 0);
         assert!(session.transcript.bytes == expected.as_bytes());
         assert!(session.transcript.largest_batch < MAX_BYTES_PER_BATCH + LARGEST_FILTERED_READ);
+    }
+
+    #[test]
+    fn output_written_right_before_the_child_exits_is_not_lost() {
+        let mut session = Session::spawn_with_parse_delay("stty -opost; head -c 300000 /dev/zero | tr '\\0' x", Duration::from_millis(2));
+        session.wait_until(|transcript| transcript.finished);
+        assert_eq!(session.transcript.bytes.len(), 300_000);
+        assert_eq!(session.transcript.exits, 1);
     }
 
     #[test]

@@ -1,12 +1,17 @@
 use super::*;
 
+const CLIPBOARD_WRITE_LIMIT: usize = 1024 * 1024;
+
 impl App {
     pub(super) fn terminal_event(&mut self, event_loop: &ActiveEventLoop, pane_id: PaneId, event: TermEvent) {
         let clipboard_read = self.config.clipboard_read;
         let bell_style = self.config.bell.clone();
         match event {
             TermEvent::ClipboardStore(text) => {
-                self.copy_text(Some(text));
+                let window_focused = self.owners.get(&pane_id).and_then(|id| self.windows.get(id)).is_some_and(|window| window.focused);
+                if self.config.clipboard_write && window_focused && text.len() <= CLIPBOARD_WRITE_LIMIT {
+                    self.copy_text(Some(text));
+                }
                 return;
             }
             TermEvent::ClipboardLoad(reply) => {
@@ -228,6 +233,14 @@ impl App {
     pub(super) fn handle_request(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, request: Request) {
         let directory = Some(PathBuf::from(&request.directory)).filter(|directory| directory.is_dir());
         let command = Some(request.command).filter(|command| !command.is_empty());
+        if command.is_some() {
+            if !crate::requests::ACTIONS.contains(&request.action.as_str()) {
+                return;
+            }
+            let request = crate::requests::OpenRequest { action: request.action, directory, command, trusted: false };
+            self.confirm_run(event_loop, Some(window_id), request, "A program in this terminal wants to run:");
+            return;
+        }
         let quick = self.windows.get(&window_id).is_some_and(|window| window.quick);
         match request.action.as_str() {
             "new-window" => self.open_window(event_loop, directory, command),

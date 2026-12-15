@@ -16,6 +16,7 @@ const PAGE_PREFIX: &str = "https://github.com/KevinArce98/brisa/";
 #[cfg(target_os = "macos")]
 const BUNDLE_IDENTIFIER: &str = "kevinarce98.brisa.terminal";
 const CHECK_INTERVAL: u64 = 24 * 60 * 60;
+pub const RETRY_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// A command that never opens a console window: Brisa is a GUI program on
 /// Windows, so every console tool it starts would otherwise flash one.
@@ -43,6 +44,7 @@ pub struct Release {
     pub page: String,
     pub asset: Option<Asset>,
     pub prerelease: bool,
+    pub installable: bool,
 }
 
 pub fn valid_version(version: &str) -> bool {
@@ -126,7 +128,7 @@ pub fn parse_release(json: &Value) -> Option<Release> {
             Some(Asset { url: url.to_string(), sha256: digest, size: asset.get("size").and_then(Value::as_u64).unwrap_or(0) })
         });
     let prerelease = json.get("prerelease").and_then(Value::as_bool).unwrap_or(false) || is_prerelease(version);
-    Some(Release { version: version.to_string(), page, asset, prerelease })
+    Some(Release { version: version.to_string(), page, asset, prerelease, installable: false })
 }
 
 pub fn is_newer(candidate: &str, current: &str) -> bool {
@@ -187,8 +189,9 @@ pub fn fetch_latest(beta: bool) -> Result<Release, String> {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
     let json: Value = serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
-    let release = if beta { newest(&json) } else { parse_release(&json) };
-    release.ok_or_else(|| "unexpected release format".to_string())
+    let mut release = if beta { newest(&json) } else { parse_release(&json) }.ok_or_else(|| "unexpected release format".to_string())?;
+    release.installable = release.asset.is_some() && can_install_in_place();
+    Ok(release)
 }
 
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
@@ -389,11 +392,12 @@ exit 0"#;
 pub fn install_on_exit(staged: &Staged, relaunch: bool) {
     let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
     let script = format!(
-        "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; $old = '{dest}.old'; \
-         Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue; \
-         Move-Item -LiteralPath '{dest}' -Destination $old; \
-         try {{ Move-Item -LiteralPath '{new}' -Destination '{dest}'; Remove-Item -LiteralPath $old -Recurse -Force }} \
-         catch {{ Move-Item -LiteralPath $old -Destination '{dest}' }}; \
+        "$ErrorActionPreference = 'Stop'; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; $old = '{dest}.old'; \
+         Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue; $movedAside = $false; \
+         try {{ Move-Item -LiteralPath '{dest}' -Destination $old -ErrorAction Stop; $movedAside = $true; \
+         Move-Item -LiteralPath '{new}' -Destination '{dest}' -ErrorAction Stop; \
+         Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }} \
+         catch {{ if ($movedAside) {{ Move-Item -LiteralPath $old -Destination '{dest}' -ErrorAction SilentlyContinue }} }}; \
          if ({relaunch}) {{ Start-Process -FilePath '{dest}\\brisa.exe' }}",
         pid = std::process::id(),
         dest = quote(&staged.destination),
@@ -409,6 +413,9 @@ pub fn install_on_exit(staged: &Staged, relaunch: bool) {
 }
 
 pub fn open_url(url: &str) {
+    if url.is_empty() || url.starts_with('-') {
+        return;
+    }
     let mut command = if cfg!(target_os = "macos") {
         let mut command = Command::new("open");
         command.arg(url);
@@ -431,6 +438,8 @@ pub struct Memory {
     pub last_check: u64,
     #[serde(default)]
     pub skipped: Option<String>,
+    #[serde(default)]
+    pub failed_check: u64,
 }
 
 fn memory_path() -> Option<PathBuf> {
@@ -451,16 +460,22 @@ impl Memory {
             let _ = std::fs::create_dir_all(parent);
         }
         if let Ok(text) = serde_json::to_string(self) {
-            let _ = std::fs::write(path, text);
+            let _ = crate::session::write_private_atomically(&path, text.as_bytes());
         }
     }
 
     pub fn due(&self) -> bool {
-        now().saturating_sub(self.last_check) >= CHECK_INTERVAL
+        let now = now();
+        now.saturating_sub(self.last_check) >= CHECK_INTERVAL && now.saturating_sub(self.failed_check) >= RETRY_INTERVAL.as_secs()
     }
 
     pub fn checked(&mut self) {
         self.last_check = now();
+        self.failed_check = 0;
+    }
+
+    pub fn failed(&mut self) {
+        self.failed_check = now();
     }
 }
 

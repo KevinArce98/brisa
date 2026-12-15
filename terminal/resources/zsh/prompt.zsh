@@ -73,7 +73,7 @@ _brisa_git_start() {
     _brisa_git_marks=
     _brisa_git_directory=$PWD
   fi
-  exec {_brisa_git_fd}< <(GIT_OPTIONAL_LOCKS=0 command git status --porcelain=v1 --branch 2>/dev/null)
+  exec {_brisa_git_fd}< <(GIT_OPTIONAL_LOCKS=0 command git -c core.fsmonitor=false status --porcelain=v1 --branch 2>/dev/null)
   zle -F $_brisa_git_fd _brisa_git_ready
 }
 
@@ -92,7 +92,7 @@ _brisa_prompt_build() {
   local divider=" %F{8}│%f "
   local newline=$'\n'
   local marker_start=$'%{\e]133;A\a%}'
-  local marker_end=$'%{\e]133;B\a\e]7770;prompt\a%}'
+  local marker_end=$'%{\e]133;B\a\e]7770;prompt'${BRISA_TOKEN:+;$BRISA_TOKEN}$'\a%}'
   PROMPT="${marker_start}%F{8}╭%f %F{8}%1v%f%B%F{cyan}%2v%f%b"
   [[ -n $_brisa_git_branch ]] && PROMPT+="${divider}%F{green}%3v%f${_brisa_git_marks}"
   [[ -n $_brisa_duration ]] && PROMPT+="${divider}%F{8}%4v%f"

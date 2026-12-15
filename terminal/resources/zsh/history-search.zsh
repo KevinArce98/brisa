@@ -87,6 +87,10 @@ _brisa_history_search() {
           selected=1 first=1
           _brisa_history_matches $query
           ;;
+        $'\t')
+          (( $#reply )) && accepted=${reply[selected]}
+          break
+          ;;
         $'\x12'|$'\x0e')
           (( selected++ ))
           ;;
@@ -103,6 +107,11 @@ _brisa_history_search() {
           case $sequence in
             '[A'|'OA') (( selected-- )) ;;
             '[B'|'OB') (( selected++ )) ;;
+            '[7774~')
+              while read -k -t 0.3 key && [[ $key != ';' ]]; do :; done
+              (( $#reply )) && accepted=${reply[selected]}
+              break
+              ;;
             '') break ;;
           esac
           ;;
@@ -130,5 +139,9 @@ _brisa_history_search() {
 }
 
 zle -N _brisa_history_search
-bindkey '^R' _brisa_history_search
+case ${${(z)"$(bindkey '^R')"}[-1]} in
+  history-incremental-search-backward|history-incremental-pattern-search-backward|redisplay|undefined-key|_brisa_history_search)
+    bindkey '^R' _brisa_history_search
+    ;;
+esac
 ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(_brisa_history_search)

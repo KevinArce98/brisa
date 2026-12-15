@@ -222,7 +222,7 @@ pub fn control_code(character: char) -> Option<u8> {
         '\\' | '4' => Some(0x1c),
         ']' | '5' => Some(0x1d),
         '^' | '6' => Some(0x1e),
-        '_' | '-' | '7' => Some(0x1f),
+        '_' | '-' | '/' | '7' => Some(0x1f),
         '?' | '8' => Some(0x7f),
         _ => None,
     }
@@ -395,6 +395,14 @@ pub fn mouse_report(
     }
     let column = column + 1 + 32;
     let line = line + 1 + 32;
+    if mode.utf8_mouse {
+        let mut bytes = vec![0x1b, b'[', b'M', 32 + code];
+        for value in [column, line] {
+            let character = char::from_u32(value as u32).filter(|_| value < 0x800)?;
+            bytes.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        return Some(bytes);
+    }
     if column > 255 || line > 255 {
         return None;
     }
@@ -420,6 +428,24 @@ mod tests {
         assert_eq!(control_code('['), Some(0x1b));
         assert_eq!(control_code(' '), Some(0));
         assert_eq!(control_code('é'), None);
+        assert_eq!(control_code('/'), Some(0x1f));
+        assert_eq!(control_code('_'), Some(0x1f));
+        assert_eq!(control_code('@'), Some(0));
+        assert_eq!(control_code('\\'), Some(0x1c));
+        assert_eq!(control_code(']'), Some(0x1d));
+        assert_eq!(control_code('^'), Some(0x1e));
+        assert_eq!(control_code('?'), Some(0x7f));
+    }
+
+    #[test]
+    fn utf8_mouse_mode_encodes_large_coordinates_as_characters() {
+        let mode = Mode { utf8_mouse: true, ..Mode::default() };
+        let near = mouse_report(MouseButton::Left, true, false, 0, 4, Chord::default(), mode).unwrap();
+        assert_eq!(near, vec![0x1b, b'[', b'M', 32, 33, 37]);
+        let far = mouse_report(MouseButton::Left, true, false, 299, 0, Chord::default(), mode).unwrap();
+        assert_eq!(far, [b"\x1b[M ".as_slice(), "\u{14c}!".as_bytes()].concat());
+        assert_eq!(mouse_report(MouseButton::Left, true, false, 2015, 0, Chord::default(), mode), None);
+        assert_eq!(mouse_report(MouseButton::Left, true, false, 299, 0, Chord::default(), Mode::default()), None);
     }
 
     #[test]
