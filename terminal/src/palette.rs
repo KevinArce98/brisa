@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::i18n::Language;
 use crate::input::Action;
 
 pub const VISIBLE_ROWS: usize = 9;
@@ -44,26 +45,17 @@ impl Toggle {
         }
     }
 
-    pub fn label(self, spanish: bool) -> &'static str {
-        match (self, spanish) {
-            (Toggle::FollowSystemAppearance, true) => "Seguir tema claro/oscuro del sistema",
-            (Toggle::FollowSystemAppearance, false) => "Follow system light/dark theme",
-            (Toggle::CopyOnSelect, true) => "Copiar al seleccionar",
-            (Toggle::CopyOnSelect, false) => "Copy on select",
-            (Toggle::ClipboardRead, true) => "Permitir que los programas lean el portapapeles",
-            (Toggle::ClipboardRead, false) => "Let programs read the clipboard",
-            (Toggle::ProgramNotifications, true) => "Notificaciones de programas",
-            (Toggle::ProgramNotifications, false) => "Notifications from programs",
-            (Toggle::ClickMovesCursor, true) => "Clic mueve el cursor",
-            (Toggle::ClickMovesCursor, false) => "Click moves the cursor",
-            (Toggle::CompletionMenu, true) => "Menú de completado con Tab",
-            (Toggle::CompletionMenu, false) => "Tab completion menu",
-            (Toggle::AlwaysShowTabBar, true) => "Mostrar la barra con una sola pestaña",
-            (Toggle::AlwaysShowTabBar, false) => "Show the tab bar with a single tab",
-            (Toggle::QuickTerminalAutohide, true) => "Ocultar terminal rápida al perder el foco",
-            (Toggle::QuickTerminalAutohide, false) => "Hide quick terminal when it loses focus",
-            (Toggle::BetaUpdates, true) => "Recibir versiones beta",
-            (Toggle::BetaUpdates, false) => "Receive beta versions",
+    pub fn label(self, language: Language) -> &'static str {
+        match self {
+            Toggle::FollowSystemAppearance => language.tr("Follow system light/dark theme"),
+            Toggle::CopyOnSelect => language.tr("Copy on select"),
+            Toggle::ClipboardRead => language.tr("Let programs read the clipboard"),
+            Toggle::ProgramNotifications => language.tr("Notifications from programs"),
+            Toggle::ClickMovesCursor => language.tr("Click moves the cursor"),
+            Toggle::CompletionMenu => language.tr("Tab completion menu"),
+            Toggle::AlwaysShowTabBar => language.tr("Show the tab bar with a single tab"),
+            Toggle::QuickTerminalAutohide => language.tr("Hide quick terminal when it loses focus"),
+            Toggle::BetaUpdates => language.tr("Receive beta versions"),
         }
     }
 }
@@ -90,59 +82,59 @@ pub struct Item {
     pub command: Command,
 }
 
-pub fn actions(spanish: bool) -> Vec<(Action, &'static str)> {
-    let pick = |es: &'static str, en: &'static str| if spanish { es } else { en };
+pub fn actions(language: Language) -> Vec<(Action, &'static str)> {
+    let tr = |english: &'static str| language.tr(english);
     use crate::layout::Direction::{Down, Left, Right, Up};
     let mut list = vec![
-        (Action::NewTab, pick("Nueva pestaña", "New Tab")),
-        (Action::NewWindow, pick("Nueva ventana", "New Window")),
-        (Action::ClosePane, pick("Cerrar panel", "Close Pane")),
-        (Action::CloseTab, pick("Cerrar pestaña", "Close Tab")),
-        (Action::SplitRight, pick("Dividir a la derecha", "Split Right")),
-        (Action::SplitDown, pick("Dividir abajo", "Split Down")),
-        (Action::NextPane, pick("Panel siguiente", "Next Pane")),
-        (Action::PreviousPane, pick("Panel anterior", "Previous Pane")),
-        (Action::NextTab, pick("Pestaña siguiente", "Next Tab")),
-        (Action::PreviousTab, pick("Pestaña anterior", "Previous Tab")),
-        (Action::Find, pick("Buscar", "Find")),
-        (Action::FindNext, pick("Buscar siguiente", "Find Next")),
-        (Action::FindPrevious, pick("Buscar anterior", "Find Previous")),
-        (Action::Clear, pick("Limpiar pantalla", "Clear Screen")),
-        (Action::Copy, pick("Copiar", "Copy")),
-        (Action::Paste, pick("Pegar", "Paste")),
-        (Action::SelectAll, pick("Seleccionar todo", "Select All")),
-        (Action::FontBigger, pick("Aumentar texto", "Make Text Bigger")),
-        (Action::FontSmaller, pick("Reducir texto", "Make Text Smaller")),
-        (Action::FontReset, pick("Tamaño original", "Actual Size")),
-        (Action::PreviousPrompt, pick("Ir al comando anterior", "Jump to Previous Command")),
-        (Action::NextPrompt, pick("Ir al comando siguiente", "Jump to Next Command")),
-        (Action::CopyLastOutput, pick("Copiar salida del último comando", "Copy Last Command Output")),
-        (Action::RerunLastCommand, pick("Repetir último comando", "Run Last Command Again")),
-        (Action::ZoomPane, pick("Maximizar panel", "Zoom Pane")),
-        (Action::ResizePane(Left), pick("Mover división a la izquierda", "Move Divider Left")),
-        (Action::ResizePane(Right), pick("Mover división a la derecha", "Move Divider Right")),
-        (Action::ResizePane(Up), pick("Mover división arriba", "Move Divider Up")),
-        (Action::ResizePane(Down), pick("Mover división abajo", "Move Divider Down")),
-        (Action::FocusPane(Left), pick("Panel de la izquierda", "Pane on the Left")),
-        (Action::FocusPane(Right), pick("Panel de la derecha", "Pane on the Right")),
-        (Action::FocusPane(Up), pick("Panel de arriba", "Pane Above")),
-        (Action::FocusPane(Down), pick("Panel de abajo", "Pane Below")),
-        (Action::ToggleBroadcast, pick("Escribir en todos los paneles", "Type in All Panes")),
-        (Action::RenameTab, pick("Renombrar pestaña", "Rename Tab")),
-        (Action::Settings, pick("Abrir ajustes", "Open Settings")),
-        (Action::ToggleQuickTerminal, pick("Terminal rápida", "Quick Terminal")),
-        (Action::CopyLastCommand, pick("Copiar último comando", "Copy Last Command")),
-        (Action::SelectLastOutput, pick("Seleccionar salida del último comando", "Select Last Command Output")),
-        (Action::NewSshTab, pick("Nueva pestaña SSH", "New SSH Tab")),
-        (Action::ToggleFullscreen, pick("Pantalla completa", "Toggle Full Screen")),
-        (Action::ReloadConfig, pick("Recargar ajustes", "Reload Settings")),
-        (Action::ImportTheme, pick("Importar tema", "Import Theme")),
-        (Action::CheckForUpdates, pick("Buscar actualizaciones", "Check for Updates")),
-        (Action::About, pick("Acerca de Brisa", "About Brisa")),
-        (Action::Quit, pick("Salir de Brisa", "Quit Brisa")),
+        (Action::NewTab, tr("New Tab")),
+        (Action::NewWindow, tr("New Window")),
+        (Action::ClosePane, tr("Close Pane")),
+        (Action::CloseTab, tr("Close Tab")),
+        (Action::SplitRight, tr("Split Right")),
+        (Action::SplitDown, tr("Split Down")),
+        (Action::NextPane, tr("Next Pane")),
+        (Action::PreviousPane, tr("Previous Pane")),
+        (Action::NextTab, tr("Next Tab")),
+        (Action::PreviousTab, tr("Previous Tab")),
+        (Action::Find, tr("Find")),
+        (Action::FindNext, tr("Find Next")),
+        (Action::FindPrevious, tr("Find Previous")),
+        (Action::Clear, tr("Clear Screen")),
+        (Action::Copy, tr("Copy")),
+        (Action::Paste, tr("Paste")),
+        (Action::SelectAll, tr("Select All")),
+        (Action::FontBigger, tr("Make Text Bigger")),
+        (Action::FontSmaller, tr("Make Text Smaller")),
+        (Action::FontReset, tr("Actual Size")),
+        (Action::PreviousPrompt, tr("Jump to Previous Command")),
+        (Action::NextPrompt, tr("Jump to Next Command")),
+        (Action::CopyLastOutput, tr("Copy Last Command Output")),
+        (Action::RerunLastCommand, tr("Run Last Command Again")),
+        (Action::ZoomPane, tr("Zoom Pane")),
+        (Action::ResizePane(Left), tr("Move Divider Left")),
+        (Action::ResizePane(Right), tr("Move Divider Right")),
+        (Action::ResizePane(Up), tr("Move Divider Up")),
+        (Action::ResizePane(Down), tr("Move Divider Down")),
+        (Action::FocusPane(Left), tr("Pane on the Left")),
+        (Action::FocusPane(Right), tr("Pane on the Right")),
+        (Action::FocusPane(Up), tr("Pane Above")),
+        (Action::FocusPane(Down), tr("Pane Below")),
+        (Action::ToggleBroadcast, tr("Type in All Panes")),
+        (Action::RenameTab, tr("Rename Tab")),
+        (Action::Settings, tr("Open Settings")),
+        (Action::ToggleQuickTerminal, tr("Quick Terminal")),
+        (Action::CopyLastCommand, tr("Copy Last Command")),
+        (Action::SelectLastOutput, tr("Select Last Command Output")),
+        (Action::NewSshTab, tr("New SSH Tab")),
+        (Action::ToggleFullscreen, tr("Toggle Full Screen")),
+        (Action::ReloadConfig, tr("Reload Settings")),
+        (Action::ImportTheme, tr("Import Theme")),
+        (Action::CheckForUpdates, tr("Check for Updates")),
+        (Action::About, tr("About Brisa")),
+        (Action::Quit, tr("Quit Brisa")),
     ];
     if cfg!(target_os = "macos") {
-        list.push((Action::ToggleSecureInput, pick("Entrada de teclado segura", "Secure Keyboard Entry")));
+        list.push((Action::ToggleSecureInput, tr("Secure Keyboard Entry")));
     }
     list
 }

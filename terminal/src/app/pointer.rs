@@ -547,13 +547,13 @@ impl App {
             Target::Url(url) => match opener::file_url_path(&url) {
                 Some(path) => opener::open_path(path, None, None, editor),
                 None => {
-                    let spanish = self.spanish();
-                    let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+                    let language = self.language();
+                    let tr = |english: &'static str| language.tr(english).to_string();
                     let dialog = Dialog {
-                        title: pick("¿Abrir enlace de la salida de la terminal?", "Open link from terminal output?"),
+                        title: tr("Open link from terminal output?"),
                         message: vec![url.clone()],
                         preview: Vec::new(),
-                        buttons: vec![pick("Cancelar", "Cancel"), pick("Abrir enlace", "Open Link")],
+                        buttons: vec![tr("Cancel"), tr("Open Link")],
                         default: 0,
                         cancel: 0,
                     };

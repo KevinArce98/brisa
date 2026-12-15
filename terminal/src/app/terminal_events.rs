@@ -109,7 +109,7 @@ impl App {
         let Some(window_id) = self.owners.get(&pane_id).copied() else { return };
         let notify_after = self.config.notify_after_seconds;
         let program_notifications = self.config.program_notifications;
-        let spanish = self.spanish();
+        let language = self.language();
         let mut requests = Vec::new();
         let mut notifications = Vec::new();
         let mut directory_changed = false;
@@ -177,7 +177,7 @@ impl App {
                             }
                             let output = blocks::output_text(&pane.session.term.lock(), block);
                             let last = output.as_deref().and_then(|text| text.lines().rev().find(|line| !line.trim().is_empty()));
-                            announcement = Some(crate::access::announcement(spanish, status, is_failure(status), last));
+                            announcement = Some(crate::access::announcement(language, status, is_failure(status), last));
                         }
                         if let (Some(seconds), Some((block, status))) = (seconds, finished) {
                             if !watched && notify_after > 0 && seconds >= notify_after {
@@ -187,11 +187,10 @@ impl App {
                                     .get(&block)
                                     .and_then(|block| block.command.clone())
                                     .unwrap_or_else(|| pane.label());
-                                let title = match (spanish, is_failure(status)) {
-                                    (true, false) => "Comando terminado".to_string(),
-                                    (true, true) => format!("Comando falló (código {status})"),
-                                    (false, false) => "Command finished".to_string(),
-                                    (false, true) => format!("Command failed (code {status})"),
+                                let title = if is_failure(status) {
+                                    language.tr_with("Command failed (code {status})", &[("status", &status)])
+                                } else {
+                                    language.tr("Command finished").to_string()
                                 };
                                 notifications.push((title, format!("{command} · {}", notify::duration(seconds))));
                                 if !window_focused {

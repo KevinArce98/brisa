@@ -9,6 +9,7 @@ mod config;
 mod emulator;
 mod form;
 mod frame;
+mod i18n;
 mod images;
 mod input;
 #[cfg(not(target_os = "macos"))]

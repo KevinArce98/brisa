@@ -4,6 +4,10 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- The interface is also in Brazilian Portuguese, French, German, Italian, Japanese, Simplified Chinese and Korean. Pick a language in Settings > Behavior, or set the `language` key in `config.json` to `pt-BR`, `fr`, `de`, `it`, `ja`, `zh-Hans` or `ko`. With `system`, Brisa follows the system language when it is one of these, and uses English otherwise. Shell messages and the `brisa` command help follow the same language.
+
 ### Changed
 
 - Panes run on Brisa's own terminal engine instead of alacritty_terminal. Through a shell it reads 30 MB of plain output in 0.09 s instead of 0.22 s, keeps a full pane with 10 000 lines of scrollback in 16.6 MB instead of 51 MB, and redraws only the lines that changed. Selection, search, scrollback, links, images and the shell integration work as before.

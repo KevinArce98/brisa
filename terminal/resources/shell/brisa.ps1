@@ -1,13 +1,7 @@
 function global:brisa {
-    if ($env:BRISA_LANGUAGE -eq 'es') {
-        $usage = "brisa [carpeta]               nueva pestaña`nbrisa new-tab [carpeta]`nbrisa new-window [carpeta]`nbrisa split right|down [carpeta]`nbrisa run <comando...>        ejecuta en una pestaña nueva`nbrisa ssh <host>"
-        $controlCharacters = 'brisa: caracteres de control no admitidos'
-        $outside = 'brisa: este comando solo funciona dentro de Brisa'
-    } else {
-        $usage = "brisa [folder]                new tab`nbrisa new-tab [folder]`nbrisa new-window [folder]`nbrisa split right|down [folder]`nbrisa run <command...>        runs in a new tab`nbrisa ssh <host>"
-        $controlCharacters = 'brisa: control characters are not supported'
-        $outside = 'brisa: this command only works inside Brisa'
-    }
+    $usage = $global:__brisaMessages.usage
+    $controlCharacters = $global:__brisaMessages.controlCharacters
+    $outside = $global:__brisaMessages.outside
     $words = @($args | ForEach-Object { [string]$_ })
     $first = if ($words.Count -gt 0) { $words[0] } else { '' }
     $action = 'new-tab'
@@ -71,19 +65,105 @@ function global:brisa {
     & $application "brisa://request/$name"
 }
 
-$global:__brisaMessages = if ($env:BRISA_LANGUAGE -eq 'es') {
-    @{
-        detached = 'HEAD suelto'
-        noMatches = 'z: sin coincidencias para:'
-        imgcatUsage = 'uso: imgcat archivo.png [más archivos]'
-        imgcatUnreadable = 'imgcat: no se puede leer'
+$global:__brisaMessages = switch -Wildcard ("$env:BRISA_LANGUAGE") {
+    'es*' {
+        @{
+            usage = "brisa [carpeta]               nueva pestaña`nbrisa new-tab [carpeta]`nbrisa new-window [carpeta]`nbrisa split right|down [carpeta]`nbrisa run <comando...>        ejecuta en una pestaña nueva`nbrisa ssh <host>"
+            controlCharacters = 'brisa: caracteres de control no admitidos'
+            outside = 'brisa: este comando solo funciona dentro de Brisa'
+            detached = 'HEAD suelto'
+            noMatches = 'z: sin coincidencias para:'
+            imgcatUsage = 'uso: imgcat archivo.png [más archivos]'
+            imgcatUnreadable = 'imgcat: no se puede leer'
+        }
     }
-} else {
-    @{
-        detached = 'detached HEAD'
-        noMatches = 'z: no matches for:'
-        imgcatUsage = 'usage: imgcat file.png [more files]'
-        imgcatUnreadable = 'imgcat: cannot read'
+    'pt*' {
+        @{
+            usage = "brisa [pasta]                 nova aba`nbrisa new-tab [pasta]`nbrisa new-window [pasta]`nbrisa split right|down [pasta]`nbrisa run <comando...>        executa em uma nova aba`nbrisa ssh <host>"
+            controlCharacters = 'brisa: caracteres de controle não são suportados'
+            outside = 'brisa: este comando só funciona dentro do Brisa'
+            detached = 'HEAD desanexado'
+            noMatches = 'z: nenhum resultado para:'
+            imgcatUsage = 'uso: imgcat arquivo.png [mais arquivos]'
+            imgcatUnreadable = 'imgcat: não foi possível ler'
+        }
+    }
+    'fr*' {
+        @{
+            usage = "brisa [dossier]               nouvel onglet`nbrisa new-tab [dossier]`nbrisa new-window [dossier]`nbrisa split right|down [dossier]`nbrisa run <commande...>       exécute dans un nouvel onglet`nbrisa ssh <host>"
+            controlCharacters = 'brisa: caractères de contrôle non pris en charge'
+            outside = 'brisa: cette commande ne fonctionne que dans Brisa'
+            detached = 'HEAD détachée'
+            noMatches = 'z: aucun résultat pour :'
+            imgcatUsage = 'utilisation : imgcat fichier.png [autres fichiers]'
+            imgcatUnreadable = 'imgcat: impossible de lire'
+        }
+    }
+    'de*' {
+        @{
+            usage = "brisa [Ordner]                neuer Tab`nbrisa new-tab [Ordner]`nbrisa new-window [Ordner]`nbrisa split right|down [Ordner]`nbrisa run <Befehl...>         führt in neuem Tab aus`nbrisa ssh <host>"
+            controlCharacters = 'brisa: Steuerzeichen werden nicht unterstützt'
+            outside = 'brisa: Dieser Befehl funktioniert nur in Brisa'
+            detached = 'losgelöster HEAD'
+            noMatches = 'z: keine Treffer für:'
+            imgcatUsage = 'Verwendung: imgcat datei.png [weitere Dateien]'
+            imgcatUnreadable = 'imgcat: nicht lesbar:'
+        }
+    }
+    'it*' {
+        @{
+            usage = "brisa [cartella]              nuovo pannello`nbrisa new-tab [cartella]`nbrisa new-window [cartella]`nbrisa split right|down [cartella]`nbrisa run <comando...>        esegue in un nuovo pannello`nbrisa ssh <host>"
+            controlCharacters = 'brisa: caratteri di controllo non supportati'
+            outside = 'brisa: questo comando funziona solo dentro Brisa'
+            detached = 'HEAD scollegato'
+            noMatches = 'z: nessuna corrispondenza per:'
+            imgcatUsage = 'uso: imgcat file.png [altri file]'
+            imgcatUnreadable = 'imgcat: impossibile leggere'
+        }
+    }
+    'ja*' {
+        @{
+            usage = "brisa [フォルダ]              新規タブ`nbrisa new-tab [フォルダ]`nbrisa new-window [フォルダ]`nbrisa split right|down [フォルダ]`nbrisa run <コマンド...>       新規タブで実行`nbrisa ssh <host>"
+            controlCharacters = 'brisa: 制御文字はサポートされていません'
+            outside = 'brisa: このコマンドはBrisa内でのみ使用できます'
+            detached = '切り離されたHEAD'
+            noMatches = 'z: 一致する項目がありません:'
+            imgcatUsage = '使い方: imgcat ファイル.png [ほかのファイル]'
+            imgcatUnreadable = 'imgcat: 読み取れません:'
+        }
+    }
+    'zh-Hans*' {
+        @{
+            usage = "brisa [文件夹]                新建标签页`nbrisa new-tab [文件夹]`nbrisa new-window [文件夹]`nbrisa split right|down [文件夹]`nbrisa run <命令...>           在新标签页中运行`nbrisa ssh <host>"
+            controlCharacters = 'brisa: 不支持控制字符'
+            outside = 'brisa: 此命令仅在 Brisa 内可用'
+            detached = '分离头指针'
+            noMatches = 'z: 没有匹配项：'
+            imgcatUsage = '用法：imgcat 文件.png [更多文件]'
+            imgcatUnreadable = 'imgcat: 无法读取'
+        }
+    }
+    'ko*' {
+        @{
+            usage = "brisa [폴더]                  새로운 탭`nbrisa new-tab [폴더]`nbrisa new-window [폴더]`nbrisa split right|down [폴더]`nbrisa run <명령...>           새로운 탭에서 실행`nbrisa ssh <host>"
+            controlCharacters = 'brisa: 제어 문자는 지원되지 않습니다'
+            outside = 'brisa: 이 명령은 Brisa 안에서만 작동합니다'
+            detached = '분리된 HEAD'
+            noMatches = 'z: 일치 항목 없음:'
+            imgcatUsage = '사용법: imgcat 파일.png [추가 파일]'
+            imgcatUnreadable = 'imgcat: 읽을 수 없음'
+        }
+    }
+    default {
+        @{
+            usage = "brisa [folder]                new tab`nbrisa new-tab [folder]`nbrisa new-window [folder]`nbrisa split right|down [folder]`nbrisa run <command...>        runs in a new tab`nbrisa ssh <host>"
+            controlCharacters = 'brisa: control characters are not supported'
+            outside = 'brisa: this command only works inside Brisa'
+            detached = 'detached HEAD'
+            noMatches = 'z: no matches for:'
+            imgcatUsage = 'usage: imgcat file.png [more files]'
+            imgcatUnreadable = 'imgcat: cannot read'
+        }
     }
 }
 

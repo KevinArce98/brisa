@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use crate::i18n::Language;
 use crate::blocks::{self, ShellState};
 use crate::emulator::{GridSize, Scroll, Side};
 use crate::frame::CellMetrics;
@@ -207,12 +208,12 @@ impl Pane {
         true
     }
 
-    pub fn running_command(&self, spanish: bool) -> Option<String> {
+    pub fn running_command(&self, language: Language) -> Option<String> {
         if !self.shell.running {
             return None;
         }
         let command = self.shell.blocks.values().next_back().and_then(|block| block.command.clone()).filter(|command| !command.is_empty());
-        Some(command.unwrap_or_else(|| if spanish { "un comando" } else { "a command" }.to_string()))
+        Some(command.unwrap_or_else(|| language.tr("a command").to_string()))
     }
 
     pub fn label(&self) -> String {

@@ -2,47 +2,47 @@ use super::*;
 
 impl App {
     pub(super) fn palette_items(&self, id: WindowId) -> Vec<Item> {
-        let spanish = self.spanish();
-        let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
-        let mut items: Vec<Item> = palette::actions(spanish)
+        let language = self.language();
+        let tr = |english: &'static str| language.tr(english).to_string();
+        let mut items: Vec<Item> = palette::actions(language)
             .into_iter()
             .map(|(action, title)| Item { title: title.to_string(), detail: self.keymap.label_for(&action), command: Command::Action(action) })
             .collect();
         let side = self.config.tabs_on_side();
         items.push(Item {
-            title: if side { pick("Mover las pestañas arriba", "Move tabs to the top") } else { pick("Mover las pestañas a un lado", "Move tabs to the side") },
+            title: if side { tr("Move tabs to the top") } else { tr("Move tabs to the side") },
             detail: String::new(),
             command: Command::Action(Action::ToggleTabPosition),
         });
         let current_tab = self.windows.get(&id).and_then(BrisaWindow::active_tab);
         for profile in &self.config.profiles {
             items.push(Item {
-                title: format!("{}: {}", pick("Nueva pestaña con perfil", "New tab with profile"), profile.name),
+                title: format!("{}: {}", tr("New tab with profile"), profile.name),
                 detail: profile.command.clone().unwrap_or_default(),
                 command: Command::NewTabWithProfile(profile.name.clone()),
             });
             items.push(Item {
-                title: format!("{}: {}", pick("Perfil de esta pestaña", "Profile for this tab"), profile.name),
+                title: format!("{}: {}", tr("Profile for this tab"), profile.name),
                 detail: String::new(),
                 command: Command::TabProfile(Some(profile.name.clone())),
             });
         }
         if current_tab.is_some_and(|tab| tab.profile.is_some()) {
             items.push(Item {
-                title: format!("{}: {}", pick("Perfil de esta pestaña", "Profile for this tab"), pick("ninguno", "none")),
+                title: format!("{}: {}", tr("Profile for this tab"), tr("none")),
                 detail: String::new(),
                 command: Command::TabProfile(None),
             });
         }
         for (name, ..) in window::TAB_COLORS {
             items.push(Item {
-                title: format!("{}: {}", pick("Color de pestaña", "Tab color"), window::tab_color_name(name, spanish, false)),
+                title: format!("{}: {}", tr("Tab color"), window::tab_color_name(name, language, false)),
                 detail: String::new(),
                 command: Command::TabColor(Some(name.to_string())),
             });
         }
         items.push(Item {
-            title: format!("{}: {}", pick("Color de pestaña", "Tab color"), pick("ninguno", "none")),
+            title: format!("{}: {}", tr("Tab color"), tr("Tab color|none")),
             detail: String::new(),
             command: Command::TabColor(None),
         });
@@ -54,13 +54,13 @@ impl App {
             });
         }
         for theme in &self.config.themes {
-            items.push(Item { title: format!("{}: {}", pick("Tema", "Theme"), theme.name), detail: String::new(), command: Command::Theme(theme.name.clone()) });
+            items.push(Item { title: format!("{}: {}", tr("Theme"), theme.name), detail: String::new(), command: Command::Theme(theme.name.clone()) });
         }
         for toggle in Toggle::ALL.into_iter().filter(|toggle| !(crate::menus::IN_WINDOW && *toggle == Toggle::AlwaysShowTabBar)) {
             let on = self.toggle_value(toggle);
             items.push(Item {
-                title: format!("{}: {}", pick("Alternar", "Toggle"), toggle.label(spanish)),
-                detail: if on { pick("activado", "on") } else { pick("desactivado", "off") },
+                title: format!("{}: {}", tr("Toggle"), toggle.label(language)),
+                detail: if on { tr("on") } else { tr("off") },
                 command: Command::Toggle(toggle),
             });
         }
@@ -75,7 +75,7 @@ impl App {
                     .map(|directory| directory.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 items.push(Item {
-                    title: format!("{}: {}", pick("Ir a pestaña", "Go to tab"), window.tab_label(index)),
+                    title: format!("{}: {}", tr("Go to tab"), window.tab_label(index)),
                     detail,
                     command: Command::Tab { window: u64::from(*window_id), index },
                 });
@@ -84,7 +84,7 @@ impl App {
         for directory in sources::recent_folders() {
             let name = directory.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             items.push(Item {
-                title: format!("{}: {name}", pick("Ir a carpeta", "Go to folder")),
+                title: format!("{}: {name}", tr("Go to folder")),
                 detail: directory.to_string_lossy().into_owned(),
                 command: Command::Folder(directory),
             });
@@ -93,7 +93,7 @@ impl App {
             items.push(Item { title: format!("SSH: {host}"), detail: "~/.ssh/config".to_string(), command: Command::Ssh(host) });
         }
         for command in sources::history() {
-            items.push(Item { title: command.clone(), detail: pick("historial", "history"), command: Command::History(command) });
+            items.push(Item { title: command.clone(), detail: tr("history"), command: Command::History(command) });
         }
         items
     }
@@ -121,7 +121,9 @@ impl App {
             window.tabs_on_side = self.config.tabs_on_side();
             window.sidebar_points = self.config.tab_sidebar_width;
             window.logical_padding = self.config.padding;
-            window.spanish = self.config.resolved_language() == "es";
+            let language = self.config.resolved_language();
+            window.access_dirty |= window.language != language;
+            window.language = language;
             for tab in &mut window.tabs {
                 if tab.profile.as_ref().is_some_and(|name| !names.contains(name)) {
                     tab.profile = None;

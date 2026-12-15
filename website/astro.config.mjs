@@ -5,12 +5,14 @@ const site = process.env.SITE_URL;
 
 export default defineConfig({
   site,
-  integrations: site ? [sitemap({ i18n: { defaultLocale: 'es', locales: { es: 'es', en: 'en' } } })] : [],
+  integrations: site ? [sitemap({ i18n: { defaultLocale: 'es', locales: { es: 'es', en: 'en', 'pt-br': 'pt-BR', fr: 'fr', de: 'de', it: 'it', ja: 'ja', 'zh-hans': 'zh-Hans', ko: 'ko' } } })] : [],
   i18n: {
     defaultLocale: 'es',
-    locales: ['es', 'en'],
+    locales: ['es', 'en', { path: 'pt-br', codes: ['pt-BR'] }, 'fr', 'de', 'it', 'ja', { path: 'zh-hans', codes: ['zh-Hans'] }, 'ko'],
     routing: { prefixDefaultLocale: false },
   },
+  build: { format: 'preserve' },
+  trailingSlash: 'always',
   prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
   fonts: [
     {

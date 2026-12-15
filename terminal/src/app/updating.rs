@@ -36,8 +36,7 @@ impl App {
     }
 
     pub(super) fn update_event(&mut self, event: UpdateEvent) {
-        let spanish = self.spanish();
-        let pick = |es: String, en: String| if spanish { es } else { en };
+        let language = self.language();
         let current = update::current_version();
         match event {
             UpdateEvent::Checked { result, manual } => {
@@ -53,16 +52,10 @@ impl App {
                         }
                     }
                     Ok(_) if manual => {
-                        self.update = UpdateStatus::Notice(pick(
-                            format!("Brisa {current} es la última versión."),
-                            format!("Brisa {current} is the latest version."),
-                        ));
+                        self.update = UpdateStatus::Notice(language.tr_with("Brisa {current} is the latest version.", &[("current", &current)]));
                     }
                     Err(_) if manual => {
-                        self.update = UpdateStatus::Notice(pick(
-                            "No se pudo consultar la última versión.".to_string(),
-                            "Could not check the latest version.".to_string(),
-                        ));
+                        self.update = UpdateStatus::Notice(language.tr("Could not check the latest version.").to_string());
                     }
                     _ => {
                         if matches!(self.update, UpdateStatus::Checking) {
@@ -83,10 +76,9 @@ impl App {
                 };
                 self.update = match result {
                     Ok(staged) => UpdateStatus::Ready(release, staged),
-                    Err(error) => UpdateStatus::Notice(pick(
-                        format!("No se pudo instalar Brisa {}: {error}", release.version),
-                        format!("Could not install Brisa {}: {error}", release.version),
-                    )),
+                    Err(error) => UpdateStatus::Notice(
+                        language.tr_with("Could not install Brisa {version}: {error}", &[("version", &release.version), ("error", &error)]),
+                    ),
                 };
                 self.banner_hidden = false;
             }
@@ -98,44 +90,32 @@ impl App {
         if self.banner_hidden {
             return None;
         }
-        let spanish = self.spanish();
-        let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+        let language = self.language();
+        let tr = |english: &'static str| language.tr(english).to_string();
         let close = (BannerButton::Close, "×".to_string());
         Some(match &self.update {
             UpdateStatus::Idle => return None,
-            UpdateStatus::Checking => Banner { text: pick("Buscando actualizaciones…", "Checking for updates…"), buttons: vec![close] },
+            UpdateStatus::Checking => Banner { text: tr("Checking for updates…"), buttons: vec![close] },
             UpdateStatus::Available(release) => {
                 let install = release.asset.is_some() && update::can_install_in_place();
                 let action = if install {
-                    (BannerButton::Install, pick("Instalar", "Install"))
+                    (BannerButton::Install, tr("Install"))
                 } else {
-                    (BannerButton::Download, pick("Descargar", "Download"))
+                    (BannerButton::Download, tr("Download"))
                 };
                 let channel = if release.prerelease { " (beta)" } else { "" };
                 Banner {
-                    text: if spanish {
-                        format!("Brisa {}{channel} está disponible", release.version)
-                    } else {
-                        format!("Brisa {}{channel} is available", release.version)
-                    },
-                    buttons: vec![action, (BannerButton::Skip, pick("Omitir", "Skip")), close],
+                    text: language.tr_with("Brisa {version}{channel} is available", &[("version", &release.version), ("channel", &channel)]),
+                    buttons: vec![action, (BannerButton::Skip, tr("Skip")), close],
                 }
             }
             UpdateStatus::Downloading(release, fraction) => Banner {
-                text: if spanish {
-                    format!("Descargando Brisa {}… {:.0}%", release.version, fraction * 100.0)
-                } else {
-                    format!("Downloading Brisa {}… {:.0}%", release.version, fraction * 100.0)
-                },
+                text: language.tr_with("Downloading Brisa {version}… {percent}%", &[("version", &release.version), ("percent", &format!("{:.0}", fraction * 100.0))]),
                 buttons: vec![close],
             },
             UpdateStatus::Ready(release, _) => Banner {
-                text: if spanish {
-                    format!("Brisa {} está lista. Se instala al reiniciar.", release.version)
-                } else {
-                    format!("Brisa {} is ready. It installs when Brisa restarts.", release.version)
-                },
-                buttons: vec![(BannerButton::Restart, pick("Reiniciar ahora", "Restart Now")), close],
+                text: language.tr_with("Brisa {version} is ready. It installs when Brisa restarts.", &[("version", &release.version)]),
+                buttons: vec![(BannerButton::Restart, tr("Restart Now")), close],
             },
             UpdateStatus::Notice(text) => Banner { text: text.clone(), buttons: vec![close] },
         })

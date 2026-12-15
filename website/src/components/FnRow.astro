@@ -1,15 +1,17 @@
 ---
+import Flag from './Flag.astro';
 import Glyph from './Glyph.astro';
 import GithubMark from './GithubMark.astro';
 import Logo from './Logo.astro';
 import { app } from '../config';
-import type { Dictionary } from '../i18n';
+import { localeOf, locales, type Dictionary } from '../i18n';
 
 interface Props {
   t: Dictionary;
 }
 
 const { t } = Astro.props;
+const current = localeOf(t.lang);
 const links = [
   { href: '#prompt', label: t.nav.prompt },
   { href: '#panes', label: t.nav.panes },
@@ -39,9 +41,24 @@ const links = [
     <a class="fn__icon" href={app.repoUrl} target="_blank" rel="noopener noreferrer" aria-label={t.nav.github} title="GitHub">
       <GithubMark />
     </a>
-    <a class="fn__icon fn__lang" href={t.otherPath} hreflang={t.otherLabel.toLowerCase()} lang={t.otherLabel.toLowerCase()} aria-label={t.nav.language}>
-      {t.otherLabel}
-    </a>
+    <button class="fn__icon fn__lang" type="button" popovertarget="fn-languages" aria-label={`${t.nav.language}: ${current.name}`}>
+      <Flag code={current.code} />
+      {current.label}
+    </button>
+    <nav id="fn-languages" class="fn__languages" popover aria-label={t.nav.language}>
+      <ul>
+        {
+          locales.map((locale) => (
+            <li>
+              <a href={locale.path} lang={locale.code} hreflang={locale.code} aria-current={locale.code === current.code ? 'page' : undefined}>
+                <Flag code={locale.code} />
+                {locale.name}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
     <button class="key fn__palette" type="button" data-action="palette" aria-label={t.nav.palette} aria-keyshortcuts="Meta+Shift+P">
       <Glyph name="cmd" /><Glyph name="shift" /><span>P</span>
     </button>
@@ -123,10 +140,74 @@ const links = [
   }
 
   .fn__lang {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
     font-family: var(--mono);
     font-size: 0.85rem;
     font-weight: 500;
+    cursor: pointer;
   }
+
+  .fn__languages {
+    position: fixed;
+    inset: 3.8rem var(--gutter) auto auto;
+    margin: 0;
+    padding: 0.4rem;
+    border: 1px solid var(--line);
+    border-radius: 0.9rem;
+    background: var(--key-face);
+    color: var(--fg);
+    box-shadow: 0 1.5rem 3rem -1rem var(--shade);
+    opacity: 0;
+    translate: 0 -0.5rem;
+    transition:
+      opacity 0.2s var(--out),
+      translate 0.3s var(--out),
+      overlay 0.2s allow-discrete,
+      display 0.2s allow-discrete;
+  }
+
+  .fn__languages:popover-open {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  @starting-style {
+    .fn__languages:popover-open {
+      opacity: 0;
+      translate: 0 -0.5rem;
+    }
+  }
+
+  .fn__languages ul {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .fn__languages a {
+    display: flex;
+    gap: 0.7rem;
+    align-items: center;
+    padding: 0.5rem 0.8rem;
+    border-radius: 0.55rem;
+    color: var(--muted);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .fn__languages a:hover,
+  .fn__languages a:focus-visible,
+  .fn__languages a[aria-current='page'] {
+    background: color-mix(in oklab, var(--key-face), var(--fg) 8%);
+    color: var(--fg);
+  }
+
 
   .fn__palette {
     --depth: 0.28rem;
