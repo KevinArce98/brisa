@@ -1,0 +1,4 @@
+#size 10x4
+line a\r\nline b\r\nline c\r\nline d
+\e[6;9r
+\e[4;1H\r\nline e

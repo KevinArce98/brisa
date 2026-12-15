@@ -1,0 +1,4 @@
+#size 40x4
+\e[4:1msingle\e[4:2m double\e[4:3m curly\e[4:4m dotted\e[4:5m dashed\e[24m\r\n
+\e[4:3mcurly\e[4mback\e[0m \e[4:5;58;5;196mred\e[4:0moff\e[21mdbl\e[0m\r\n
+\e[4:9mbad\e[0m

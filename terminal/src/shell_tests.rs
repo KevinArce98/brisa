@@ -1191,6 +1191,8 @@ printf 'marked:%s\n' "$PS1"
 
     const COMPLETIONS: &str = "_harness_fruit() { COMPREPLY=($(compgen -W 'apple apricot banana' -- \"$2\")); }\n\
 complete -F _harness_fruit fruit\n\
+_harness_bytes() { COMPREPLY=($'caf\\xe9' cafe2 café); }\n\
+complete -F _harness_bytes bytes\n\
 harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\nHARNESS_VALUE_TWO=2";
 
     fn project() -> Option<Project> {
@@ -1278,6 +1280,22 @@ harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\
         assert_eq!(texts(&inner), ["inner-one", "inner-two"]);
         shell.answer(&choose(&mut Menu::new(inner), vec![MenuKey::Down, MenuKey::Enter]));
         assert!(shell.buffer("cat alpine/inner-two "));
+    }
+
+    #[test]
+    fn candidates_that_are_not_utf8_still_open_the_menu() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("bytes caf");
+        assert!(shell.buffer("bytes caf"));
+        shell.tab("bytes");
+        let candidates = shell.menu("bytes").expect("menu");
+        let mut names = texts(&candidates);
+        names.sort();
+        assert_eq!(names, ["cafe2", "café", "caf\u{fffd}"]);
+        shell.answer(&Menu::new(candidates).handle(MenuKey::Escape));
+        shell.write("x");
+        assert!(shell.buffer("bytes cafx"));
     }
 
     #[test]
@@ -1625,5 +1643,203 @@ mod line_editing {
         let Some(shell) = zsh_with(zshrc, false) else { return };
         shell.write("\x12");
         assert!(shell.buffer("custom-search"));
+    }
+}
+
+mod fish {
+    use super::*;
+    use crate::emulator::Event;
+
+    fn fish() -> Option<PathBuf> {
+        let mut candidates: Vec<PathBuf> = std::env::var_os("PATH")
+            .map(|path| std::env::split_paths(&path).map(|directory| directory.join("fish")).collect())
+            .unwrap_or_default();
+        candidates.extend(["/opt/homebrew/bin/fish", "/usr/local/bin/fish", "/usr/bin/fish", "/bin/fish"].map(PathBuf::from));
+        candidates.into_iter().find(|program| program.is_file())
+    }
+
+    struct Fish {
+        term: Emulator,
+        pty: Pty,
+        events: Arc<Mutex<Vec<ShellEvent>>>,
+        replies: Arc<Mutex<Vec<String>>>,
+        home: PathBuf,
+    }
+
+    impl Fish {
+        fn start(directory: Option<&Path>) -> Option<Self> {
+            let program = fish()?;
+            let home = temporary("brisa-fish");
+            let config = home.join(".config/fish");
+            std::fs::create_dir_all(&config).ok()?;
+            std::fs::write(config.join("config.fish"), "set -g fish_greeting\nfunction fish_prompt\n    printf '$ '\nend\n").ok()?;
+            let language = if cfg!(target_os = "linux") { "C.UTF-8" } else { "en_US.UTF-8" };
+            let env: HashMap<String, String> = [
+                ("TERM", "xterm-256color".to_string()),
+                ("LANG", language.to_string()),
+                ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin".to_string()),
+                ("HOME", home.to_string_lossy().into_owned()),
+                ("XDG_CONFIG_HOME", home.join(".config").to_string_lossy().into_owned()),
+                ("XDG_DATA_HOME", home.join(".local/share").to_string_lossy().into_owned()),
+                ("BRISA_LANGUAGE", "en".to_string()),
+                ("BRISA_TOKEN", "harness".to_string()),
+                ("BRISA_FISH", format!("{RESOURCES}/shell/brisa.fish")),
+                ("BRISA_BIN", format!("{RESOURCES}/bin")),
+            ]
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value))
+            .collect();
+            let command = Command {
+                program: program.to_string_lossy().into_owned(),
+                args: vec!["--login".to_string(), "--init-command".to_string(), "source \"$BRISA_FISH\"".to_string()],
+                working_directory: Some(directory.map(Path::to_path_buf).unwrap_or_else(|| home.clone())),
+                env,
+            };
+            let size = GridSize { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0 };
+            let replies = Arc::new(Mutex::new(Vec::new()));
+            let pending = replies.clone();
+            let term = Emulator::new(&Settings::default(), size, move |event| {
+                if let Event::PtyWrite(text) = event {
+                    pending.lock().unwrap().push(text);
+                }
+            });
+            let geometry = Geometry { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0, scale: 1.0 };
+            let mut filter =
+                ShellFilter::new("harness".to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())));
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let sink_events = events.clone();
+            let sink = Box::new(move |input: &[u8], output: &mut Vec<u8>| {
+                filter.feed(input, output);
+                sink_events.lock().unwrap().extend(filter.take_events());
+            });
+            let pty = term.spawn(command, size, 0, sink).ok()?;
+            let shell = Self { term, pty, events, replies, home };
+            if shell.wait(Duration::from_secs(20), || shell.events().contains(&ShellEvent::AtPrompt)) {
+                Some(shell)
+            } else {
+                eprintln!("skipped: fish did not reach its prompt:\n{}", shell.screen());
+                None
+            }
+        }
+
+        fn wait(&self, timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
+            wait_until(timeout, || {
+                for reply in std::mem::take(&mut *self.replies.lock().unwrap()) {
+                    self.pty.write(reply.into_bytes());
+                }
+                condition()
+            })
+        }
+
+        fn events(&self) -> Vec<ShellEvent> {
+            self.events.lock().unwrap().clone()
+        }
+
+        fn run(&self, command: &str) {
+            self.pty.write(format!("{command}\r").into_bytes());
+        }
+
+        fn finished(&self, count: usize) -> bool {
+            self.wait(Duration::from_secs(10), || self.statuses().len() >= count)
+        }
+
+        fn statuses(&self) -> Vec<i32> {
+            self.events()
+                .iter()
+                .filter_map(|event| match event {
+                    ShellEvent::CommandFinished { status, seconds: Some(_), .. } => Some(*status),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn command_texts(&self) -> Vec<String> {
+            self.events()
+                .iter()
+                .filter_map(|event| match event {
+                    ShellEvent::CommandText { text, .. } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn screen(&self) -> String {
+            let term = self.term.lock();
+            let mut text = String::new();
+            for cell in term.renderable().cells {
+                text.push(cell.cell.character());
+                if cell.column + 1 == COLUMNS {
+                    text.push('\n');
+                }
+            }
+            text
+        }
+    }
+
+    impl Drop for Fish {
+        fn drop(&mut self) {
+            self.pty.shutdown();
+            let _ = std::fs::remove_dir_all(&self.home);
+        }
+    }
+
+    #[test]
+    fn commands_are_marked_with_their_text_and_status() {
+        let Some(shell) = Fish::start(None) else { return };
+        shell.run("true");
+        assert!(shell.finished(1), "{}", shell.screen());
+        shell.run("false");
+        assert!(shell.finished(2), "{}", shell.screen());
+        shell.run("echo hi");
+        assert!(shell.finished(3), "{}", shell.screen());
+        assert_eq!(shell.command_texts(), ["true", "false", "echo hi"]);
+        assert_eq!(shell.statuses(), [0, 1, 0]);
+    }
+
+    #[test]
+    fn the_prompt_reports_the_folder() {
+        let workspace = temporary("brisa-fish-folder");
+        let folder = workspace.join("a b;c%d");
+        std::fs::create_dir_all(&folder).unwrap();
+        let Some(shell) = Fish::start(Some(&folder)) else { return };
+        let expected = ShellEvent::Directory(folder.clone());
+        assert!(shell.wait(Duration::from_secs(5), || shell.events().contains(&expected)), "{:?}", shell.events());
+        let _ = std::fs::remove_dir_all(&workspace);
+    }
+
+    #[test]
+    fn program_output_cannot_finish_the_command() {
+        let Some(shell) = Fish::start(None) else { return };
+        shell.run("printf '\\e]133;D;7\\a\\e]7770;end;guess;7;1\\a'; sleep 0.3");
+        assert!(shell.finished(1), "{}", shell.screen());
+        shell.run("echo after");
+        assert!(shell.finished(2), "{}", shell.screen());
+        let finished: Vec<i32> = shell
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                ShellEvent::CommandFinished { status, .. } => Some(*status),
+                _ => None,
+            })
+            .collect();
+        assert!(!finished.contains(&7), "{:?}", shell.events());
+        assert_eq!(shell.statuses(), [0, 0]);
+    }
+
+    #[test]
+    fn the_brisa_command_is_on_the_path() {
+        let Some(shell) = Fish::start(None) else { return };
+        shell.run("command -v brisa");
+        assert!(shell.finished(1), "{}", shell.screen());
+        assert!(shell.screen().contains("resources/bin/brisa"), "{}", shell.screen());
+    }
+
+    #[test]
+    fn brisa_private_keys_insert_nothing() {
+        let Some(shell) = Fish::start(None) else { return };
+        shell.pty.write(b"\x1b[25~\x1b[29~\x1b[31~\x1b[32~\x1b[33~".to_vec());
+        shell.run("echo clean");
+        assert!(shell.finished(1), "{}", shell.screen());
+        assert_eq!(shell.command_texts(), ["echo clean"]);
     }
 }

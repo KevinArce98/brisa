@@ -177,6 +177,8 @@ pub struct App {
     relaunch: bool,
     memory: update::Memory,
     session_due: Option<Instant>,
+    session_memory: crate::session::SessionMemory,
+    held_keys: HashMap<(WindowId, winit::keyboard::PhysicalKey), Vec<PaneId>>,
     suggestion_history: Option<(Option<PathBuf>, Vec<String>)>,
     keymap: Keymap,
     started: Instant,
@@ -227,6 +229,8 @@ impl App {
             relaunch: false,
             memory: update::Memory::load(),
             session_due: None,
+            session_memory: crate::session::SessionMemory::default(),
+            held_keys: HashMap::new(),
             suggestion_history: None,
             keymap: Keymap::from_json(config_keys.as_ref()).0,
             secure_input: crate::secure::SecureInput::default(),
@@ -407,6 +411,7 @@ impl ApplicationHandler<UserEvent> for App {
                 window.renderer.resize(gpu, size.width, size.height);
                 window.refresh_titlebar();
                 window.relayout();
+                self.rewrap_dialog(id);
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 self.apply_fonts(id);

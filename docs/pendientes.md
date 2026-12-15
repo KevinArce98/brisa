@@ -11,25 +11,25 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 - [x] **Firmar las actualizaciones de Windows y Linux.** Hecho en el PR #45: el actualizador exige `<archivo>.minisig` firmado con la clave de Brisa (minisign 2, SLH-DSA, id `BA6B6D3E30F779AD`) y que la firma nombre el archivo exacto. Al publicar, firma con `./scripts/sign-release.sh` y sube cada `.minisig` junto a su archivo. La clave privada vive solo en `~/.minisign/brisa-update.key`; mantén su respaldo. La firma de código de Windows (Authenticode, SmartScreen) sigue pendiente en la sección 5.
 - [x] **Correr `cargo audit` y añadirlo a CI.** Hecho: el workflow `audit.yml` corre `cargo audit` cuando cambian `Cargo.toml` o `Cargo.lock`, y cada lunes, porque salen avisos nuevos sin tocar el código. Falla solo con vulnerabilidades, y hoy no hay ninguna. `owned_ttf_parser` pasó de 0.25.1 (yanked) a 0.25.3. Quedan avisos que no hacen fallar CI: `lru` 0.16.4 es unsound en `LruCache::pop()` y llega por `glyphon` 0.12, que no tiene versión más nueva; `ttf-parser`, `zvariant`, `zvariant_derive` y `zbus_names` no tienen mantenimiento. Revisarlos cuando `glyphon`, `winit` o `accesskit` publiquen versiones nuevas.
 - [x] **`git status` del prompt en repos hostiles.** Hecho: el prompt de zsh, bash y PowerShell desactiva los filtros `clean` y `process` que vienen de la config del repo (`local` o `worktree`) antes de `git status`, además de `core.fsmonitor`. Los filtros de la config global, como Git LFS, siguen funcionando. Si el nombre del filtro no se puede desactivar, no se muestra el estado de git.
-- [ ] **`OSC 133;D` falso en shells sin integración** (fish 4 nativo, ssh a otro host, `bash --norc`). Puede marcar un comando como terminado. Sin token no se puede autenticar; documentarlo como limitación conocida o pedir el token también ahí cuando la integración de Brisa está activa en el remoto. (S para documentar)
+- [x] **`OSC 133;D` falso en shells sin integración.** Hecho: SECURITY.md lo documenta como limitación conocida, con lo que puede y no puede hacer un marcador falso. Al escribir las pruebas de fish salió un problema real: fish 4 y los temas de prompt escriben su propio `133;A` junto al de Brisa, eso movía el comando a otro bloque y un `133;D` falso lo daba por terminado aunque el shell tuviera la integración. Ahora todo `133;A` antes de que empiece el comando pertenece al mismo prompt.
 
 ## 2. Calidad y CI
 
 - [x] **Añadir a CI clippy, fmt, `--locked` y MSRV.** Hecho: clippy con `-D warnings` en macOS, Windows y Linux, `cargo fmt --check`, `cargo test --locked` y builds de release con `--locked`. `rust-version = "1.92"` es el mínimo que piden las dependencias, y un job compila con esa versión.
 - [x] **Limpiar los avisos de clippy y formatear el repo.** Hecho: los 31 avisos de macOS y 5 más que solo salían al compilar para Windows. `rustfmt.toml` usa `max_width = 140` y `use_small_heuristics = "Max"` para respetar las líneas largas del repo.
-- [ ] **Pruebas de fish y PowerShell en CI.** Hoy solo se prueban zsh y bash (zsh solo en Linux). Instalar fish y pwsh en los runners. (S–M)
-- [ ] **Fuzzer permanente del núcleo VT** en el repo (por ejemplo `cargo fuzz` o una prueba con semillas aleatorias): bytes aleatorios, tamaños desde 2x1, resize, selección y búsqueda, buscando pánicos y bucles. Durante la auditoría se usó uno temporal. (M)
-- [ ] **Recuperar cobertura de las pruebas diferenciales.** El generador dejó de producir `ESC c`, ED 1, DCH mayor que 1 y algunos casos de caracteres anchos y regiones, porque ahí Brisa ahora es correcto y alacritty no. Añadir snapshots nativos (`*.native.snap`) que cubran esos casos sin comparar con alacritty. (S–M)
-- [ ] **Mover la memoria de sesión a un campo de `App`.** Hoy es un `thread_local` en `app/persistence.rs`. (S)
+- [x] **Pruebas de fish y PowerShell en CI.** Hecho: pruebas de fish en `shell_tests.rs` (marcas y estado de los comandos, carpeta actual, marcadores falsos, `brisa` en el PATH y teclas privadas), con fish instalado en el runner de Linux. PowerShell ya corría en Windows (28 pruebas). Quedan fuera fish en macOS (instalarlo con Homebrew cuesta minutos de CI) y PowerShell en Linux y macOS (las pruebas usan rutas de Windows).
+- [x] **Fuzzer permanente del núcleo VT.** Hecho: `random_input_never_panics_or_hangs` en `src/emulator/fuzz.rs`, con 150 casos por defecto y `BRISA_FUZZ_CASES` y `BRISA_FUZZ_SEED` para más casos o para repetir uno. 50 000 casos no encontraron pánicos ni bucles.
+- [x] **Recuperar cobertura de las pruebas diferenciales.** Hecho: siete casos nuevos con `*.native.snap` y `BRISA_UPDATE_NATIVE_SNAPSHOTS=1` para escribirlos. La lista está en `tests/vt/README.md`.
+- [x] **Mover la memoria de sesión a un campo de `App`.** Hecho: `App::session_memory`.
 
 ## 3. Funcionalidad incompleta
 
-- [ ] **Protocolo de teclado kitty completo:** flag 2 (eventos de soltar y repetir), flag 4 (teclas alternativas), flag 8 (todas las teclas como escape) y flag 16 (texto asociado). Hoy solo se codifica el flag 1, y se reporta solo ese. (M)
-- [ ] **Dibujar los subrayados curly, dotted y dashed.** Se parsean (SGR 4:3, 4:4, 4:5) pero se dibujan como subrayado simple. Lo usan Neovim y helix para errores. (S–M)
-- [ ] **Avisar cuando una imagen no se puede decodificar**, en vez de descartarla sin decir nada. (S)
-- [ ] **Menú de completado en bash con nombres que no son UTF-8:** aplicar la misma codificación que ya tiene zsh. (S)
-- [ ] **Restaurar la sesión al cerrar la última pestaña con un atajo.** Hoy cuenta como terminar la sesión; cerrar la ventana con el botón sí se restaura. Decidir el comportamiento y unificarlo. (S)
-- [ ] **Diálogos de Run y Open Link:** si la ventana se achica, hoy se rechaza la acción. Mejor volver a partir el texto en líneas y redibujar. (S)
+- [x] **Protocolo de teclado kitty completo.** Hecho en `src/kitty_keyboard.rs`: flags 2, 4, 8 y 16, con eventos de soltar enviados al panel que recibió la tecla. No se reportan los bits de Caps Lock y Num Lock (winit no da su estado), y las teclas del teclado numérico solo usan sus códigos propios con el flag 8.
+- [x] **Dibujar los subrayados curly, dotted y dashed.** Hecho, y la sesión guardada los conserva. Falta verlos en pantalla en las tres plataformas.
+- [x] **Avisar cuando una imagen no se puede decodificar.** Hecho: queda un aviso en la terminal, en el idioma de la app.
+- [x] **Menú de completado en bash con nombres que no son UTF-8.** Hecho: los bytes que no son ASCII viajan como `%XX`. La prueba corre en CI con bash 5.
+- [x] **Restaurar la sesión al cerrar la última pestaña con un atajo.** Hecho: cerrar la última pestaña cuenta como cerrar la ventana. Si los shells salen solos, no se restaura.
+- [x] **Diálogos de Run y Open Link.** Hecho: el texto se vuelve a partir al cambiar el tamaño, la escala o la fuente. Si ya no cabe entero, la acción se sigue rechazando.
 
 ## 4. Probar en vivo
 

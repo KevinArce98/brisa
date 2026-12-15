@@ -8,7 +8,7 @@ line 0 "bold dim italic under"
   16-20 underline
 line 1 "double double2 curly"
   7-13 double-underline
-  15-19 underline
+  15-19 curly-underline
 line 2 "inverse hidden strike"
   0-6 inverse
   8-13 hidden

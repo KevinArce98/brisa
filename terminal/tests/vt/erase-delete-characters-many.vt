@@ -1,0 +1,7 @@
+#size 10x3
+abcdefghij\r\n
+abcdefghij\r\n
+abcdefghij
+\e[1;3H\e[4P
+\e[2;8H\e[5P
+\e[3;1H\e[99P

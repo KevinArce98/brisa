@@ -303,4 +303,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "config.json에 오류가 있어 변경 사항을 저장하지 않았습니다. 파일을 고친 뒤 다시 시도하세요.",
     ),
     ("Could not save the settings", "설정을 저장할 수 없습니다"),
+    (
+        "Image not shown: damaged, too large or in an unsupported format",
+        "이미지를 표시할 수 없습니다: 손상되었거나 너무 크거나 지원되지 않는 형식입니다",
+    ),
 ];

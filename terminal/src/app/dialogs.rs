@@ -50,7 +50,9 @@ impl App {
     }
 
     pub(super) fn close_now(&mut self, event_loop: &ActiveEventLoop, id: WindowId, closing: Closing) {
+        let last_tab = self.windows.get(&id).is_some_and(|window| closing.closes_last_tab(&window.tabs));
         match closing {
+            Closing::Pane(_) | Closing::Tab(_) if last_tab => self.close_window(event_loop, id),
             Closing::Pane(pane) => self.close_pane(event_loop, pane),
             Closing::Tab(index) => self.close_tab(event_loop, id, index),
             Closing::OtherTabs(index) => {

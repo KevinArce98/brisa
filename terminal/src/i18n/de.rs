@@ -306,4 +306,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "config.json enthält einen Fehler, daher wurde die Änderung nicht gespeichert. Korrigiere die Datei und versuche es erneut.",
     ),
     ("Could not save the settings", "Die Einstellungen konnten nicht gespeichert werden"),
+    (
+        "Image not shown: damaged, too large or in an unsupported format",
+        "Bild nicht angezeigt: beschädigt, zu groß oder in einem nicht unterstützten Format",
+    ),
 ];

@@ -1,0 +1,8 @@
+size 20x8
+cursor 7,11 block steady
+modes alternate-scroll
+event reply "\u{1b}[4;4R"
+line 0 "E  B     I"
+line 3 "  A"
+line 5 "F   G   H"
+line 7 "          J"

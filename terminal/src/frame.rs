@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::blocks::{self, RowKind, ShellState};
 use crate::config::{Rgb, Theme};
-use crate::emulator::{Color, CursorShape, Match, Palette, Point, Screen};
+use crate::emulator::{Color, CursorShape, Match, Palette, Point, Screen, Underline};
 use crate::images::parse_image_uri;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -196,6 +196,66 @@ fn push_background(rects: &mut Vec<Rect>, x: f32, y: f32, width: f32, height: f3
     rects.push(Rect { x, y, width, height, color, alpha: 1.0, radius: 0.0 });
 }
 
+struct UnderlineSpan {
+    x: f32,
+    width: f32,
+    bottom: f32,
+    origin: f32,
+    period: f32,
+    thickness: f32,
+    color: Rgb,
+}
+
+impl UnderlineSpan {
+    fn line(&self, x: f32, y: f32, width: f32, height: f32) -> Rect {
+        Rect { x, y, width, height, color: self.color, alpha: 1.0, radius: 0.0 }
+    }
+
+    fn pattern(&self, rects: &mut Vec<Rect>, top: f32, mark: f32, gap: f32) {
+        let repeat = mark + gap;
+        let end = self.x + self.width;
+        let mut start = self.origin + ((self.x - self.origin) / repeat).floor() * repeat;
+        while start < end {
+            let from = start.max(self.x);
+            let to = (start + mark).min(end);
+            if to > from {
+                rects.push(self.line(from, top, to - from, self.thickness));
+            }
+            start += repeat;
+        }
+    }
+
+    fn wave(&self, rects: &mut Vec<Rect>) {
+        let amplitude = self.thickness * 1.5;
+        let middle = self.bottom - self.thickness * 2.5;
+        let height = |x: f32| middle - amplitude * ((x - self.origin) / self.period * std::f32::consts::TAU).sin();
+        let end = self.x + self.width;
+        let mut from = self.x;
+        while from < end {
+            let to = (from + self.thickness).min(end);
+            let (start, finish) = (height(from), height(to));
+            rects.push(self.line(from, start.min(finish) - self.thickness / 2.0, to - from, (start - finish).abs() + self.thickness));
+            from = to;
+        }
+    }
+
+    fn push(&self, rects: &mut Vec<Rect>, underline: Underline) {
+        let thickness = self.thickness;
+        let top = self.bottom - thickness * 2.0;
+        match underline {
+            Underline::None => {}
+            Underline::Single => rects.push(self.line(self.x, top, self.width, thickness)),
+            Underline::Double => {
+                rects.push(self.line(self.x, top, self.width, thickness));
+                rects.push(self.line(self.x, top - thickness * 2.0, self.width, thickness));
+            }
+            Underline::Dotted => self.pattern(rects, top, thickness, thickness),
+            Underline::Dashed => self.pattern(rects, top, thickness * 3.0, thickness * 2.0),
+            Underline::Curly => self.wave(rects),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct FrameCache {
     signature: Option<Signature>,
@@ -347,21 +407,11 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
         if background != theme.background {
             push_background(&mut cached.backgrounds, x, y, cell_width, cell.height, background);
         }
-        if grid_cell.underlined() {
+        let underline = grid_cell.underline();
+        if underline != Underline::None {
             let color = grid_cell.underline_color().map(|color| resolve(color, palette, theme)).unwrap_or(foreground);
-            let top = y + cell.height - thickness * 2.0;
-            cached.decorations.push(Rect { x, y: top, width: cell_width, height: thickness, color, alpha: 1.0, radius: 0.0 });
-            if grid_cell.double_underline() {
-                cached.decorations.push(Rect {
-                    x,
-                    y: top - thickness * 2.0,
-                    width: cell_width,
-                    height: thickness,
-                    color,
-                    alpha: 1.0,
-                    radius: 0.0,
-                });
-            }
+            let span = UnderlineSpan { x, width: cell_width, bottom: y + cell.height, origin: left, period: cell.width, thickness, color };
+            span.push(&mut cached.decorations, underline);
         }
         if grid_cell.strikeout() {
             let top = y + (cell.height * 0.55).round();
@@ -447,6 +497,72 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
 mod tests {
     use super::*;
     use crate::config::builtin_themes;
+
+    fn underline_rects(underline: Underline, columns: usize) -> Vec<Rect> {
+        let mut rects = Vec::new();
+        for column in 0..columns {
+            let span = UnderlineSpan {
+                x: 4.0 + column as f32 * 9.0,
+                width: 9.0,
+                bottom: 20.0,
+                origin: 4.0,
+                period: 9.0,
+                thickness: 1.0,
+                color: Rgb::new(1, 2, 3),
+            };
+            span.push(&mut rects, underline);
+        }
+        rects
+    }
+
+    #[test]
+    fn every_underline_style_stays_inside_its_cells() {
+        for underline in [Underline::Single, Underline::Double, Underline::Curly, Underline::Dotted, Underline::Dashed] {
+            let rects = underline_rects(underline, 3);
+            assert!(!rects.is_empty(), "{underline:?}");
+            for rect in rects {
+                assert!(rect.x >= 4.0 && rect.x + rect.width <= 31.0 + 0.001, "{underline:?} {rect:?}");
+                assert!(rect.y >= 0.0 && rect.y + rect.height <= 20.0 + 0.001, "{underline:?} {rect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_curly_underline_has_no_gaps() {
+        let rects = underline_rects(Underline::Curly, 3);
+        for pair in rects.windows(2) {
+            assert!((pair[0].x + pair[0].width - pair[1].x).abs() < 0.001, "{pair:?}");
+            let (first, second) = (&pair[0], &pair[1]);
+            assert!(first.y <= second.y + second.height && second.y <= first.y + first.height, "{pair:?}");
+        }
+        let top = rects.iter().map(|rect| rect.y).fold(f32::MAX, f32::min);
+        let bottom = rects.iter().map(|rect| rect.y + rect.height).fold(f32::MIN, f32::max);
+        assert!(bottom - top >= 3.5, "the wave spans {top}..{bottom}");
+    }
+
+    #[test]
+    fn dotted_and_dashed_patterns_continue_across_cells() {
+        let one_span = {
+            let mut rects = Vec::new();
+            let span =
+                UnderlineSpan { x: 4.0, width: 27.0, bottom: 20.0, origin: 4.0, period: 9.0, thickness: 1.0, color: Rgb::new(1, 2, 3) };
+            span.push(&mut rects, Underline::Dashed);
+            rects
+        };
+        let joined = |rects: Vec<Rect>| -> Vec<(f32, f32)> {
+            let mut runs: Vec<(f32, f32)> = Vec::new();
+            for rect in rects {
+                match runs.last_mut() {
+                    Some(last) if (last.1 - rect.x).abs() < 0.001 => last.1 = rect.x + rect.width,
+                    _ => runs.push((rect.x, rect.x + rect.width)),
+                }
+            }
+            runs
+        };
+        assert_eq!(joined(underline_rects(Underline::Dashed, 3)), joined(one_span));
+        let dots = underline_rects(Underline::Dotted, 3);
+        assert!(dots.iter().all(|dot| dot.width <= 1.0 && ((dot.x - 4.0) % 2.0).abs() < 0.001), "{dots:?}");
+    }
 
     #[test]
     fn ascii_runs_merge_and_trailing_spaces_drop() {

@@ -1,5 +1,7 @@
 mod event_loop;
 mod fair_mutex;
+#[cfg(test)]
+mod fuzz;
 mod pty;
 mod search;
 #[cfg(test)]
@@ -120,6 +122,16 @@ impl CursorShape {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Underline {
+    None,
+    Single,
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rgb {
     pub r: u8,
@@ -205,26 +217,23 @@ pub struct Mode {
 
 impl Mode {
     pub const KITTY_DISAMBIGUATE: u8 = 1;
-    #[cfg(test)]
+    pub const KITTY_EVENT_TYPES: u8 = 2;
     pub const KITTY_ALTERNATE_KEYS: u8 = 4;
     pub const KITTY_ALL_KEYS: u8 = 8;
+    pub const KITTY_ASSOCIATED_TEXT: u8 = 16;
 
     pub fn mouse_reporting(&self) -> bool {
         self.mouse_clicks || self.mouse_drag || self.mouse_motion
-    }
-
-    pub fn kitty_keys(&self) -> bool {
-        self.kitty_flags & (Self::KITTY_DISAMBIGUATE | Self::KITTY_ALL_KEYS) != 0
     }
 
     #[cfg(test)]
     fn from_term(mode: TermMode) -> Self {
         let kitty = [
             (TermMode::DISAMBIGUATE_ESC_CODES, Self::KITTY_DISAMBIGUATE),
-            (TermMode::REPORT_EVENT_TYPES, 2),
+            (TermMode::REPORT_EVENT_TYPES, Self::KITTY_EVENT_TYPES),
             (TermMode::REPORT_ALTERNATE_KEYS, Self::KITTY_ALTERNATE_KEYS),
             (TermMode::REPORT_ALL_KEYS_AS_ESC, Self::KITTY_ALL_KEYS),
-            (TermMode::REPORT_ASSOCIATED_TEXT, 16),
+            (TermMode::REPORT_ASSOCIATED_TEXT, Self::KITTY_ASSOCIATED_TEXT),
         ];
         Self {
             alt_screen: mode.contains(TermMode::ALT_SCREEN),
@@ -539,18 +548,23 @@ impl<'a> Cell<'a> {
     }
 
     pub fn underlined(&self) -> bool {
-        match &self.0 {
-            #[cfg(test)]
-            CellKind::Alacritty(cell) => cell.flags.intersects(Flags::ALL_UNDERLINES),
-            CellKind::Native(cell) => cell.underlined(),
-        }
+        self.underline() != Underline::None
     }
 
-    pub fn double_underline(&self) -> bool {
+    pub fn underline(&self) -> Underline {
         match &self.0 {
             #[cfg(test)]
-            CellKind::Alacritty(cell) => cell.flags.contains(Flags::DOUBLE_UNDERLINE),
-            CellKind::Native(cell) => cell.double_underline(),
+            CellKind::Alacritty(cell) => [
+                (Flags::DOUBLE_UNDERLINE, Underline::Double),
+                (Flags::UNDERCURL, Underline::Curly),
+                (Flags::DOTTED_UNDERLINE, Underline::Dotted),
+                (Flags::DASHED_UNDERLINE, Underline::Dashed),
+                (Flags::UNDERLINE, Underline::Single),
+            ]
+            .into_iter()
+            .find(|(flag, _)| cell.flags.contains(*flag))
+            .map_or(Underline::None, |(_, underline)| underline),
+            CellKind::Native(cell) => cell.underline(),
         }
     }
 

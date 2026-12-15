@@ -102,6 +102,24 @@ impl App {
         (lines.len() + reserved <= room.min(MOST_DIALOG_LINES)).then_some(lines)
     }
 
+    pub(super) fn rewrap_dialog(&mut self, id: WindowId) {
+        let (text, reserved) = match self.windows.get(&id).and_then(|window| window.dialog.as_ref()) {
+            Some((_, DialogPurpose::OpenLink(url))) => (url.clone(), 0),
+            Some((_, DialogPurpose::RunRequest(request, _))) => (request.command.clone().unwrap_or_default(), 2),
+            _ => return,
+        };
+        let Some(lines) = self.dialog_text_lines(id, &text, reserved) else { return };
+        let Some(window) = self.windows.get_mut(&id) else { return };
+        let Some((dialog, _)) = window.dialog.as_mut() else { return };
+        if dialog.message.get(reserved..) == Some(&lines[..]) {
+            return;
+        }
+        dialog.message.truncate(reserved);
+        dialog.message.extend(lines);
+        window.access_dirty = true;
+        window.window.request_redraw();
+    }
+
     pub(super) fn perform_request(&mut self, event_loop: &ActiveEventLoop, request: crate::requests::OpenRequest) {
         let target = self
             .windows

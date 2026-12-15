@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::blocks::{BLOCK_LIMIT, Block};
-use crate::emulator::{Cell, Color, Point, Screen};
+use crate::emulator::{Cell, Color, Point, Screen, Underline};
 use crate::session::SAVED_LINES;
 use crate::shell_stream::{BLOCK_URI, parse_block_uri};
 
@@ -106,13 +106,19 @@ impl SavedStyle {
     pub const INVERSE: u16 = 1 << 5;
     pub const HIDDEN: u16 = 1 << 6;
     pub const STRIKEOUT: u16 = 1 << 7;
+    pub const CURLY_UNDERLINE: u16 = 1 << 8;
+    pub const DOTTED_UNDERLINE: u16 = 1 << 9;
+    pub const DASHED_UNDERLINE: u16 = 1 << 10;
 
-    const SGR_ATTRIBUTES: [(u16, &'static str); 8] = [
+    const SGR_ATTRIBUTES: [(u16, &'static str); 11] = [
         (Self::BOLD, "1"),
         (Self::DIM, "2"),
         (Self::ITALIC, "3"),
         (Self::UNDERLINE, "4"),
         (Self::DOUBLE_UNDERLINE, "4:2"),
+        (Self::CURLY_UNDERLINE, "4:3"),
+        (Self::DOTTED_UNDERLINE, "4:4"),
+        (Self::DASHED_UNDERLINE, "4:5"),
         (Self::INVERSE, "7"),
         (Self::HIDDEN, "8"),
         (Self::STRIKEOUT, "9"),
@@ -123,8 +129,11 @@ impl SavedStyle {
             (cell.bold(), Self::BOLD),
             (cell.dim(), Self::DIM),
             (cell.italic(), Self::ITALIC),
-            (cell.underlined() && !cell.double_underline(), Self::UNDERLINE),
-            (cell.double_underline(), Self::DOUBLE_UNDERLINE),
+            (cell.underline() == Underline::Single, Self::UNDERLINE),
+            (cell.underline() == Underline::Double, Self::DOUBLE_UNDERLINE),
+            (cell.underline() == Underline::Curly, Self::CURLY_UNDERLINE),
+            (cell.underline() == Underline::Dotted, Self::DOTTED_UNDERLINE),
+            (cell.underline() == Underline::Dashed, Self::DASHED_UNDERLINE),
             (cell.inverse(), Self::INVERSE),
             (cell.hidden(), Self::HIDDEN),
             (cell.strikeout(), Self::STRIKEOUT),
@@ -371,7 +380,9 @@ mod tests {
     #[test]
     fn colors_and_attributes_come_back() {
         let term = Emulator::headless(30, 4);
-        term.feed(b"\x1b[1;31mred\x1b[0m \x1b[3;4:2;38;2;1;2;3;48;5;200mrgb\x1b[0m \x1b[7;9mx\x1b[0m");
+        term.feed(
+            b"\x1b[1;31mred\x1b[0m \x1b[3;4:2;38;2;1;2;3;48;5;200mrgb\x1b[0m \x1b[7;9mx\x1b[0m \x1b[4:3mc\x1b[4:4md\x1b[4:5me\x1b[0m",
+        );
         let screen = round_trip(&capture(&term.lock(), &BTreeMap::new()).unwrap());
         let restored = Emulator::headless(30, 4);
         restored.feed(screen.replay("restored").text.as_bytes());
@@ -381,9 +392,11 @@ mod tests {
         let rgb = restored.cell(Point::new(0, 4));
         assert_eq!(rgb.foreground(), Color::Rgb(Rgb { r: 1, g: 2, b: 3 }));
         assert_eq!(rgb.background(), Color::Indexed(200));
-        assert!(rgb.italic() && rgb.double_underline() && !rgb.bold());
+        assert!(rgb.italic() && rgb.underline() == Underline::Double && !rgb.bold());
         let marked = restored.cell(Point::new(0, 8));
         assert!(marked.inverse() && marked.strikeout());
+        let styles: Vec<Underline> = (10..13).map(|column| restored.cell(Point::new(0, column)).underline()).collect();
+        assert_eq!(styles, [Underline::Curly, Underline::Dotted, Underline::Dashed]);
         assert!(!restored.cell(Point::new(0, 3)).bold());
     }
 

@@ -3,10 +3,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::emulator::vt::Terminal;
-use crate::emulator::{Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Scroll, Settings};
+use crate::emulator::{
+    Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Scroll, Settings, Underline,
+};
 
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vt");
 const UPDATE_VARIABLE: &str = "BRISA_UPDATE_SNAPSHOTS";
+const NATIVE_UPDATE_VARIABLE: &str = "BRISA_UPDATE_NATIVE_SNAPSHOTS";
 const DEFAULT_FOREGROUND: Color = Color::Indexed(256);
 const DEFAULT_BACKGROUND: Color = Color::Indexed(257);
 
@@ -151,8 +154,7 @@ struct CellView {
     bold: bool,
     dim: bool,
     italic: bool,
-    underlined: bool,
-    double_underline: bool,
+    underline: Underline,
     strikeout: bool,
     inverse: bool,
     hidden: bool,
@@ -185,8 +187,7 @@ macro_rules! cell_view {
             bold: cell.bold(),
             dim: cell.dim(),
             italic: cell.italic(),
-            underlined: cell.underlined(),
-            double_underline: cell.double_underline(),
+            underline: cell.underline(),
             strikeout: cell.strikeout(),
             inverse: cell.inverse(),
             hidden: cell.hidden(),
@@ -281,6 +282,10 @@ trait Engine {
     fn snapshot_path(case: &Case) -> PathBuf {
         case.snapshot_path()
     }
+
+    fn updated_path(case: &Case) -> PathBuf {
+        Self::snapshot_path(case)
+    }
 }
 
 struct Alacritty {
@@ -352,8 +357,12 @@ impl Engine for Native {
     }
 
     fn snapshot_path(case: &Case) -> PathBuf {
-        let native = case.path.with_file_name(format!("{}.native.snap", case.name));
+        let native = Self::updated_path(case);
         if native.exists() { native } else { case.snapshot_path() }
+    }
+
+    fn updated_path(case: &Case) -> PathBuf {
+        case.path.with_file_name(format!("{}.native.snap", case.name))
     }
 }
 
@@ -408,8 +417,11 @@ fn style(cell: &CellView) -> String {
         ("bold", cell.bold),
         ("dim", cell.dim),
         ("italic", cell.italic),
-        ("underline", cell.underlined && !cell.double_underline),
-        ("double-underline", cell.double_underline),
+        ("underline", cell.underline == Underline::Single),
+        ("double-underline", cell.underline == Underline::Double),
+        ("curly-underline", cell.underline == Underline::Curly),
+        ("dotted-underline", cell.underline == Underline::Dotted),
+        ("dashed-underline", cell.underline == Underline::Dashed),
         ("strike", cell.strikeout),
         ("inverse", cell.inverse),
         ("hidden", cell.hidden),
@@ -520,7 +532,7 @@ fn check_snapshots<E: Engine>(update: bool) {
         let path = E::snapshot_path(&case);
         match std::fs::read_to_string(&path) {
             Ok(expected) if expected == actual => {}
-            _ if update => std::fs::write(&path, &actual).unwrap(),
+            _ if update => std::fs::write(E::updated_path(&case), &actual).unwrap(),
             Ok(expected) => failures.push(format!("{}: {}", relative(&path), first_difference(&expected, &actual))),
             Err(_) => failures.push(format!("{}: missing, run with {UPDATE_VARIABLE}=1", relative(&path))),
         }
@@ -552,7 +564,7 @@ fn byte_by_byte_feeding_matches_whole_feeding() {
 
 #[test]
 fn native_core_matches_snapshots() {
-    check_snapshots::<Native>(false);
+    check_snapshots::<Native>(std::env::var_os(NATIVE_UPDATE_VARIABLE).is_some());
 }
 
 #[test]
@@ -612,7 +624,6 @@ impl Generator {
     fn diverges_from_alacritty_by_design(&mut self, prefix: &str, numbers: &[String], intermediate: &str, last: u8) -> bool {
         let first = numbers.first().map_or(0, |number| parsed_number(number));
         match (prefix, intermediate, last) {
-            (">", "", b'u') => first & 0x1e != 0,
             ("?", "", b'h') => {
                 self.alt_screen |= numbers.iter().any(|number| number == "1049");
                 false
@@ -741,6 +752,7 @@ fn generated_case(seed: u64) -> Case {
         if random.below(60) == 0 {
             steps.push(Step::Bytes(std::mem::take(&mut bytes)));
             let next = 2 + random.below(30);
+            let previous = (current_columns, generator.lines);
             current_columns = if wide && generator.alt_screen {
                 current_columns
             } else if backgrounds {
@@ -749,7 +761,9 @@ fn generated_case(seed: u64) -> Case {
                 next
             };
             generator.lines = 1 + random.below(10);
-            generator.partial_region = false;
+            if (current_columns, generator.lines) != previous {
+                generator.partial_region = false;
+            }
             steps.push(Step::Resize(current_columns, generator.lines));
         }
         generator.sequence(&mut random, &mut bytes);
@@ -968,7 +982,7 @@ fn rendered(screen: &Screen) -> String {
         let cell = visible.cell;
         let _ = writeln!(
             output,
-            "{:?} {}:{} {:?}{:?} fg {:?} bg {:?} ul {:?} link {:?} {}{}{}{}{}{}{}{}{}{}{} {}",
+            "{:?} {}:{} {:?}{:?} fg {:?} bg {:?} ul {:?} link {:?} {}{}{}{}{}{}{}{} {:?} {} {}",
             visible.point,
             visible.line,
             visible.column,
@@ -986,8 +1000,7 @@ fn rendered(screen: &Screen) -> String {
             u8::from(cell.dim()),
             u8::from(cell.inverse()),
             u8::from(cell.hidden()),
-            u8::from(cell.underlined()),
-            u8::from(cell.double_underline()),
+            cell.underline(),
             u8::from(cell.strikeout()),
             visible.selected,
         );

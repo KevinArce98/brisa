@@ -1,0 +1,14 @@
+size 10x4
+cursor 3,2 block steady
+modes alternate-scroll
+line 0 "界 界界"
+  0 wide
+  3-5 wide
+line 1 "界界界"
+  0-3 wide
+line 2 "界 界界"
+  0 wide
+  2-4 wide
+line 3 "界x界界"
+  0 wide
+  3-5 wide

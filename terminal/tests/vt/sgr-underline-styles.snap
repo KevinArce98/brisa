@@ -1,0 +1,16 @@
+size 40x4
+cursor 2,3 block steady
+modes alternate-scroll
+line 0 "single double curly dotted dashed"
+  0-5 underline
+  6-12 double-underline
+  13-18 curly-underline
+  19-25 dotted-underline
+  26-32 dashed-underline
+line 1 "curlyback redoffdbl"
+  0-4 curly-underline
+  5-8 underline
+  10-12 underline-color=196 dashed-underline
+  13-18 underline-color=196
+line 2 "bad"
+  0-2 underline
