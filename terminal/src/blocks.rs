@@ -4,7 +4,7 @@ use crate::emulator::{Point, Screen};
 use crate::shell::LineEditor;
 use crate::shell_stream::{ShellEvent, is_failure, parse_block_uri};
 
-const BLOCK_LIMIT: usize = 1000;
+pub const BLOCK_LIMIT: usize = 1000;
 const CONTEXT_SCAN: i32 = 5000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

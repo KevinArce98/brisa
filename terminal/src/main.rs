@@ -37,6 +37,7 @@ mod render;
 mod requests;
 mod search;
 mod secure;
+mod saved_screen;
 mod session;
 mod settings;
 mod shell;

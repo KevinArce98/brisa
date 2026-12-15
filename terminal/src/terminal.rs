@@ -8,6 +8,7 @@ use crate::config::{self, Config};
 use crate::emulator::{CursorShape, Emulator, Event, GridSize, Pty, Settings};
 use crate::images::{Geometry, ImageStore};
 use crate::layout::PaneId;
+use crate::saved_screen::Replay;
 use crate::shell::{self, ShellKind};
 use crate::shell_stream::{ShellEvent, ShellFilter};
 
@@ -86,19 +87,22 @@ impl Session {
         pane: PaneId,
         working_directory: Option<PathBuf>,
         token: &str,
-        initial_text: Option<&str>,
+        replay: Option<&Replay>,
     ) -> std::io::Result<Self> {
         let terminal_events = proxy.clone();
         let term = Emulator::new(&settings(config), size, move |event| {
             let _ = terminal_events.send_event(UserEvent::Terminal(pane, event));
         });
-        if let Some(text) = initial_text {
-            term.feed(text.as_bytes());
+        if let Some(replay) = replay {
+            term.feed(replay.text.as_bytes());
         }
         let command = shell::launch(config, working_directory, token);
         let geometry = Arc::new(Mutex::new(geometry(size, scale)));
         let images = Arc::new(Mutex::new(ImageStore::default()));
         let mut filter = ShellFilter::new(token.to_string(), geometry.clone(), images.clone());
+        if let Some(replay) = replay {
+            filter.resume_after(replay.last_block);
+        }
         let pty = term.spawn(
             command,
             size,

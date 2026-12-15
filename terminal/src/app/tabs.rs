@@ -154,7 +154,7 @@ impl App {
         window_id: WindowId,
         directory: Option<PathBuf>,
         command: Option<String>,
-        initial_text: Option<String>,
+        replay: Option<crate::saved_screen::Replay>,
         font_override: Option<f32>,
     ) -> Option<PaneId> {
         self.session_changed();
@@ -175,11 +175,15 @@ impl App {
             id,
             directory.clone(),
             &self.token,
-            initial_text.as_deref(),
+            replay.as_ref(),
         ) {
             Ok(session) => {
                 let pending = command.map(|command| (command, Instant::now() + PROMPT_WAIT));
-                window.panes.insert(id, Pane::new(id, session, directory, pending, cell, font_size, font_override));
+                let mut pane = Pane::new(id, session, directory, pending, cell, font_size, font_override);
+                if let Some(replay) = replay {
+                    pane.shell.blocks = replay.blocks;
+                }
+                window.panes.insert(id, pane);
                 self.owners.insert(id, window_id);
                 Some(id)
             }

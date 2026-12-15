@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::Language;
 use crate::emulator::{Point, Screen};
 use crate::layout::{Axis, Node, PaneId};
+use crate::saved_screen::{FORMAT_VERSION, Replay, SavedScreen};
 
-const SAVED_LINES: usize = 3000;
+pub const SAVED_LINES: usize = 3000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -116,7 +117,7 @@ pub fn clear_scrollback() {
     }
 }
 
-pub fn write_scrollback(id: &str, text: &str) {
+pub fn write_scrollback(id: &str, screen: &SavedScreen) {
     let Some(directory) = scrollback_directory() else { return };
     if !valid_scrollback_id(id) || std::fs::create_dir_all(&directory).is_err() {
         return;
@@ -126,15 +127,39 @@ pub fn write_scrollback(id: &str, text: &str) {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700));
     }
-    let _ = std::fs::write(directory.join(format!("{id}.txt")), text);
+    if let Ok(json) = serde_json::to_vec(screen) {
+        let _ = std::fs::write(directory.join(format!("{id}.json")), json);
+    }
 }
 
-pub fn read_scrollback(id: &str) -> Option<String> {
+pub enum SavedText {
+    Plain(String),
+    Screen(SavedScreen),
+}
+
+impl SavedText {
+    pub fn replay(&self, language: Language) -> Replay {
+        match self {
+            SavedText::Plain(text) => Replay { text: restored_text(text, language), ..Replay::default() },
+            SavedText::Screen(screen) => screen.replay(language.tr("session restored")),
+        }
+    }
+}
+
+pub fn read_scrollback(id: &str) -> Option<SavedText> {
     if !valid_scrollback_id(id) {
         return None;
     }
-    let text = std::fs::read_to_string(scrollback_directory()?.join(format!("{id}.txt"))).ok()?;
-    (!text.is_empty()).then_some(text)
+    let directory = scrollback_directory()?;
+    if let Ok(json) = std::fs::read(directory.join(format!("{id}.json"))) {
+        return parse_saved_screen(&json).map(SavedText::Screen);
+    }
+    let text = std::fs::read_to_string(directory.join(format!("{id}.txt"))).ok()?;
+    (!text.is_empty()).then_some(SavedText::Plain(text))
+}
+
+fn parse_saved_screen(json: &[u8]) -> Option<SavedScreen> {
+    serde_json::from_slice::<SavedScreen>(json).ok().filter(|screen| screen.version == FORMAT_VERSION && !screen.lines.is_empty())
 }
 
 pub fn restored_text(saved: &str, language: Language) -> String {
@@ -162,7 +187,7 @@ pub fn screen_text(term: &Screen) -> Option<String> {
 }
 
 pub enum Restored {
-    Pane { directory: Option<PathBuf>, text: Option<String>, font_size: Option<f32> },
+    Pane { directory: Option<PathBuf>, text: Option<SavedText>, font_size: Option<f32> },
     Split { axis: Axis, ratio: f32, first: Box<Restored>, second: Box<Restored> },
 }
 
@@ -269,6 +294,22 @@ mod tests {
         assert!(valid_scrollback_id("1F2E-AB"));
         assert!(!valid_scrollback_id("../secrets"));
         assert!(!valid_scrollback_id(""));
+    }
+
+    #[test]
+    fn saved_screens_from_another_version_are_ignored() {
+        assert!(parse_saved_screen(br#"{"version":1,"lines":[{"runs":[[0,"hi"]]}]}"#).is_some());
+        assert!(parse_saved_screen(br#"{"version":2,"lines":[{"runs":[[0,"hi"]]}]}"#).is_none());
+        assert!(parse_saved_screen(br#"{"version":1,"lines":[]}"#).is_none());
+        assert!(parse_saved_screen(b"plain text").is_none());
+    }
+
+    #[test]
+    fn text_saved_by_older_versions_still_restores() {
+        let replay = SavedText::Plain("ls\nfile".into()).replay(Language::English);
+        assert_eq!(replay.text, restored_text("ls\nfile", Language::English));
+        assert!(replay.blocks.is_empty());
+        assert_eq!(replay.last_block, 0);
     }
 
     #[test]

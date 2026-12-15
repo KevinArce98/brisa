@@ -236,6 +236,10 @@ impl ShellFilter {
         }
     }
 
+    pub fn resume_after(&mut self, block: u64) {
+        self.block = block;
+    }
+
     pub fn take_events(&mut self) -> Vec<ShellEvent> {
         std::mem::take(&mut self.events)
     }
