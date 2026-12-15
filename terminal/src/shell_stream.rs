@@ -489,8 +489,10 @@ impl ShellFilter {
         let mut fields = marker.split(';');
         match fields.next() {
             Some("A") => {
-                self.block += 1;
-                self.prompt_open = true;
+                if !self.prompt_open {
+                    self.block += 1;
+                    self.prompt_open = true;
+                }
                 self.open_block_link(output);
             }
             Some("P") if self.prompt_open => self.open_block_link(output),
@@ -715,6 +717,26 @@ mod tests {
                 ShellEvent::CommandText { block: 1, text: "make test".into() },
                 ShellEvent::CommandStarted { block: 1 },
                 ShellEvent::CommandFinished { block: 1, status: 2, seconds: Some(14) },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_second_prompt_marker_cannot_move_the_integrated_command_to_another_block() {
+        let mut filter = filter("secret");
+        run(
+            &mut filter,
+            &[b"\x1b]133;A\x07\x1b]7770;prompt;secret\x07\x1b]133;A;click_events=1\x07$ \x1b]7770;command;secret;cat x\x07\x1b]133;C\x07\x1b]133;C\x07"],
+        );
+        run(&mut filter, &[b"forged\x1b]133;D;7\x07\x1b]133;D;0\x07\x1b]133;D;0\x07\x1b]7770;end;secret;0;1\x07"]);
+        assert_eq!(
+            filter.take_events(),
+            vec![
+                ShellEvent::AtPrompt,
+                ShellEvent::CommandText { block: 1, text: "cat x".into() },
+                ShellEvent::CommandStarted { block: 1 },
+                ShellEvent::CommandStarted { block: 1 },
+                ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(1) },
             ]
         );
     }

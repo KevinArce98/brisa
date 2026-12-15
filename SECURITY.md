@@ -14,7 +14,7 @@ Only the latest release receives fixes.
 
 ### Command markers from shells without Brisa's integration
 
-Brisa learns where each command starts and ends from the shell. Brisa's own integration for zsh, bash, fish and PowerShell signs the end of each command with a secret that only that shell knows, so a program's output cannot claim that a command finished.
+Brisa learns where each command starts and ends from the shell. Brisa's own integration for zsh, bash, fish and PowerShell signs the end of each command with a secret that only that shell knows, so a program's output cannot claim that a command finished. Extra prompt markers, such as the ones fish 4 or a prompt theme writes next to Brisa's, do not change this: every marker before a command starts belongs to the same prompt.
 
 Shells without that integration send only the standard OSC 133 markers, which carry no secret. That covers a shell on another host over ssh, `bash --norc`, a fish that does not load Brisa's integration (fish 4 sends the markers by itself) and any other shell Brisa does not set up. There, any program that writes `OSC 133;D` (for example `cat` on a crafted file) can make Brisa treat the command as finished:
 

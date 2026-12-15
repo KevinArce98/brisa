@@ -98,9 +98,9 @@ jobs:
           workspaces: terminal
           key: ${{ matrix.targets }}
 
-      - name: Install zsh for the shell integration tests
+      - name: Install zsh and fish for the shell integration tests
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y zsh
+        run: sudo apt-get update && sudo apt-get install -y zsh fish
 
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
