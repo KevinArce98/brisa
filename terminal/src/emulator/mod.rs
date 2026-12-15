@@ -122,6 +122,16 @@ impl CursorShape {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Underline {
+    None,
+    Single,
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rgb {
     pub r: u8,
@@ -541,18 +551,23 @@ impl<'a> Cell<'a> {
     }
 
     pub fn underlined(&self) -> bool {
-        match &self.0 {
-            #[cfg(test)]
-            CellKind::Alacritty(cell) => cell.flags.intersects(Flags::ALL_UNDERLINES),
-            CellKind::Native(cell) => cell.underlined(),
-        }
+        self.underline() != Underline::None
     }
 
-    pub fn double_underline(&self) -> bool {
+    pub fn underline(&self) -> Underline {
         match &self.0 {
             #[cfg(test)]
-            CellKind::Alacritty(cell) => cell.flags.contains(Flags::DOUBLE_UNDERLINE),
-            CellKind::Native(cell) => cell.double_underline(),
+            CellKind::Alacritty(cell) => [
+                (Flags::DOUBLE_UNDERLINE, Underline::Double),
+                (Flags::UNDERCURL, Underline::Curly),
+                (Flags::DOTTED_UNDERLINE, Underline::Dotted),
+                (Flags::DASHED_UNDERLINE, Underline::Dashed),
+                (Flags::UNDERLINE, Underline::Single),
+            ]
+            .into_iter()
+            .find(|(flag, _)| cell.flags.contains(*flag))
+            .map_or(Underline::None, |(_, underline)| underline),
+            CellKind::Native(cell) => cell.underline(),
         }
     }
 

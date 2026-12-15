@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::emulator::vt::Terminal;
-use crate::emulator::{Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Scroll, Settings};
+use crate::emulator::{
+    Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Scroll, Settings, Underline,
+};
 
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vt");
 const UPDATE_VARIABLE: &str = "BRISA_UPDATE_SNAPSHOTS";
@@ -152,8 +154,7 @@ struct CellView {
     bold: bool,
     dim: bool,
     italic: bool,
-    underlined: bool,
-    double_underline: bool,
+    underline: Underline,
     strikeout: bool,
     inverse: bool,
     hidden: bool,
@@ -186,8 +187,7 @@ macro_rules! cell_view {
             bold: cell.bold(),
             dim: cell.dim(),
             italic: cell.italic(),
-            underlined: cell.underlined(),
-            double_underline: cell.double_underline(),
+            underline: cell.underline(),
             strikeout: cell.strikeout(),
             inverse: cell.inverse(),
             hidden: cell.hidden(),
@@ -417,8 +417,11 @@ fn style(cell: &CellView) -> String {
         ("bold", cell.bold),
         ("dim", cell.dim),
         ("italic", cell.italic),
-        ("underline", cell.underlined && !cell.double_underline),
-        ("double-underline", cell.double_underline),
+        ("underline", cell.underline == Underline::Single),
+        ("double-underline", cell.underline == Underline::Double),
+        ("curly-underline", cell.underline == Underline::Curly),
+        ("dotted-underline", cell.underline == Underline::Dotted),
+        ("dashed-underline", cell.underline == Underline::Dashed),
         ("strike", cell.strikeout),
         ("inverse", cell.inverse),
         ("hidden", cell.hidden),
@@ -977,7 +980,7 @@ fn rendered(screen: &Screen) -> String {
         let cell = visible.cell;
         let _ = writeln!(
             output,
-            "{:?} {}:{} {:?}{:?} fg {:?} bg {:?} ul {:?} link {:?} {}{}{}{}{}{}{}{}{}{}{} {}",
+            "{:?} {}:{} {:?}{:?} fg {:?} bg {:?} ul {:?} link {:?} {}{}{}{}{}{}{}{} {:?} {} {}",
             visible.point,
             visible.line,
             visible.column,
@@ -995,8 +998,7 @@ fn rendered(screen: &Screen) -> String {
             u8::from(cell.dim()),
             u8::from(cell.inverse()),
             u8::from(cell.hidden()),
-            u8::from(cell.underlined()),
-            u8::from(cell.double_underline()),
+            cell.underline(),
             u8::from(cell.strikeout()),
             visible.selected,
         );

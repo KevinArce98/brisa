@@ -14,7 +14,7 @@ use unicode_width::UnicodeWidthChar;
 use self::grid::{Cell, Charset, Grid, Row, Style, Styles};
 use self::parser::{Params, ParamsIter, Parser, Perform};
 use self::selection::Selection;
-use crate::emulator::{Color, CursorShape, Event, GridSize, Mode, Point, Reply, Rgb, Scroll, Settings};
+use crate::emulator::{Color, CursorShape, Event, GridSize, Mode, Point, Reply, Rgb, Scroll, Settings, Underline};
 
 const PALETTE_SIZE: usize = 269;
 const TITLE_STACK_MAX_DEPTH: usize = 64;
@@ -388,12 +388,17 @@ impl<'a> CellRef<'a> {
         self.style.has(Style::HIDDEN)
     }
 
-    pub fn underlined(&self) -> bool {
-        self.style.has(Style::ALL_UNDERLINES)
-    }
-
-    pub fn double_underline(&self) -> bool {
-        self.style.has(Style::DOUBLE_UNDERLINE)
+    pub fn underline(&self) -> Underline {
+        [
+            (Style::DOUBLE_UNDERLINE, Underline::Double),
+            (Style::UNDERCURL, Underline::Curly),
+            (Style::DOTTED_UNDERLINE, Underline::Dotted),
+            (Style::DASHED_UNDERLINE, Underline::Dashed),
+            (Style::UNDERLINE, Underline::Single),
+        ]
+        .into_iter()
+        .find(|(flag, _)| self.style.has(*flag))
+        .map_or(Underline::None, |(_, underline)| underline)
     }
 
     pub fn strikeout(&self) -> bool {
