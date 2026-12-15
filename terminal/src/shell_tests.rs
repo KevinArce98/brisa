@@ -169,6 +169,7 @@ impl Harness {
             env.insert("ZDOTDIR".to_string(), integration.clone());
             env.insert("BRISA_ZSH".to_string(), integration);
             env.insert("BRISA_USER_ZDOTDIR".to_string(), home.to_string_lossy().into_owned());
+            env.insert("skip_global_compinit".to_string(), "1".to_string());
             (zsh, vec!["-l".to_string()], true)
         };
         let command = Command {
