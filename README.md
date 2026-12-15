@@ -178,6 +178,8 @@ The shell integration tests skip a shell that is not installed or does not reach
 
 Bump `version` in `terminal/Cargo.toml` first. Upload the files to the `v<version>` release with these exact names: `Brisa-<version>.dmg`, `Brisa-<version>-windows-x86_64.zip` and `Brisa-<version>-linux-x86_64.tar.gz`. The in-app updater looks for the file of its platform and checks it against the SHA-256 that GitHub publishes; on macOS it also checks that the new app is signed by the same developer. On Windows and Linux it also needs `<file>.minisig` next to the file, signed with Brisa's update key: sign each file with `./scripts/sign-release.sh dist/<file>` (it uses `~/.minisign/brisa-update.key`, or `BRISA_SIGNING_KEY`) and upload the `.minisig` files with the archives. Without a valid signature, Brisa only links to the release page. Brisa 0.6 and later update themselves from the DMG, as long as it keeps the name `Brisa.app` and the identifier `kevinarce98.brisa.terminal`. Then bump `version` and `sizeMB` in `website/src/config.ts`.
 
+CI runs the checks on pull requests only; merging to `main` runs nothing. Pushing the `v<version>` tag runs them once more and uploads the Windows and Linux archives, plus an unsigned macOS zip, as artifacts of that run. To get the archives for another commit, run the Terminal workflow by hand from the Actions tab.
+
 For a beta, use a version such as `1.0.0-beta.1`, tag it `v1.0.0-beta.1` and mark the GitHub release as a pre-release. GitHub's latest release ignores pre-releases, so only people with beta versions turned on (and Brisa 0.6 never) get it.
 
 ## Contributing

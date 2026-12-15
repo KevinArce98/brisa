@@ -176,6 +176,8 @@ Las pruebas de la integración con los shells se saltan un shell que no está in
 
 Primero sube `version` en `terminal/Cargo.toml`. Sube los archivos al release `v<versión>` con estos nombres exactos: `Brisa-<versión>.dmg`, `Brisa-<versión>-windows-x86_64.zip` y `Brisa-<versión>-linux-x86_64.tar.gz`. El actualizador integrado busca el archivo de su plataforma y lo compara con el SHA-256 que publica GitHub; en macOS además comprueba que la app nueva esté firmada por el mismo desarrollador. En Windows y Linux además necesita `<archivo>.minisig` junto al archivo, firmado con la clave de actualizaciones de Brisa: firma cada archivo con `./scripts/sign-release.sh dist/<archivo>` (usa `~/.minisign/brisa-update.key`, o `BRISA_SIGNING_KEY`) y sube los `.minisig` junto con los archivos. Sin una firma válida, Brisa solo enlaza a la página del release. Brisa 0.6 y posteriores se actualizan solas desde el DMG, siempre que conserve el nombre `Brisa.app` y el identificador `kevinarce98.brisa.terminal`. Después actualiza `version` y `sizeMB` en `website/src/config.ts`.
 
+El CI corre las comprobaciones solo en los pull requests; hacer merge a `main` no corre nada. Subir la etiqueta `v<versión>` las corre una vez más y deja los archivos de Windows y Linux, y un zip de macOS sin firmar, como artefactos de esa ejecución. Para obtener los archivos de otro commit, lanza el workflow Terminal a mano desde la pestaña Actions.
+
 Para una beta, usa una versión como `1.0.0-beta.1`, etiquétala `v1.0.0-beta.1` y marca el release de GitHub como prerelease. El último release de GitHub ignora los prereleases, así que solo la reciben quienes tienen activadas las betas (y nunca Brisa 0.6).
 
 ## Contribuir

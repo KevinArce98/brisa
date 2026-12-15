@@ -1,11 +1,10 @@
 name: Terminal
 
 on:
-  push:
-    branches: [main]
-    paths: ["terminal/**", ".github/workflows/terminal.yml"]
   pull_request:
     paths: ["terminal/**", ".github/workflows/terminal.yml"]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -120,11 +119,11 @@ jobs:
           ditto -c -k --keepParent dist/Brisa.app "dist/Brisa-$version-macos-universal.zip"
 
       - name: Package Windows and Linux
-        if: runner.os != 'macOS'
+        if: runner.os != 'macOS' && github.event_name != 'pull_request'
         run: ./scripts/package.sh ${{ matrix.targets }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: runner.os != 'macOS' || github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         with:
           name: brisa-${{ runner.os }}
           path: |
