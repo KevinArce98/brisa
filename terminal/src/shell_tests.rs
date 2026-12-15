@@ -118,14 +118,16 @@ struct Harness {
 impl Harness {
     fn start(setup: Setup) -> Option<Self> {
         let shell = if setup.bash.is_some() { "bash" } else { "zsh" };
-        let harness = Self::launch(setup);
-        if harness.is_none() {
-            unavailable(shell, &format!("{shell} did not reach its prompt"));
+        match Self::launch(setup) {
+            Ok(harness) => Some(harness),
+            Err(reason) => {
+                unavailable(shell, &format!("{shell} did not reach its prompt: {reason}"));
+                None
+            }
         }
-        harness
     }
 
-    fn launch(setup: Setup) -> Option<Self> {
+    fn launch(setup: Setup) -> Result<Self, String> {
         let home = temporary("brisa-shell");
         let state_file = home.join("line-state");
         let mut env: HashMap<String, String> = [
@@ -147,13 +149,13 @@ impl Harness {
                  (( BASH_VERSINFO[0] < 4 )) || for keymap in emacs vi-insert vi-command; do bind -m $keymap -x '\"\\e[7799~\": _harness_state'; done\n{profile}\n",
                 state_file.display(),
             );
-            std::fs::write(home.join(".bash_profile"), startup).ok()?;
+            std::fs::write(home.join(".bash_profile"), startup).map_err(|error| error.to_string())?;
             env.insert("BASH_SILENCE_DEPRECATION_WARNING".to_string(), "1".to_string());
             let version = bash_programs().iter().find(|(program, _)| program == bash).map_or(0, |(_, version)| *version);
             let arguments = vec!["--rcfile".to_string(), format!("{RESOURCES}/shell/brisa.bash"), "-i".to_string()];
             (bash.to_path_buf(), arguments, version >= 400)
         } else {
-            let zsh = zsh()?;
+            let zsh = zsh().ok_or("zsh is not installed")?;
             let prompt = if setup.brisa_prompt { "" } else { "BRISA_PROMPT=0\nPROMPT='$ '" };
             let startup = format!(
                 "{prompt}\nHISTFILE=/dev/null\nHISTSIZE=100\n\
@@ -162,7 +164,7 @@ impl Harness {
                 state_file.display(),
                 setup.zshrc
             );
-            std::fs::write(home.join(".zshrc"), startup).ok()?;
+            std::fs::write(home.join(".zshrc"), startup).map_err(|error| error.to_string())?;
             let integration = format!("{RESOURCES}/zsh");
             env.insert("ZDOTDIR".to_string(), integration.clone());
             env.insert("BRISA_ZSH".to_string(), integration);
@@ -186,9 +188,13 @@ impl Harness {
             filter.feed(input, output);
             sink_events.lock().unwrap().extend(filter.take_events());
         });
-        let pty = term.spawn(command, size, 0, sink).ok()?;
+        let pty = term.spawn(command, size, 0, sink).map_err(|error| error.to_string())?;
         let harness = Self { term, pty, events, home, state_file, bash: setup.bash.is_some(), reports_state };
-        harness.wait_for_prompt().then_some(harness)
+        if harness.wait_for_prompt() {
+            return Ok(harness);
+        }
+        let marked = harness.events.lock().unwrap().contains(&ShellEvent::AtPrompt);
+        Err(format!("prompt marker seen: {marked}, screen:\n{}", harness.screen()))
     }
 
     fn wait_for_prompt(&self) -> bool {
