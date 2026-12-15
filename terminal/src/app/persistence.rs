@@ -29,9 +29,9 @@ impl App {
                 session::save_node(&tab.root, &mut |id| {
                     let pane = window.panes.get(&id);
                     let scrollback = pane.filter(|_| with_text).and_then(|pane| {
-                        let text = session::screen_text(&pane.session.term.lock())?;
+                        let screen = crate::saved_screen::capture(&pane.session.term.lock(), &pane.shell.blocks)?;
                         let id = hex_id();
-                        session::write_scrollback(&id, &text);
+                        session::write_scrollback(&id, &screen);
                         Some(id)
                     });
                     LayoutNode::Pane {
@@ -76,9 +76,9 @@ impl App {
     pub(super) fn restore_tree(&mut self, window_id: WindowId, tree: Restored, spanish: bool) -> Option<crate::layout::Node> {
         match tree {
             Restored::Pane { directory, text, font_size } => {
-                let text = text.filter(|_| self.config.restore_scrollback).map(|text| session::restored_text(&text, spanish));
+                let replay = text.filter(|_| self.config.restore_scrollback).map(|text| text.replay(spanish));
                 let font_override = font_size.filter(|size| *size != self.config.font_size);
-                self.spawn_pane_with(window_id, directory, None, text, font_override).map(crate::layout::Node::Leaf)
+                self.spawn_pane_with(window_id, directory, None, replay, font_override).map(crate::layout::Node::Leaf)
             }
             Restored::Split { axis, ratio, first, second } => {
                 let first = self.restore_tree(window_id, *first, spanish);
