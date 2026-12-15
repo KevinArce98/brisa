@@ -1,13 +1,7 @@
 use super::*;
 
-use std::cell::RefCell;
-
 use crate::i18n::Language;
 use crate::session::{RestoreLimits, SessionMemory};
-
-thread_local! {
-    static MEMORY: RefCell<SessionMemory> = RefCell::default();
-}
 
 impl App {
     pub(super) fn keep_session_before_closing(&mut self, window_id: WindowId) {
@@ -23,7 +17,7 @@ impl App {
         if closed_by_hand {
             self.save_session(true);
         }
-        MEMORY.with_borrow_mut(|memory| memory.last_window_closing(closed_by_hand));
+        self.session_memory.last_window_closing(closed_by_hand);
     }
 
     pub(super) fn session_changed(&mut self) {
@@ -32,7 +26,7 @@ impl App {
         }
     }
 
-    fn session_window(&self, window: &BrisaWindow, with_text: bool, memory: &mut SessionMemory) -> SessionWindow {
+    fn session_window(window: &BrisaWindow, with_text: bool, memory: &mut SessionMemory) -> SessionWindow {
         let scale = window.window.scale_factor();
         let size = window.window.inner_size().to_logical::<f64>(scale);
         let position = window.window.outer_position().map(|position| position.to_logical::<f64>(scale)).unwrap_or_default();
@@ -88,24 +82,23 @@ impl App {
             return;
         }
         let with_text = with_text && self.config.restore_scrollback;
-        MEMORY.with_borrow_mut(|memory| {
-            if !self.config.restore_scrollback {
-                memory.scrollback.clear();
-            }
-            let saved: Vec<&BrisaWindow> = self.windows.values().filter(|window| !window.tabs.is_empty() && !window.quick).collect();
-            if !memory.should_store(saved.len()) {
-                return;
-            }
-            let windows = saved.into_iter().map(|window| self.session_window(window, with_text, memory)).collect();
-            let stored = session::Session { windows };
-            if let Err(error) = session::store(&stored) {
-                eprintln!("brisa: cannot save the session: {error}");
-                return;
-            }
-            let referenced = session::referenced_scrollback(&stored);
-            memory.scrollback.retain(|_, file| referenced.contains(file));
-            session::remove_unreferenced_scrollback(&referenced);
-        });
+        let memory = &mut self.session_memory;
+        if !self.config.restore_scrollback {
+            memory.scrollback.clear();
+        }
+        let saved: Vec<&BrisaWindow> = self.windows.values().filter(|window| !window.tabs.is_empty() && !window.quick).collect();
+        if !memory.should_store(saved.len()) {
+            return;
+        }
+        let windows = saved.into_iter().map(|window| Self::session_window(window, with_text, memory)).collect();
+        let stored = session::Session { windows };
+        if let Err(error) = session::store(&stored) {
+            eprintln!("brisa: cannot save the session: {error}");
+            return;
+        }
+        let referenced = session::referenced_scrollback(&stored);
+        memory.scrollback.retain(|_, file| referenced.contains(file));
+        session::remove_unreferenced_scrollback(&referenced);
     }
 
     pub(super) fn restore_tree(&mut self, window_id: WindowId, tree: Restored, language: Language) -> Option<crate::layout::Node> {
@@ -115,7 +108,7 @@ impl App {
                 let font_override = font_size.filter(|size| *size != self.config.font_size);
                 let pane = self.spawn_pane_with(window_id, directory, None, replay, font_override)?;
                 if let Some(file) = scrollback.filter(|_| self.config.restore_scrollback) {
-                    MEMORY.with_borrow_mut(|memory| memory.scrollback.insert(pane, file));
+                    self.session_memory.scrollback.insert(pane, file);
                 }
                 Some(crate::layout::Node::Leaf(pane))
             }
