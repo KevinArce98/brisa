@@ -10,6 +10,7 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ### Security
 
+- The git status in the prompt no longer runs `clean` or `process` filters that a repository defines in its own `.git/config`. Before, entering a downloaded repository with such a filter could run its command. Filters from your global or system git config, such as Git LFS, still work. If a repository defines a filter whose name Brisa cannot turn off, the prompt shows no git status there.
 - On Windows and Linux, Brisa installs an update only if it is signed with Brisa's own update key (minisign, with post-quantum SLH-DSA or Ed25519 keys), in addition to matching the SHA-256 that GitHub publishes. The signature also names the file, so a signed archive cannot be passed off as another version. A release without a valid signature is offered only as a link to its page.
 
 ## [1.0.0] - 2026-12-14

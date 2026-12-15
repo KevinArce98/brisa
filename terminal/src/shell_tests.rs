@@ -353,6 +353,88 @@ fn texts(candidates: &[Candidate]) -> Vec<String> {
 
 const REDRAW_BINDING: &str = "_harness_redraw() { zle reset-prompt }\nzle -N _harness_redraw\nbindkey '^[[7798~' _harness_redraw";
 
+mod git_filters {
+    use super::*;
+    use std::process::Command;
+
+    fn git(repository: &Path, arguments: &[&str]) -> bool {
+        Command::new("git").current_dir(repository).args(arguments).env("GIT_CONFIG_NOSYSTEM", "1").status().is_ok_and(|status| status.success())
+    }
+
+    fn hostile_repository(name: &str, driver: &str) -> Option<(PathBuf, PathBuf)> {
+        let root = std::env::temp_dir().join(format!("brisa-git-filter-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let repository = root.join("repo");
+        std::fs::create_dir_all(&repository).ok()?;
+        let marker = root.join("ran");
+        if !git(&repository, &["init", "-q", "-b", "main"]) {
+            return None;
+        }
+        std::fs::write(repository.join(".gitattributes"), format!("a.txt filter={driver}\n")).ok()?;
+        std::fs::write(repository.join("a.txt"), "hi\n").ok()?;
+        let identity = ["-c", "user.name=t", "-c", "user.email=t@t", "-c"];
+        let clean = format!("filter.{driver}.clean=cat");
+        let mut commit: Vec<&str> = identity.to_vec();
+        commit.extend([clean.as_str(), "commit", "-qm", "init"]);
+        if !git(&repository, &["add", "."]) || !git(&repository, &commit) {
+            return None;
+        }
+        let command = format!("touch '{}'; cat", marker.display());
+        let process = format!("touch '{}'", marker.display());
+        git(&repository, &["config", &format!("filter.{driver}.clean"), &command]);
+        git(&repository, &["config", &format!("filter.{driver}.process"), &process]);
+        git(&repository, &["config", &format!("filter.{driver}.required"), "true"]);
+        std::fs::write(repository.join("a.txt"), "hi\n").ok()?;
+        Some((repository, marker))
+    }
+
+    fn run(program: &Path, script: &str, repository: &Path) -> String {
+        let output = Command::new(program)
+            .args(["-c", script, "shell", RESOURCES])
+            .current_dir(repository)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin")
+            .env("HOME", repository.parent().unwrap())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("BRISA_DIRS_FILE", "/no/such/dirs")
+            .output()
+            .expect("shell");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    const ZSH_SCRIPT: &str = "source \"$1/zsh/prompt.zsh\" 2>/dev/null\n_brisa_git_status\n";
+    const BASH_SCRIPT: &str = "source \"$1/shell/brisa.bash\" 2>/dev/null\n_brisa_git_status\necho \"branch=$_brisa_git_branch\"\n";
+
+    #[test]
+    fn the_prompt_never_runs_filters_from_the_repository_config() {
+        let Some((repository, marker)) = hostile_repository("plain", "evil") else { return };
+        if let Some(zsh) = zsh() {
+            let output = run(&zsh, ZSH_SCRIPT, &repository);
+            assert!(output.starts_with("## main"), "{output:?}");
+            assert!(!marker.exists(), "zsh ran the repository's filter");
+        }
+        for (program, _) in bash_programs() {
+            let output = run(program, BASH_SCRIPT, &repository);
+            assert_eq!(output.trim(), "branch=main", "{}", program.display());
+            assert!(!marker.exists(), "{} ran the repository's filter", program.display());
+        }
+        let _ = std::fs::remove_dir_all(repository.parent().unwrap());
+    }
+
+    #[test]
+    fn filter_names_that_cannot_be_overridden_hide_the_git_status() {
+        let Some((repository, marker)) = hostile_repository("equals", "a=b") else { return };
+        if let Some(zsh) = zsh() {
+            assert_eq!(run(&zsh, ZSH_SCRIPT, &repository), "");
+        }
+        for (program, _) in bash_programs() {
+            assert_eq!(run(program, BASH_SCRIPT, &repository).trim(), "branch=", "{}", program.display());
+        }
+        assert!(!marker.exists());
+        let _ = std::fs::remove_dir_all(repository.parent().unwrap());
+    }
+}
+
 mod messages {
     use super::*;
     use std::process::Command;

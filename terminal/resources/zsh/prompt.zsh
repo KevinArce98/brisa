@@ -65,6 +65,20 @@ _brisa_git_ready() {
   zle && zle reset-prompt
 }
 
+_brisa_git_status() {
+  emulate -L zsh
+  local -a guard=(-c core.fsmonitor=false)
+  local scope key driver filters
+  filters=$(GIT_OPTIONAL_LOCKS=0 command git config --show-scope --name-only --get-regexp '^filter\..*\.(clean|process)$' 2>/dev/null) || (( $? <= 1 )) || return 0
+  for scope key in ${(f)${filters//$'\t'/$'\n'}}; do
+    [[ $scope == (local|worktree) ]] || continue
+    [[ $key == filter.*.(clean|process) && $key != *=* ]] || return 0
+    driver=${key%.*}
+    guard+=(-c "$key=" -c "$driver.required=false")
+  done
+  GIT_OPTIONAL_LOCKS=0 command git "${guard[@]}" status --porcelain=v1 --branch 2>/dev/null
+}
+
 _brisa_git_start() {
   emulate -L zsh
   _brisa_git_close
@@ -73,7 +87,7 @@ _brisa_git_start() {
     _brisa_git_marks=
     _brisa_git_directory=$PWD
   fi
-  exec {_brisa_git_fd}< <(GIT_OPTIONAL_LOCKS=0 command git -c core.fsmonitor=false status --porcelain=v1 --branch 2>/dev/null)
+  exec {_brisa_git_fd}< <(_brisa_git_status)
   zle -F $_brisa_git_fd _brisa_git_ready
 }
 
