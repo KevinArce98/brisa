@@ -184,23 +184,21 @@ impl App {
                             let last = output.as_deref().and_then(|text| text.lines().rev().find(|line| !line.trim().is_empty()));
                             announcement = Some(crate::access::announcement(language, status, is_failure(status), last));
                         }
-                        if let (Some(seconds), Some((block, status))) = (seconds, finished) {
-                            if !watched && notify_after > 0 && seconds >= notify_after {
-                                let command = pane
-                                    .shell
-                                    .blocks
-                                    .get(&block)
-                                    .and_then(|block| block.command.clone())
-                                    .unwrap_or_else(|| pane.label());
-                                let title = if is_failure(status) {
-                                    language.tr_with("Command failed (code {status})", &[("status", &status)])
-                                } else {
-                                    language.tr("Command finished").to_string()
-                                };
-                                notifications.push((title, format!("{command} · {}", notify::duration(seconds))));
-                                if !window_focused {
-                                    handle.request_user_attention(Some(UserAttentionType::Informational));
-                                }
+                        if let (Some(seconds), Some((block, status))) = (seconds, finished)
+                            && !watched
+                            && notify_after > 0
+                            && seconds >= notify_after
+                        {
+                            let command =
+                                pane.shell.blocks.get(&block).and_then(|block| block.command.clone()).unwrap_or_else(|| pane.label());
+                            let title = if is_failure(status) {
+                                language.tr_with("Command failed (code {status})", &[("status", &status)])
+                            } else {
+                                language.tr("Command finished").to_string()
+                            };
+                            notifications.push((title, format!("{command} · {}", notify::duration(seconds))));
+                            if !window_focused {
+                                handle.request_user_attention(Some(UserAttentionType::Informational));
                             }
                         }
                     }
@@ -244,7 +242,14 @@ impl App {
         self.dispatch_request(event_loop, window_id, &request.action, directory, command);
     }
 
-    pub(super) fn dispatch_request(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, action: &str, directory: Option<PathBuf>, command: Option<String>) {
+    pub(super) fn dispatch_request(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        action: &str,
+        directory: Option<PathBuf>,
+        command: Option<String>,
+    ) {
         let quick = self.windows.get(&window_id).is_some_and(|window| window.quick);
         match action {
             "new-window" => self.open_window(event_loop, directory, command),

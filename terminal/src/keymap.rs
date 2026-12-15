@@ -470,7 +470,9 @@ impl Problem {
         match self {
             Problem::Combination(chord) => language.tr_with("Shortcut {chord}: unrecognized combination.", &[("chord", chord)]),
             Problem::NotText(chord) => language.tr_with("Shortcut {chord}: the value must be text.", &[("chord", chord)]),
-            Problem::Unknown(chord, text) => language.tr_with("Shortcut {chord}: unknown action \"{text}\".", &[("chord", chord), ("text", text)]),
+            Problem::Unknown(chord, text) => {
+                language.tr_with("Shortcut {chord}: unknown action \"{text}\".", &[("chord", chord), ("text", text)])
+            }
         }
     }
 }
@@ -655,7 +657,10 @@ mod tests {
             assert_eq!(label("ctrl+shift+t"), "Ctrl+Shift+T");
             assert_eq!(label("opt+1"), "Alt+1");
         }
-        assert_eq!(chord_of(&KeyName::Char("T".to_string()), Chord { primary: true, shift: true, ..Chord::default() }).as_deref(), Some("shift+cmd+t"));
+        assert_eq!(
+            chord_of(&KeyName::Char("T".to_string()), Chord { primary: true, shift: true, ..Chord::default() }).as_deref(),
+            Some("shift+cmd+t")
+        );
         assert_eq!(chord_of(&KeyName::Named(NamedKey::Enter), Chord { ctrl: true, ..Chord::default() }).as_deref(), Some("ctrl+return"));
         assert_eq!(chord_of(&KeyName::Named(NamedKey::Shift), Chord::default()), None);
     }

@@ -8,9 +8,8 @@ mod platform {
     use objc2::{MainThreadOnly, define_class, msg_send};
     use objc2_foundation::{MainThreadMarker, NSBundle, NSError, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions,
-        UNNotificationRequest, UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
-        UNUserNotificationCenterDelegate,
+        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
+        UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
 
     static CLICKED: OnceLock<Box<dyn Fn(u64) + Send + Sync>> = OnceLock::new();
@@ -39,10 +38,10 @@ mod platform {
             #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
             fn did_receive(&self, _center: &UNUserNotificationCenter, response: &UNNotificationResponse, handler: &DynBlock<dyn Fn()>) {
                 let identifier = response.notification().request().identifier().to_string();
-                if let Some(pane) = identifier.rsplit_once("-p").and_then(|(_, pane)| pane.parse().ok()) {
-                    if let Some(clicked) = CLICKED.get() {
-                        clicked(pane);
-                    }
+                if let Some(pane) = identifier.rsplit_once("-p").and_then(|(_, pane)| pane.parse().ok())
+                    && let Some(clicked) = CLICKED.get()
+                {
+                    clicked(pane);
                 }
                 handler.call(());
             }
@@ -65,10 +64,7 @@ mod platform {
             std::mem::forget(delegate);
         }
         let done = RcBlock::new(|_granted: Bool, _error: *mut NSError| {});
-        center.requestAuthorizationWithOptions_completionHandler(
-            UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
-            &done,
-        );
+        center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &done);
     }
 
     pub fn show(title: &str, body: &str, pane: Option<u64>) {

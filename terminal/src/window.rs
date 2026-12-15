@@ -5,14 +5,14 @@ use winit::dpi::PhysicalPosition;
 use winit::event::Modifiers;
 use winit::window::Window;
 
-use crate::i18n::Language;
 use crate::config::{Rgb, Theme};
 use crate::frame::{self, CellMetrics, Frame};
+use crate::i18n::Language;
 use crate::layout::{self, Divider, Node, PaneId, Rect};
 use crate::menu::{Kind, Menu};
 use crate::palette::Palette;
-use crate::popup::{Entry, Popup};
 use crate::pane::{self, Pane};
+use crate::popup::{Entry, Popup};
 use crate::render::{Label, Layer, WindowRenderer};
 use crate::tabbar::{self, TabBar};
 
@@ -245,7 +245,9 @@ impl BrisaWindow {
             });
         }
         let height = self.tab_bar_height();
-        (height > 0.0).then(|| tabbar::layout(self.titlebar, size.width as f32, height, self.tabs.len(), self.scale(), self.tab_first, crate::menus::IN_WINDOW))
+        (height > 0.0).then(|| {
+            tabbar::layout(self.titlebar, size.width as f32, height, self.tabs.len(), self.scale(), self.tab_first, crate::menus::IN_WINDOW)
+        })
     }
 
     pub fn reveal_tab(&mut self, index: usize) {
@@ -381,7 +383,10 @@ impl BrisaWindow {
     pub fn animating(&self) -> bool {
         self.tab_bar().is_some()
             && (0..self.tabs.len()).any(|index| {
-                matches!(self.tab_activity(index), Activity::Running | Activity::Progress(crate::shell_stream::Progress { percent: None, .. }))
+                matches!(
+                    self.tab_activity(index),
+                    Activity::Running | Activity::Progress(crate::shell_stream::Progress { percent: None, .. })
+                )
             })
     }
 }
@@ -414,21 +419,19 @@ pub fn chrome(window: &BrisaWindow) -> Layer {
     for divider in window.dividers() {
         layer.rects.push(rect(divider.rect, shade(theme, 0.18), 1.0));
     }
-    if window.titlebar > 0.0 && window.tab_bar_height() == 0.0 {
-        if window.active_tab().is_some() {
-            let title = window.title();
-            let width = (frame::text_width(&title, cell)).min(window.window.inner_size().width as f32 * 0.6);
-            let traffic_lights = (80.0 * scale).round();
-            let x = ((window.window.inner_size().width as f32 - width) / 2.0).max(traffic_lights);
-            layer.labels.push(Label {
-                x,
-                y: ((window.titlebar - cell.height) / 2.0).round(),
-                width,
-                text: title,
-                color: theme.foreground.mix(theme.background, 0.55),
-                bold: false,
-            });
-        }
+    if window.titlebar > 0.0 && window.tab_bar_height() == 0.0 && window.active_tab().is_some() {
+        let title = window.title();
+        let width = (frame::text_width(&title, cell)).min(window.window.inner_size().width as f32 * 0.6);
+        let traffic_lights = (80.0 * scale).round();
+        let x = ((window.window.inner_size().width as f32 - width) / 2.0).max(traffic_lights);
+        layer.labels.push(Label {
+            x,
+            y: ((window.titlebar - cell.height) / 2.0).round(),
+            width,
+            text: title,
+            color: theme.foreground.mix(theme.background, 0.55),
+            bold: false,
+        });
     }
     let Some(bar) = window.tab_bar() else { return layer };
     if window.tabs_on_side {
@@ -440,7 +443,13 @@ pub fn chrome(window: &BrisaWindow) -> Layer {
     for (index, slot) in bar.tabs.iter().enumerate() {
         let active = index == window.active;
         let is_hovered = matches!(hovered, Some(tabbar::TabHit::Tab(hit) | tabbar::TabHit::Close(hit)) if hit == index);
-        let fill = if active { 0.15 } else if is_hovered { 0.07 } else { 0.0 };
+        let fill = if active {
+            0.15
+        } else if is_hovered {
+            0.07
+        } else {
+            0.0
+        };
         if fill > 0.0 {
             layer.rects.push(rounded(slot.rect, theme.foreground, fill, (6.0 * scale).round()));
         }
@@ -469,7 +478,12 @@ pub fn chrome(window: &BrisaWindow) -> Layer {
                 };
                 let thickness = (2.0 * scale).round().max(1.0);
                 let inset = (6.0 * scale).round();
-                let track = Rect::new(slot.rect.x + inset, slot.rect.bottom() - thickness - (2.0 * scale).round(), slot.rect.width - inset * 2.0, thickness);
+                let track = Rect::new(
+                    slot.rect.x + inset,
+                    slot.rect.bottom() - thickness - (2.0 * scale).round(),
+                    slot.rect.width - inset * 2.0,
+                    thickness,
+                );
                 layer.rects.push(rounded(track, theme.foreground, 0.12, thickness / 2.0));
                 let filled = match progress.percent {
                     Some(percent) => Rect::new(track.x, track.y, track.width * percent as f32 / 100.0, thickness),
@@ -488,7 +502,12 @@ pub fn chrome(window: &BrisaWindow) -> Layer {
         let color = if active { theme.foreground.mix(theme.background, 0.05) } else { theme.foreground.mix(theme.background, 0.38) };
         let label_width = (slot.close.x - left - 4.0 * scale).max(0.0);
         if let Some(rename) = window.renaming.as_ref().filter(|rename| rename.index == index) {
-            let field = Rect::new(left - (4.0 * scale).round(), slot.rect.y + (3.0 * scale).round(), label_width + (4.0 * scale).round(), slot.rect.height - (6.0 * scale).round());
+            let field = Rect::new(
+                left - (4.0 * scale).round(),
+                slot.rect.y + (3.0 * scale).round(),
+                label_width + (4.0 * scale).round(),
+                slot.rect.height - (6.0 * scale).round(),
+            );
             layer.rects.push(rounded(field, theme.background, 0.9, (4.0 * scale).round()));
             let typed = (frame::text_width(&rename.text, cell)).min(label_width);
             if rename.selected && typed > 0.0 {
@@ -510,7 +529,12 @@ pub fn chrome(window: &BrisaWindow) -> Layer {
         if let Some(badge) = window.badges.get(index).filter(|badge| !badge.is_empty()) {
             let width = (frame::text_width(badge, cell) + 8.0 * scale).max(22.0 * scale).round();
             let height = (cell.height + 2.0 * scale).round();
-            let area = Rect::new(slot.close.x - width - (4.0 * scale).round(), slot.rect.y + ((slot.rect.height - height) / 2.0).round(), width, height);
+            let area = Rect::new(
+                slot.close.x - width - (4.0 * scale).round(),
+                slot.rect.y + ((slot.rect.height - height) / 2.0).round(),
+                width,
+                height,
+            );
             layer.rects.push(rounded(area, theme.foreground, 0.2, (4.0 * scale).round()));
             layer.labels.push(Label {
                 x: area.x + (4.0 * scale).round(),
@@ -650,7 +674,12 @@ pub fn menu_overlay(window: &BrisaWindow, pane: &Pane, menu: &Menu, frame: &Fram
     let x = caret_x.min(pane.rect.right() - width - inset).max(pane.rect.x + inset);
     let area = Rect::new(x, y, width, height);
     let border = window.scale().round().max(1.0);
-    layer.rects.push(rounded(Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0), shade(theme, 0.3), 1.0, (6.0 * window.scale()).round() + border));
+    layer.rects.push(rounded(
+        Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0),
+        shade(theme, 0.3),
+        1.0,
+        (6.0 * window.scale()).round() + border,
+    ));
     layer.rects.push(rounded(area, shade(theme, 0.07), 1.0, (6.0 * window.scale()).round()));
     let text_x = x + inset;
     let mut row_y = y + inset;
@@ -720,7 +749,12 @@ pub fn search_bar(window: &BrisaWindow, pane: &Pane, focused: bool, layer: &mut 
     let Rect { x, y, width, height } = search_bar_rect(window, pane);
     let border = scale.round().max(1.0);
     let edge = if search.editing && focused { theme.cursor } else { shade(theme, 0.3) };
-    layer.rects.push(rounded(Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0), edge, 1.0, (8.0 * scale).round() + border));
+    layer.rects.push(rounded(
+        Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0),
+        edge,
+        1.0,
+        (8.0 * scale).round() + border,
+    ));
     layer.rects.push(rounded(Rect::new(x, y, width, height), shade(theme, 0.08), 1.0, (8.0 * scale).round()));
     let count = if search.query.is_empty() { String::new() } else { search.count_label() };
     let count_width = frame::text_width(&count, cell);
@@ -764,7 +798,12 @@ pub fn palette_overlay(window: &BrisaWindow, palette: &Palette, layer: &mut Laye
     let body_rows = rows.len().max(1);
     let height = row_height + (6.0 * scale).round() * 2.0 + body_rows as f32 * row_height;
     let border = scale.round().max(1.0);
-    layer.rects.push(rounded(Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0), shade(theme, 0.28), 1.0, (10.0 * scale).round() + border));
+    layer.rects.push(rounded(
+        Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0),
+        shade(theme, 0.28),
+        1.0,
+        (10.0 * scale).round() + border,
+    ));
     layer.rects.push(rounded(Rect::new(x, y, width, height), shade(theme, 0.07), 1.0, (10.0 * scale).round()));
     let text_top = |row_y: f32| row_y + ((row_height - cell.height) / 2.0).round();
     let query_width = width - inset * 2.0;
@@ -808,7 +847,12 @@ pub fn palette_overlay(window: &BrisaWindow, palette: &Palette, layer: &mut Laye
     for (index, item) in rows.iter().enumerate() {
         let row_y = first_row_y + index as f32 * row_height;
         if index == selected {
-            layer.rects.push(rounded(Rect::new(x + border * 4.0, row_y, width - border * 8.0, row_height), theme.selection, 1.0, (6.0 * scale).round()));
+            layer.rects.push(rounded(
+                Rect::new(x + border * 4.0, row_y, width - border * 8.0, row_height),
+                theme.selection,
+                1.0,
+                (6.0 * scale).round(),
+            ));
         }
         let detail_chars = item.detail.chars().count().min(40);
         let detail_width = frame::text_width(&item.detail.chars().take(40).collect::<String>(), cell);
@@ -844,17 +888,18 @@ pub fn banner(window: &BrisaWindow, banner: &Banner, layer: &mut Layer) -> Banne
     let gap = (8.0 * scale).round();
     let height = cell.height + inset * 2.0;
     let text_width = frame::text_width(&banner.text, cell);
-    let button_widths: Vec<f32> = banner
-        .buttons
-        .iter()
-        .map(|(_, label)| frame::text_width(label, cell) + inset * 1.6)
-        .collect();
+    let button_widths: Vec<f32> = banner.buttons.iter().map(|(_, label)| frame::text_width(label, cell) + inset * 1.6).collect();
     let buttons_width: f32 = button_widths.iter().sum::<f32>() + gap * banner.buttons.len() as f32;
     let width = (text_width + buttons_width + inset * 2.0).min(size.width as f32 - inset * 2.0);
     let x = size.width as f32 - width - inset * 1.5;
     let y = size.height as f32 - height - inset * 1.5;
     let border = scale.round().max(1.0);
-    layer.rects.push(rounded(Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0), shade(theme, 0.3), 1.0, (10.0 * scale).round() + border));
+    layer.rects.push(rounded(
+        Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0),
+        shade(theme, 0.3),
+        1.0,
+        (10.0 * scale).round() + border,
+    ));
     layer.rects.push(rounded(Rect::new(x, y, width, height), shade(theme, 0.08), 1.0, (10.0 * scale).round()));
     let text_x = x + inset;
     let text_room = (width - inset * 2.0 - buttons_width).max(cell.width * 4.0);
@@ -947,10 +992,7 @@ fn popup_level<C>(
         }
     }
     let text_inset = (12.0 * scale).round();
-    let width = (label_columns * cell.width + detail_room)
-        .max(swatch_width)
-        .max(cell.width * 14.0)
-        + text_inset * 2.0;
+    let width = (label_columns * cell.width + detail_room).max(swatch_width).max(cell.width * 14.0) + text_inset * 2.0;
     let width = width.min(bounds.width - inset * 2.0);
     let height = height.min(bounds.height - inset * 2.0);
     let (x, y) = match anchor {
@@ -966,7 +1008,12 @@ fn popup_level<C>(
         }
     };
     let border = scale.round().max(1.0);
-    layer.rects.push(rounded(Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0), shade(theme, 0.3), 1.0, (8.0 * scale).round() + border));
+    layer.rects.push(rounded(
+        Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0),
+        shade(theme, 0.3),
+        1.0,
+        (8.0 * scale).round() + border,
+    ));
     layer.rects.push(rounded(Rect::new(x, y, width, height), shade(theme, 0.07), 1.0, (8.0 * scale).round()));
     let mut geometry = PopupGeometry { rect: Rect::new(x, y, width, height), rows: Vec::new(), swatches: Vec::new(), submenu: None };
     let open = popup.submenu.as_ref().map(|(index, _)| *index);
@@ -974,7 +1021,11 @@ fn popup_level<C>(
     for (index, entry) in popup.entries.iter().enumerate() {
         match entry {
             Entry::Separator => {
-                layer.rects.push(rect(Rect::new(x + inset, row_y + (separator_height / 2.0).floor(), width - inset * 2.0, border), shade(theme, 0.2), 1.0));
+                layer.rects.push(rect(
+                    Rect::new(x + inset, row_y + (separator_height / 2.0).floor(), width - inset * 2.0, border),
+                    shade(theme, 0.2),
+                    1.0,
+                ));
                 row_y += separator_height;
             }
             Entry::Item { .. } | Entry::Submenu { .. } => {
@@ -1069,7 +1120,12 @@ pub fn dialog_overlay(window: &BrisaWindow, dialog: &Dialog, layer: &mut Layer) 
     let y = (window.titlebar + (size.height as f32 - window.titlebar - height) / 3.0).max(window.titlebar).round();
     layer.rects.push(rect(Rect::new(0.0, 0.0, size.width as f32, size.height as f32), theme.background, 0.45));
     let border = scale.round().max(1.0);
-    layer.rects.push(rounded(Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0), shade(theme, 0.3), 1.0, (12.0 * scale).round() + border));
+    layer.rects.push(rounded(
+        Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0),
+        shade(theme, 0.3),
+        1.0,
+        (12.0 * scale).round() + border,
+    ));
     layer.rects.push(rounded(Rect::new(x, y, width, height), shade(theme, 0.08), 1.0, (12.0 * scale).round()));
     let text_width = width - inset * 2.0;
     let mut row = y + inset;
@@ -1088,7 +1144,12 @@ pub fn dialog_overlay(window: &BrisaWindow, dialog: &Dialog, layer: &mut Layer) 
     }
     row += gap;
     if preview_lines > 0 {
-        layer.rects.push(rounded(Rect::new(x + inset, row, text_width, preview_height - gap), theme.background, 0.9, (6.0 * scale).round()));
+        layer.rects.push(rounded(
+            Rect::new(x + inset, row, text_width, preview_height - gap),
+            theme.background,
+            0.9,
+            (6.0 * scale).round(),
+        ));
         let mut line_y = row + gap / 2.0;
         for (index, line) in dialog.preview.iter().take(preview_lines).enumerate() {
             let text = if index + 1 == preview_lines && dialog.preview.len() > preview_lines { "…".to_string() } else { line.clone() };
@@ -1111,7 +1172,12 @@ pub fn dialog_overlay(window: &BrisaWindow, dialog: &Dialog, layer: &mut Layer) 
         button_x -= button_width;
         let area = Rect::new(button_x, row, button_width, button_height);
         let primary = index == dialog.default;
-        layer.rects.push(rounded(area, if primary { theme.cursor } else { theme.foreground }, if primary { 0.85 } else { 0.1 }, (6.0 * scale).round()));
+        layer.rects.push(rounded(
+            area,
+            if primary { theme.cursor } else { theme.foreground },
+            if primary { 0.85 } else { 0.1 },
+            (6.0 * scale).round(),
+        ));
         layer.labels.push(Label {
             x: button_x + inset * 0.75,
             y: row + ((button_height - cell.height) / 2.0).round(),

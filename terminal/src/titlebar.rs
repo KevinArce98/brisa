@@ -18,10 +18,7 @@ pub fn configure(attributes: WindowAttributes) -> WindowAttributes {
     use winit::window::Icon;
     let transparent = attributes.transparent;
     let icon = |size: Option<u32>| Icon::from_resource(1, size.map(|side| winit::dpi::PhysicalSize::new(side, side))).ok();
-    attributes
-        .with_no_redirection_bitmap(transparent)
-        .with_window_icon(icon(None))
-        .with_taskbar_icon(icon(Some(256)))
+    attributes.with_no_redirection_bitmap(transparent).with_window_icon(icon(None)).with_taskbar_icon(icon(Some(256)))
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]

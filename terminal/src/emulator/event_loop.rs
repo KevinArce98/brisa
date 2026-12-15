@@ -48,11 +48,7 @@ impl Sender {
     }
 }
 
-pub(super) fn spawn<Pty>(
-    pty: Pty,
-    parse: impl FnMut(&[u8]) + Send + 'static,
-    notify: impl Fn(Event) + Send + 'static,
-) -> io::Result<Sender>
+pub(super) fn spawn<Pty>(pty: Pty, parse: impl FnMut(&[u8]) + Send + 'static, notify: impl Fn(Event) + Send + 'static) -> io::Result<Sender>
 where
     Pty: EventedPty + OnResize + Send + 'static,
 {
@@ -324,12 +320,8 @@ mod tests {
         fn spawn_with_parse_delay(script: &str, delay_per_chunk: Duration) -> Self {
             let (bytes, output) = mpsc::channel();
             let events = bytes.clone();
-            let command = Command {
-                program: "/bin/sh".into(),
-                args: vec!["-c".into(), script.into()],
-                working_directory: None,
-                env: HashMap::new(),
-            };
+            let command =
+                Command { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], working_directory: None, env: HashMap::new() };
             let pty = spawn_native(
                 command,
                 SIZE,

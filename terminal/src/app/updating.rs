@@ -72,7 +72,8 @@ impl App {
                         }
                     }
                     Ok(_) if manual => {
-                        self.update = UpdateStatus::Notice(language.tr_with("Brisa {current} is the latest version.", &[("current", &current)]));
+                        self.update =
+                            UpdateStatus::Notice(language.tr_with("Brisa {current} is the latest version.", &[("current", &current)]));
                     }
                     Err(_) if manual => {
                         self.update = UpdateStatus::Notice(language.tr("Could not check the latest version.").to_string());
@@ -117,19 +118,20 @@ impl App {
             UpdateStatus::Idle => return None,
             UpdateStatus::Checking => Banner { text: tr("Checking for updates…"), buttons: vec![close] },
             UpdateStatus::Available(release) => {
-                let action = if release.installable {
-                    (BannerButton::Install, tr("Install"))
-                } else {
-                    (BannerButton::Download, tr("Download"))
-                };
+                let action =
+                    if release.installable { (BannerButton::Install, tr("Install")) } else { (BannerButton::Download, tr("Download")) };
                 let channel = if release.prerelease { " (beta)" } else { "" };
                 Banner {
-                    text: language.tr_with("Brisa {version}{channel} is available", &[("version", &release.version), ("channel", &channel)]),
+                    text: language
+                        .tr_with("Brisa {version}{channel} is available", &[("version", &release.version), ("channel", &channel)]),
                     buttons: vec![action, (BannerButton::Skip, tr("Skip")), close],
                 }
             }
             UpdateStatus::Downloading(release, fraction) => Banner {
-                text: language.tr_with("Downloading Brisa {version}… {percent}%", &[("version", &release.version), ("percent", &format!("{:.0}", fraction * 100.0))]),
+                text: language.tr_with(
+                    "Downloading Brisa {version}… {percent}%",
+                    &[("version", &release.version), ("percent", &format!("{:.0}", fraction * 100.0))],
+                ),
                 buttons: vec![close],
             },
             UpdateStatus::Ready(release, _) => Banner {

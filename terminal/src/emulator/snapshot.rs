@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 use crate::emulator::vt::Terminal;
 use crate::emulator::{Color, CursorShape, Emulator, Event, GridSize, Mode, Palette, Parser, Point, Rgb, Screen, Scroll, Settings};
 
-
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vt");
 const UPDATE_VARIABLE: &str = "BRISA_UPDATE_SNAPSHOTS";
 const DEFAULT_FOREGROUND: Color = Color::Indexed(256);
@@ -96,10 +95,8 @@ fn recorded_case(name: String, path: PathBuf, bytes: Vec<u8>) -> Case {
 }
 
 fn corpus() -> Vec<Case> {
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(CORPUS)
-        .unwrap_or_else(|error| panic!("{CORPUS}: {error}"))
-        .map(|entry| entry.unwrap().path())
-        .collect();
+    let mut paths: Vec<PathBuf> =
+        std::fs::read_dir(CORPUS).unwrap_or_else(|error| panic!("{CORPUS}: {error}")).map(|entry| entry.unwrap().path()).collect();
     paths.sort();
     let cases: Vec<Case> = paths
         .into_iter()
@@ -464,14 +461,8 @@ fn render(view: &impl View, events: &[String]) -> String {
     let mut output = String::new();
     let (cursor, shape, blinking) = view.cursor();
     let _ = writeln!(output, "size {}x{}", view.columns(), view.screen_lines());
-    let _ = writeln!(
-        output,
-        "cursor {},{} {} {}",
-        cursor.line,
-        cursor.column,
-        shape_name(shape),
-        if blinking { "blinking" } else { "steady" }
-    );
+    let _ =
+        writeln!(output, "cursor {},{} {} {}", cursor.line, cursor.column, shape_name(shape), if blinking { "blinking" } else { "steady" });
     let mode = view.mode();
     let modes = [
         ("alt-screen", mode.alt_screen),
@@ -511,11 +502,7 @@ fn first_difference(expected: &str, actual: &str) -> String {
             (None, None) => break,
             (left, right) if left == right => continue,
             (left, right) => {
-                return format!(
-                    "line {number}\n    expected: {}\n    actual:   {}",
-                    left.unwrap_or("<end>"),
-                    right.unwrap_or("<end>")
-                );
+                return format!("line {number}\n    expected: {}\n    actual:   {}", left.unwrap_or("<end>"), right.unwrap_or("<end>"));
             }
         }
     }
@@ -642,7 +629,8 @@ impl Generator {
             ("", "", b'A' | b'B' | b'E' | b'F' | b'e' | b'G' | b'`' | b'n') => self.partial_region,
             ("", "", b'r') => {
                 let top = first.max(1) as usize;
-                let bottom = numbers.get(1).map(|number| parsed_number(number) as usize).filter(|&bottom| bottom != 0).unwrap_or(self.lines);
+                let bottom =
+                    numbers.get(1).map(|number| parsed_number(number) as usize).filter(|&bottom| bottom != 0).unwrap_or(self.lines);
                 let clamped = bottom.min(self.lines);
                 if top < bottom && top >= clamped {
                     return true;
@@ -706,7 +694,11 @@ impl Generator {
                     format!("\x1b[{truecolor};2;{};{};{}m", random.below(256), random.below(256), random.below(300)),
                     format!("\x1b[4:{}m", random.below(6)),
                     format!("\x1b[58:2::{}:{}:{}m", random.below(256), random.below(256), random.below(256)),
-                    format!("\x1b[1;{};{}m", if backgrounds { first } else { without_background(first) }, if backgrounds { second } else { without_background(second) }),
+                    format!(
+                        "\x1b[1;{};{}m",
+                        if backgrounds { first } else { without_background(first) },
+                        if backgrounds { second } else { without_background(second) }
+                    ),
                     "\x1b[m".to_string(),
                 ];
                 output.extend_from_slice(random.pick(&forms).as_bytes());
@@ -857,7 +849,12 @@ fn native_core_matches_alacritty_on_generated_input() {
         let whole = run::<Native>(&case, usize::MAX);
         let split = run::<Native>(&case, 1);
         if whole != split {
-            failures.push(format!("{} depends on chunking: {}\n    input: {}", case.name, first_difference(&whole, &split), escaped(&case)));
+            failures.push(format!(
+                "{} depends on chunking: {}\n    input: {}",
+                case.name,
+                first_difference(&whole, &split),
+                escaped(&case)
+            ));
         }
         if engines_differ(&case) {
             let name = case.name.clone();
@@ -866,7 +863,12 @@ fn native_core_matches_alacritty_on_generated_input() {
             failures.push(format!("{name}: {}\n    input: {}", first_difference(&expected, &actual), escaped(&small)));
         }
     }
-    assert!(failures.is_empty(), "{} generated case(s) differ:\n{}", failures.len(), failures.iter().take(5).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} generated case(s) differ:\n{}",
+        failures.len(),
+        failures.iter().take(5).cloned().collect::<Vec<_>>().join("\n")
+    );
 }
 
 fn viewport_output(random: &mut Random) -> Vec<u8> {
@@ -885,7 +887,16 @@ fn viewport_output(random: &mut Random) -> Vec<u8> {
 
 #[test]
 fn native_core_viewport_matches_alacritty() {
-    let scrolls = [Scroll::Delta(1), Scroll::Delta(-1), Scroll::Delta(7), Scroll::Delta(-4), Scroll::PageUp, Scroll::PageDown, Scroll::Top, Scroll::Bottom];
+    let scrolls = [
+        Scroll::Delta(1),
+        Scroll::Delta(-1),
+        Scroll::Delta(7),
+        Scroll::Delta(-4),
+        Scroll::PageUp,
+        Scroll::PageDown,
+        Scroll::Top,
+        Scroll::Bottom,
+    ];
     let mut scrolled_steps = 0;
     for seed in 0..300u64 {
         let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
@@ -910,7 +921,8 @@ fn native_core_viewport_matches_alacritty() {
                     terminal.scroll_display(scroll);
                 }
                 3 => {
-                    let line = terminal.topmost_line() + random.below((terminal.bottommost_line() - terminal.topmost_line() + 1) as usize) as i32;
+                    let line =
+                        terminal.topmost_line() + random.below((terminal.bottommost_line() - terminal.topmost_line() + 1) as usize) as i32;
                     let _ = write!(log, "\n  scroll to line {line}");
                     emulator.lock().scroll_to(Point::new(line, 0));
                     terminal.scroll_to_point(Point::new(line, 0));
@@ -1011,7 +1023,13 @@ fn native_facade_renders_like_alacritty() {
             brisa.lock().scroll(scroll);
             let expected = rendered(&alacritty.lock());
             let actual = rendered(&brisa.lock());
-            assert!(expected == actual, "{} renders differently after {scroll:?}: {}\n    input: {}", case.name, first_difference(&expected, &actual), escaped(&case));
+            assert!(
+                expected == actual,
+                "{} renders differently after {scroll:?}: {}\n    input: {}",
+                case.name,
+                first_difference(&expected, &actual),
+                escaped(&case)
+            );
         }
     }
 }
@@ -1115,7 +1133,10 @@ fn native_facade_searches_like_alacritty() {
                 assert_eq!(found.0, found.1, "{} {pattern:?} upward {upward}: {}", case.name, escaped(&case));
             }
             let start = Point::new(actual.topmost_line(), 0);
-            let all = (expected.matches(&mut first, start, origin).collect::<Vec<_>>(), actual.matches(&mut second, start, origin).collect::<Vec<_>>());
+            let all = (
+                expected.matches(&mut first, start, origin).collect::<Vec<_>>(),
+                actual.matches(&mut second, start, origin).collect::<Vec<_>>(),
+            );
             assert_eq!(all.0, all.1, "{} {pattern:?} matches: {}", case.name, escaped(&case));
             assert_eq!(expected.next_point(origin), actual.next_point(origin));
             assert_eq!(expected.previous_point(start), actual.previous_point(start));
@@ -1124,9 +1145,7 @@ fn native_facade_searches_like_alacritty() {
 }
 
 fn ends_on_spacer(screen: &Screen) -> bool {
-    screen.selection_range().is_some_and(|(_, end)| {
-        end.column == screen.last_column() && screen.cell(end).is_spacer()
-    })
+    screen.selection_range().is_some_and(|(_, end)| end.column == screen.last_column() && screen.cell(end).is_spacer())
 }
 
 fn has_wide_cells(screen: &Screen) -> bool {

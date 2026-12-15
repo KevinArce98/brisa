@@ -24,7 +24,8 @@ impl App {
             .collect();
         self.fonts.family = family;
         let chrome = self.fonts.measure(self.config.font_size * scale);
-        let cells: Vec<(PaneId, f32, CellMetrics)> = sizes.into_iter().map(|(id, size)| (id, size, self.fonts.measure(size * scale))).collect();
+        let cells: Vec<(PaneId, f32, CellMetrics)> =
+            sizes.into_iter().map(|(id, size)| (id, size, self.fonts.measure(size * scale))).collect();
         let Some(window) = self.windows.get_mut(&window_id) else { return };
         window.refresh_titlebar();
         window.font_size = self.config.font_size;
@@ -143,14 +144,25 @@ impl App {
             let width = unicode_width::UnicodeWidthStr::width(text.as_str()).max(1) as f32 * metrics.width;
             let thickness = scale.max(1.0).round();
             overlay.rects.push(frame::Rect { x, y, width, height: metrics.height, color: theme.background, alpha: 1.0, radius: 0.0 });
-            overlay.rects.push(frame::Rect { x, y: y + metrics.height - thickness, width, height: thickness, color: theme.foreground, alpha: 1.0, radius: 0.0 });
+            overlay.rects.push(frame::Rect {
+                x,
+                y: y + metrics.height - thickness,
+                width,
+                height: thickness,
+                color: theme.foreground,
+                alpha: 1.0,
+                radius: 0.0,
+            });
             overlay.labels.push(crate::render::Label { x, y, width: width + metrics.width, text, color: theme.foreground, bold: false });
         }
         if window_focused && let Some((x, y, metrics)) = cursor_cell {
             let area = [x.round() as i32, y.round() as i32, metrics.width.ceil() as i32, metrics.height.ceil() as i32];
             if self.ime_area != Some((id, area)) {
                 self.ime_area = Some((id, area));
-                window.window.set_ime_cursor_area(PhysicalPosition::new(area[0], area[1]), winit::dpi::PhysicalSize::new(area[2] as u32, area[3] as u32));
+                window.window.set_ime_cursor_area(
+                    PhysicalPosition::new(area[0], area[1]),
+                    winit::dpi::PhysicalSize::new(area[2] as u32, area[3] as u32),
+                );
             }
         }
         for (pane_id, _) in &placements {
@@ -165,8 +177,7 @@ impl App {
             window::link_underline(window, &link, frame, offset, &mut overlay);
         }
         window.banner_geometry = banner.as_ref().map(|banner| window::banner(window, banner, &mut overlay));
-        window.palette_geometry =
-            window.palette.as_ref().map(|palette| window::palette_overlay(window, palette, &mut overlay));
+        window.palette_geometry = window.palette.as_ref().map(|palette| window::palette_overlay(window, palette, &mut overlay));
         let size = window.window.inner_size();
         let pointer = (window.cursor.x as f32, window.cursor.y as f32);
         window.popup_geometry = window.popup.as_ref().map(|popup| {

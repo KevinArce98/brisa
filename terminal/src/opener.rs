@@ -2,9 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const DOCUMENT_EXTENSIONS: &[&str] = &[
-    "txt", "text", "md", "markdown", "rst", "log", "csv", "tsv", "json", "yaml", "yml", "toml", "pdf", "png", "jpg", "jpeg",
-    "gif", "webp", "bmp", "tif", "tiff", "heic", "avif", "mp3", "wav", "flac", "m4a", "aac", "ogg", "mp4", "m4v", "mov",
-    "webm", "mkv", "avi",
+    "txt", "text", "md", "markdown", "rst", "log", "csv", "tsv", "json", "yaml", "yml", "toml", "pdf", "png", "jpg", "jpeg", "gif", "webp",
+    "bmp", "tif", "tiff", "heic", "avif", "mp3", "wav", "flac", "m4a", "aac", "ogg", "mp4", "m4v", "mov", "webm", "mkv", "avi",
 ];
 
 pub const EDITORS: [(&str, &str); 6] =
@@ -53,8 +52,23 @@ pub fn file_url_path(url: &str) -> Option<PathBuf> {
 }
 
 fn is_bundle(path: &Path) -> bool {
-    const BUNDLE_EXTENSIONS: &[&str] =
-        &["app", "bundle", "framework", "plugin", "kext", "pkg", "mpkg", "appex", "xpc", "prefpane", "qlgenerator", "mdimporter", "saver", "workflow", "action"];
+    const BUNDLE_EXTENSIONS: &[&str] = &[
+        "app",
+        "bundle",
+        "framework",
+        "plugin",
+        "kext",
+        "pkg",
+        "mpkg",
+        "appex",
+        "xpc",
+        "prefpane",
+        "qlgenerator",
+        "mdimporter",
+        "saver",
+        "workflow",
+        "action",
+    ];
     let extension = path.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     BUNDLE_EXTENSIONS.contains(&extension.as_str())
 }
@@ -74,17 +88,18 @@ pub fn is_network_path(path: &str) -> bool {
 
 pub fn opens_as_document(path: &Path) -> bool {
     let extension = path.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    if !DOCUMENT_EXTENSIONS.contains(&extension.as_str()) {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if std::fs::metadata(path).is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0) {
-            return false;
-        }
-    }
-    true
+    DOCUMENT_EXTENSIONS.contains(&extension.as_str()) && !is_executable(path)
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(_path: &Path) -> bool {
+    false
 }
 
 pub fn openable_link(url: &str) -> bool {
@@ -93,7 +108,10 @@ pub fn openable_link(url: &str) -> bool {
     let well_formed = scheme.len() >= 2
         && characters.next().is_some_and(|first| first.is_ascii_alphabetic())
         && characters.all(|character| character.is_ascii_alphanumeric() || "+.-".contains(character));
-    well_formed && !scheme.eq_ignore_ascii_case("file") && !crate::requests::has_hidden_characters(url) && !url.contains(char::is_whitespace)
+    well_formed
+        && !scheme.eq_ignore_ascii_case("file")
+        && !crate::requests::has_hidden_characters(url)
+        && !url.contains(char::is_whitespace)
 }
 
 pub fn open_url(url: &str) {
@@ -152,11 +170,8 @@ fn percent_encode_path(path: &str) -> String {
 #[cfg(not(target_os = "macos"))]
 fn find_in_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    let extensions: Vec<String> = if cfg!(windows) {
-        vec![String::new(), ".exe".to_string(), ".cmd".to_string(), ".bat".to_string()]
-    } else {
-        vec![String::new()]
-    };
+    let extensions: Vec<String> =
+        if cfg!(windows) { vec![String::new(), ".exe".to_string(), ".cmd".to_string(), ".bat".to_string()] } else { vec![String::new()] };
     let mut directories: Vec<PathBuf> = std::env::split_paths(&path).collect();
     if cfg!(target_os = "macos") {
         directories.extend(["/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from));
@@ -284,9 +299,27 @@ mod tests {
     #[test]
     fn only_plain_documents_open_directly() {
         for name in [
-            "/tmp/install.sh", "C:/setup.EXE", "C:/run.com", "C:/page.HTA", "/Applications/Brisa.app", "/tmp/a.pyw", "/tmp/a.jnlp",
-            "/tmp/a.msix", "/tmp/disk.iso", "/tmp/page.html", "/tmp/image.svg", "/tmp/macro.docm", "/tmp/link.lnk", "/tmp/x.terminal",
-            "/tmp/x.command", "/tmp/x.jar", "/tmp/x.desktop", "/tmp/x.AppImage", "/tmp/x.deb", "/tmp/Makefile", "/tmp/a.settingcontent-ms",
+            "/tmp/install.sh",
+            "C:/setup.EXE",
+            "C:/run.com",
+            "C:/page.HTA",
+            "/Applications/Brisa.app",
+            "/tmp/a.pyw",
+            "/tmp/a.jnlp",
+            "/tmp/a.msix",
+            "/tmp/disk.iso",
+            "/tmp/page.html",
+            "/tmp/image.svg",
+            "/tmp/macro.docm",
+            "/tmp/link.lnk",
+            "/tmp/x.terminal",
+            "/tmp/x.command",
+            "/tmp/x.jar",
+            "/tmp/x.desktop",
+            "/tmp/x.AppImage",
+            "/tmp/x.deb",
+            "/tmp/Makefile",
+            "/tmp/a.settingcontent-ms",
         ] {
             assert!(!opens_as_document(Path::new(name)), "{name}");
         }
@@ -300,7 +333,18 @@ mod tests {
         for url in ["ssh://host", "vscode://file/x", "news:comp.lang"] {
             assert!(openable_link(url), "{url}");
         }
-        for url in ["-a Calculator", "C:/Windows/calc.exe", "\\\\server\\share", "//server/share", "file:///etc/passwd", "file://server/x", "", "x", "https://a\u{202e}b", "https://a b"] {
+        for url in [
+            "-a Calculator",
+            "C:/Windows/calc.exe",
+            "\\\\server\\share",
+            "//server/share",
+            "file:///etc/passwd",
+            "file://server/x",
+            "",
+            "x",
+            "https://a\u{202e}b",
+            "https://a b",
+        ] {
             assert!(!openable_link(url), "{url}");
         }
         assert!(is_network_path("\\\\server\\share"));

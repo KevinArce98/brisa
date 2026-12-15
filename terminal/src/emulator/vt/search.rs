@@ -179,13 +179,7 @@ fn match_side(found: &Match, side: Side) -> Point {
     }
 }
 
-fn next_match_right(
-    terminal: &Terminal,
-    regex: &mut RegexSearch,
-    origin: Point,
-    side: Side,
-    max_lines: Option<usize>,
-) -> Option<Match> {
+fn next_match_right(terminal: &Terminal, regex: &mut RegexSearch, origin: Point, side: Side, max_lines: Option<usize>) -> Option<Match> {
     let start = line_start(terminal, origin);
     let end = match max_lines {
         Some(max_lines) => Point::new(wrapped_line(terminal, start.line + max_lines as i32), last_column(terminal)),
@@ -193,20 +187,12 @@ fn next_match_right(
     };
     let beyond_origin = |found: &Match| {
         let point = match_side(found, side);
-        point.line < start.line
-            || point.line > origin.line
-            || (point.line == origin.line && point.column >= origin.column)
+        point.line < start.line || point.line > origin.line || (point.line == origin.line && point.column >= origin.column)
     };
     first_match_beyond_origin(Matches::new(terminal, regex, start, end, Direction::Right), beyond_origin)
 }
 
-fn next_match_left(
-    terminal: &Terminal,
-    regex: &mut RegexSearch,
-    origin: Point,
-    side: Side,
-    max_lines: Option<usize>,
-) -> Option<Match> {
+fn next_match_left(terminal: &Terminal, regex: &mut RegexSearch, origin: Point, side: Side, max_lines: Option<usize>) -> Option<Match> {
     let start = line_end(terminal, origin);
     let end = match max_lines {
         Some(max_lines) => Point::new(wrapped_line(terminal, start.line - max_lines as i32), 0),
@@ -214,9 +200,7 @@ fn next_match_left(
     };
     let beyond_origin = |found: &Match| {
         let point = match_side(found, side);
-        point.line > start.line
-            || point.line < origin.line
-            || (point.line == origin.line && point.column <= origin.column)
+        point.line > start.line || point.line < origin.line || (point.line == origin.line && point.column <= origin.column)
     };
     first_match_beyond_origin(Matches::new(terminal, regex, start, end, Direction::Left), beyond_origin)
 }
@@ -314,12 +298,7 @@ fn skip_wide(terminal: &Terminal, position: &mut Point, character_point: &mut Po
     }
 }
 
-fn walk(
-    terminal: &Terminal,
-    start: Point,
-    end: Point,
-    automaton: &mut LazyDfa,
-) -> Result<Option<Point>, Box<dyn Error>> {
+fn walk(terminal: &Terminal, start: Point, end: Point, automaton: &mut LazyDfa) -> Result<Option<Point>, Box<dyn Error>> {
     let topmost_line = terminal.topmost_line();
     let screen_lines = terminal.screen_lines() as i32;
     let last_column = last_column(terminal);
@@ -420,13 +399,7 @@ pub struct Matches<'a> {
 }
 
 impl<'a> Matches<'a> {
-    pub fn new(
-        terminal: &'a Terminal,
-        regex: &'a mut RegexSearch,
-        start: Point,
-        end: Point,
-        direction: Direction,
-    ) -> Self {
+    pub fn new(terminal: &'a Terminal, regex: &'a mut RegexSearch, start: Point, end: Point, direction: Direction) -> Self {
         Self { terminal, regex, point: start, end, direction, done: false }
     }
 }
@@ -613,8 +586,8 @@ mod tests {
         "x1|test_42",
     ];
     const FRAGMENTS: [&str; 20] = [
-        "foo", "\\w", "\\w+", "[0-9]", "\\s", ".", "o", "a|b", "(ab)+", "x?", "^", "$", "日", "\\p{Han}", "[a-f]{2}",
-        " ", "\\t", "[^a]", ".*", "\\d*",
+        "foo", "\\w", "\\w+", "[0-9]", "\\s", ".", "o", "a|b", "(ab)+", "x?", "^", "$", "日", "\\p{Han}", "[a-f]{2}", " ", "\\t", "[^a]",
+        ".*", "\\d*",
     ];
 
     struct Random(u64);
@@ -732,9 +705,8 @@ mod tests {
         let cell = terminal.cell(point);
         let previous = (point.column > 0).then(|| terminal.cell(Point::new(point.line, point.column - 1)));
         let next = (point.column < last_column).then(|| terminal.cell(Point::new(point.line, point.column + 1)));
-        let next_line_starts_wide = point.line < terminal.bottommost_line()
-            && terminal.wraps(point.line)
-            && terminal.cell(Point::new(point.line + 1, 0)).is_wide();
+        let next_line_starts_wide =
+            point.line < terminal.bottommost_line() && terminal.wraps(point.line) && terminal.cell(Point::new(point.line + 1, 0)).is_wide();
         (cell.is_wide() && next.is_some_and(|next| !next.is_trailing_spacer()))
             || (cell.is_trailing_spacer() && !previous.is_some_and(|previous| previous.is_wide()))
             || (cell.is_leading_spacer() && (point.column != last_column || !next_line_starts_wide))
@@ -757,9 +729,9 @@ mod tests {
         let mut output = String::new();
         for _ in 0..random.below(300) {
             match random.below(100) {
-                0..=39 => output.push_str(random.pick(&WORDS)),
+                0..=39 => output.push_str(random.pick::<&str>(&WORDS)),
                 40..=51 => output.push_str(&random.below(100_000).to_string()),
-                52..=61 => output.push_str(random.pick(&PUNCTUATION)),
+                52..=61 => output.push_str(random.pick::<&str>(&PUNCTUATION)),
                 62..=71 => output.push_str(&" ".repeat(1 + random.below(3))),
                 72..=81 => output.push_str("\r\n"),
                 82..=84 => output.push('\n'),
@@ -769,7 +741,7 @@ mod tests {
                     let word = *random.pick(&WORDS);
                     output.push_str(&word.repeat(3 + random.below(8)));
                 }
-                _ => output.push_str(random.pick(&EDITS)),
+                _ => output.push_str(random.pick::<&str>(&EDITS)),
             }
         }
         output.into_bytes()
@@ -778,7 +750,7 @@ mod tests {
     fn generated_pattern(random: &mut Random) -> String {
         let mut pattern = String::new();
         for _ in 0..1 + random.below(3) {
-            pattern.push_str(random.pick(&FRAGMENTS));
+            pattern.push_str(random.pick::<&str>(&FRAGMENTS));
         }
         pattern
     }
@@ -823,13 +795,7 @@ mod tests {
         }
     }
 
-    fn compare_stepping(
-        comparison: &mut Comparison,
-        random: &mut Random,
-        text: &str,
-        alacritty: &mut Regex,
-        native: &mut RegexSearch,
-    ) {
+    fn compare_stepping(comparison: &mut Comparison, random: &mut Random, text: &str, alacritty: &mut Regex, native: &mut RegexSearch) {
         let (screen, terminal) = (comparison.screen, comparison.terminal);
         let bottom = Point::new(terminal.screen_lines() as i32 - 1, last_column(terminal));
         let mut expected = screen.search(alacritty, bottom, true);
@@ -870,11 +836,7 @@ mod tests {
                 let upward = random.one_in(2);
                 let expected = screen.search(alacritty, origin, upward);
                 let actual = native_search(terminal, native, origin, upward);
-                comparison.check(
-                    || format!("pattern {text:?}: search upward={upward} from {origin:?}"),
-                    expected,
-                    actual,
-                );
+                comparison.check(|| format!("pattern {text:?}: search upward={upward} from {origin:?}"), expected, actual);
             }
         }
 
@@ -888,12 +850,10 @@ mod tests {
             }
             ranges.push((start, end));
         }
-        ranges
-            .retain(|&(start, end)| !follows_leading_spacer(terminal, start) && !follows_leading_spacer(terminal, end));
+        ranges.retain(|&(start, end)| !follows_leading_spacer(terminal, start) && !follows_leading_spacer(terminal, end));
         for (start, end) in ranges {
             let expected: Vec<Match> = screen.matches(alacritty, start, end).take(MATCH_LIMIT).collect();
-            let actual: Vec<Match> =
-                Matches::new(terminal, native, start, end, Direction::Right).take(MATCH_LIMIT).collect();
+            let actual: Vec<Match> = Matches::new(terminal, native, start, end, Direction::Right).take(MATCH_LIMIT).collect();
             comparison.check(|| format!("pattern {text:?}: matches from {start:?} to {end:?}"), expected, actual);
         }
 
@@ -915,18 +875,10 @@ mod tests {
             }
             let expected = screen
                 .alacritty()
-                .search_next(
-                    direct_alacritty,
-                    origin.to_term(),
-                    alacritty_direction(direction),
-                    side.to_term(),
-                    max_lines,
-                )
+                .search_next(direct_alacritty, origin.to_term(), alacritty_direction(direction), side.to_term(), max_lines)
                 .map(|found| Point::from_term(*found.start())..=Point::from_term(*found.end()));
             let actual = search_next(terminal, native, origin, direction, side, max_lines);
-            let operation = || {
-                format!("pattern {text:?}: search_next from {origin:?} {direction:?} {side:?} max_lines {max_lines:?}")
-            };
+            let operation = || format!("pattern {text:?}: search_next from {origin:?} {direction:?} {side:?} max_lines {max_lines:?}");
             comparison.check(operation, expected, actual);
         }
     }
@@ -1058,8 +1010,7 @@ mod tests {
     fn wide_characters_cover_both_cells_of_a_match() {
         let terminal = native_terminal(6, 2, "a日本b".as_bytes());
         let mut regex = RegexSearch::new("日本").unwrap();
-        let found: Vec<Match> =
-            Matches::new(&terminal, &mut regex, Point::new(0, 0), Point::new(1, 5), Direction::Right).collect();
+        let found: Vec<Match> = Matches::new(&terminal, &mut regex, Point::new(0, 0), Point::new(1, 5), Direction::Right).collect();
         assert_eq!(found, vec![Point::new(0, 1)..=Point::new(0, 4)]);
     }
 
@@ -1087,7 +1038,7 @@ mod tests {
         let mut text = String::new();
         for _ in 0..12_000 {
             for _ in 0..1 + random.below(12) {
-                text.push_str(random.pick(&WORDS));
+                text.push_str(random.pick::<&str>(&WORDS));
                 text.push(' ');
             }
             text.push_str("\r\n");
@@ -1101,12 +1052,9 @@ mod tests {
             let mut alacritty = Regex::new(pattern).unwrap();
             let mut native = RegexSearch::new(pattern).unwrap();
             let (expected, alacritty_time) = timed(|| screen.matches(&mut alacritty, start, end).count());
-            let (actual, native_time) =
-                timed(|| Matches::new(&terminal, &mut native, start, end, Direction::Right).count());
+            let (actual, native_time) = timed(|| Matches::new(&terminal, &mut native, start, end, Direction::Right).count());
             assert_eq!(expected, actual, "pattern {pattern:?}");
-            println!(
-                "{pattern:>16}: {actual:>7} matches, alacritty {alacritty_time:>10.2?}, native {native_time:>10.2?}"
-            );
+            println!("{pattern:>16}: {actual:>7} matches, alacritty {alacritty_time:>10.2?}, native {native_time:>10.2?}");
         }
     }
 }

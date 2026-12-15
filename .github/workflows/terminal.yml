@@ -12,6 +12,52 @@ permissions:
   contents: read
 
 jobs:
+  format:
+    name: Format
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: terminal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+  msrv:
+    name: Minimum Rust version
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: terminal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Read rust-version from Cargo.toml
+        id: msrv
+        run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: terminal
+          key: msrv
+
+      - name: Check
+        run: cargo check --all-targets --locked
+
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -41,6 +87,7 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.targets }}
+          components: clippy
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
@@ -51,8 +98,11 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y zsh
 
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
       - name: Test
-        run: cargo test
+        run: cargo test --locked
 
       - name: Package macOS app
         if: runner.os == 'macOS' && github.event_name != 'pull_request'

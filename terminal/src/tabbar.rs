@@ -46,11 +46,8 @@ pub fn layout(top: f32, width: f32, height: f32, count: usize, scale: f32, first
     let fits = (((available + gap) / (minimum + gap)).floor() as usize).max(1);
     let (first, visible) = window_of(count, fits, first);
     let shown = count.min(visible);
-    let tab_width = if shown == 0 {
-        0.0
-    } else {
-        ((available - gap * (shown - 1) as f32) / shown as f32).min(240.0 * scale).max(0.0).floor()
-    };
+    let tab_width =
+        if shown == 0 { 0.0 } else { ((available - gap * (shown - 1) as f32) / shown as f32).min(240.0 * scale).max(0.0).floor() };
     let close_size = (pill * 0.6).round();
     let tabs = (0..count)
         .map(|index| {

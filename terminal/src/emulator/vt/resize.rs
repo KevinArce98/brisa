@@ -131,9 +131,8 @@ impl Reflow<'_> {
 
     fn grow_columns(&mut self, reflow: bool, columns: usize) {
         self.columns = columns;
-        let should_reflow = |line: &Line| {
-            reflow && !line.is_empty() && line.len() < columns && line[line.len() - 1].cell.has(Cell::WRAPLINE)
-        };
+        let should_reflow =
+            |line: &Line| reflow && !line.is_empty() && line.len() < columns && line[line.len() - 1].cell.has(Cell::WRAPLINE);
         if self.grid.cursor.input_needs_wrap && reflow {
             self.grid.cursor.input_needs_wrap = false;
             self.grid.cursor.column += 1;

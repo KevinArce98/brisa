@@ -30,9 +30,7 @@ fn expand(pattern: &str, base: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(parent) else { return Vec::new() };
     let mut found: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|candidate| {
-            candidate.file_name().and_then(|file| file.to_str()).is_some_and(|file| wildcard(name, file))
-        })
+        .filter(|candidate| candidate.file_name().and_then(|file| file.to_str()).is_some_and(|file| wildcard(name, file)))
         .collect();
     found.sort();
     found
@@ -62,10 +60,10 @@ pub fn parse_ssh_config(text: &str, base: &Path, depth: usize, visited: &mut Has
         } else if keyword == "include" && depth < 4 {
             for pattern in &words[1..] {
                 for file in expand(pattern, base) {
-                    if visited.insert(file.clone()) {
-                        if let Ok(included) = std::fs::read_to_string(&file) {
-                            parse_ssh_config(&included, base, depth + 1, visited, hosts);
-                        }
+                    if visited.insert(file.clone())
+                        && let Ok(included) = std::fs::read_to_string(&file)
+                    {
+                        parse_ssh_config(&included, base, depth + 1, visited, hosts);
                     }
                 }
             }
@@ -110,10 +108,10 @@ pub fn parse_history(text: &str) -> Vec<String> {
     let mut seen = HashSet::new();
     for line in text.split('\n').rev() {
         let mut command = line;
-        if command.starts_with(": ") {
-            if let Some((_, rest)) = command.split_once(';') {
-                command = rest;
-            }
+        if command.starts_with(": ")
+            && let Some((_, rest)) = command.split_once(';')
+        {
+            command = rest;
         }
         let command = command.trim();
         let timestamp = command.strip_prefix('#').is_some_and(|stamp| !stamp.is_empty() && stamp.bytes().all(|byte| byte.is_ascii_digit()));
@@ -183,7 +181,7 @@ pub fn parse_folders(text: &str, now: u64) -> Vec<PathBuf> {
             (safe && stamp <= now + 60).then_some((stamp, directory))
         })
         .collect();
-    entries.sort_by(|a, b| b.0.cmp(&a.0));
+    entries.sort_by_key(|&(stamp, _)| std::cmp::Reverse(stamp));
     entries.into_iter().take(FOLDER_LIMIT).map(|(_, directory)| PathBuf::from(directory)).collect()
 }
 

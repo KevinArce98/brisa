@@ -150,12 +150,7 @@ impl SavedStyle {
 
     fn sgr(&self) -> String {
         let mut codes = vec!["0".to_string()];
-        codes.extend(
-            Self::SGR_ATTRIBUTES
-                .iter()
-                .filter(|(flag, _)| self.attributes & *flag != 0)
-                .map(|(_, code)| code.to_string()),
-        );
+        codes.extend(Self::SGR_ATTRIBUTES.iter().filter(|(flag, _)| self.attributes & *flag != 0).map(|(_, code)| code.to_string()));
         for (code, color) in [(38, self.foreground), (48, self.background), (58, self.underline_color)] {
             if let Some(color) = color {
                 codes.push(color.sgr(code));

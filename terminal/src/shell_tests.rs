@@ -43,15 +43,19 @@ fn bash_programs() -> &'static [(PathBuf, u32)] {
         if cfg!(windows) {
             return Vec::new();
         }
-        let mut candidates: Vec<PathBuf> =
-            std::env::var_os("PATH").map(|path| std::env::split_paths(&path).map(|directory| directory.join("bash")).collect()).unwrap_or_default();
+        let mut candidates: Vec<PathBuf> = std::env::var_os("PATH")
+            .map(|path| std::env::split_paths(&path).map(|directory| directory.join("bash")).collect())
+            .unwrap_or_default();
         candidates.extend(["/opt/homebrew/bin/bash", "/usr/local/bin/bash", "/bin/bash", "/usr/bin/bash"].map(PathBuf::from));
         let mut seen = HashSet::new();
         candidates
             .into_iter()
             .filter(|program| program.is_file() && seen.insert(program.canonicalize().unwrap_or_else(|_| program.clone())))
             .filter_map(|program| {
-                let output = std::process::Command::new(&program).args(["-c", "echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))"]).output().ok()?;
+                let output = std::process::Command::new(&program)
+                    .args(["-c", "echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))"])
+                    .output()
+                    .ok()?;
                 let version = String::from_utf8_lossy(&output.stdout).trim().parse().ok()?;
                 Some((program, version))
             })
@@ -158,11 +162,8 @@ impl Harness {
         let size = GridSize { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0 };
         let term = Emulator::new(&Settings::default(), size, |_| {});
         let geometry = Geometry { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0, scale: 1.0 };
-        let mut filter = ShellFilter::new(
-            "harness".to_string(),
-            Arc::new(Mutex::new(geometry)),
-            Arc::new(Mutex::new(ImageStore::default())),
-        );
+        let mut filter =
+            ShellFilter::new("harness".to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())));
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink_events = events.clone();
         let sink = Box::new(move |input: &[u8], output: &mut Vec<u8>| {
@@ -175,9 +176,7 @@ impl Harness {
     }
 
     fn wait_for_prompt(&self) -> bool {
-        let ready = wait_until(Duration::from_secs(20), || {
-            self.events.lock().unwrap().contains(&ShellEvent::AtPrompt)
-        });
+        let ready = wait_until(Duration::from_secs(20), || self.events.lock().unwrap().contains(&ShellEvent::AtPrompt));
         ready && (!self.reports_state || self.state().is_some())
     }
 
@@ -195,7 +194,8 @@ impl Harness {
 
     fn finished(&self, count: usize) -> bool {
         wait_until(Duration::from_secs(10), || {
-            self.events.lock().unwrap().iter().filter(|event| matches!(event, ShellEvent::CommandFinished { seconds: Some(_), .. })).count() >= count
+            self.events.lock().unwrap().iter().filter(|event| matches!(event, ShellEvent::CommandFinished { seconds: Some(_), .. })).count()
+                >= count
         })
     }
 
@@ -358,7 +358,12 @@ mod git_filters {
     use std::process::Command;
 
     fn git(repository: &Path, arguments: &[&str]) -> bool {
-        Command::new("git").current_dir(repository).args(arguments).env("GIT_CONFIG_NOSYSTEM", "1").status().is_ok_and(|status| status.success())
+        Command::new("git")
+            .current_dir(repository)
+            .args(arguments)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .is_ok_and(|status| status.success())
     }
 
     fn hostile_repository(name: &str, driver: &str) -> Option<(PathBuf, PathBuf)> {
@@ -490,7 +495,8 @@ print -r -- "branch=$_brisa_git_branch"
             assert!(spanish.contains(expected), "{expected:?} missing in:\n{spanish}");
         }
         let japanese = run("ja").unwrap();
-        for expected in ["warning=%F{red}一致する項目はありません%f", "branch=切り離されたHEAD", "brisa new-window [フォルダ]"] {
+        for expected in ["warning=%F{red}一致する項目はありません%f", "branch=切り離されたHEAD", "brisa new-window [フォルダ]"]
+        {
             assert!(japanese.contains(expected), "{expected:?} missing in:\n{japanese}");
         }
         let chinese = run("zh-Hans").unwrap();
@@ -697,11 +703,8 @@ mod mouse_editing {
         }
         let workspace = temporary("brisa-git");
         let repository = workspace.join("repository");
-        let initialized = std::process::Command::new("/usr/bin/git")
-            .args(["init", "-q"])
-            .arg(&repository)
-            .status()
-            .is_ok_and(|status| status.success());
+        let initialized =
+            std::process::Command::new("/usr/bin/git").args(["init", "-q"]).arg(&repository).status().is_ok_and(|status| status.success());
         if !initialized {
             return;
         }
@@ -1030,7 +1033,13 @@ z nowhere-at-all
         }
         assert!(!english.contains("command not found") && !english.contains("syntax error"), "{english}");
         let spanish = run("es").unwrap();
-        for expected in ["uso: imgcat archivo.png", "imgcat: no se puede leer /no/such/image.png", "branch=HEAD suelto", "brisa new-window [carpeta]", "z: sin coincidencias para:"] {
+        for expected in [
+            "uso: imgcat archivo.png",
+            "imgcat: no se puede leer /no/such/image.png",
+            "branch=HEAD suelto",
+            "brisa new-window [carpeta]",
+            "z: sin coincidencias para:",
+        ] {
             assert!(spanish.contains(expected), "{expected:?} missing in:\n{spanish}");
         }
         let german = run("de").unwrap();
@@ -1054,7 +1063,8 @@ _brisa_mark_prompt
 _brisa_mark_prompt
 printf 'marked:%s\n' "$PS1"
 "#;
-        let output = Command::new(program).args(["-c", script, "bash", RESOURCES]).env_clear().env("PATH", "/usr/bin:/bin").output().unwrap();
+        let output =
+            Command::new(program).args(["-c", script, "bash", RESOURCES]).env_clear().env("PATH", "/usr/bin:/bin").output().unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
         for expected in [
             "default:\\s-\\v\\$ ",
@@ -1121,7 +1131,10 @@ printf 'marked:%s\n' "$PS1"
             }
             assert_eq!(shell.command_texts(), ["echo ready"]);
             let events = shell.events.lock().unwrap();
-            assert!(events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(_) })), "{events:?}");
+            assert!(
+                events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(_) })),
+                "{events:?}"
+            );
         }
     }
 
@@ -1569,7 +1582,8 @@ mod line_editing {
     fn bash_keeps_prompt_frameworks() {
         for (program, _) in bash_programs() {
             for profile in ["starship_precmd() { :; }", "_omp_hook() { :; }", "PROMPT_COMMAND='_omp_hook() { :; }'"] {
-                let shell = Harness::start(Setup { bash: Some((program, profile)), brisa_prompt: true, ..Setup::default() }).expect("prompt");
+                let shell =
+                    Harness::start(Setup { bash: Some((program, profile)), brisa_prompt: true, ..Setup::default() }).expect("prompt");
                 shell.write("echo ready\r");
                 assert!(shell.finished(1));
                 assert!(!shell.screen().contains('❯'), "{} {profile:?}:\n{}", program.display(), shell.screen());

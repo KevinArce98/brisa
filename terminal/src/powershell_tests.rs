@@ -167,11 +167,8 @@ impl Harness {
         let size = GridSize { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0 };
         let term = Emulator::new(&Settings::default(), size, |_| {});
         let geometry = Geometry { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0, scale: 1.0 };
-        let mut filter = ShellFilter::new(
-            "harness".to_string(),
-            Arc::new(Mutex::new(geometry)),
-            Arc::new(Mutex::new(ImageStore::default())),
-        );
+        let mut filter =
+            ShellFilter::new("harness".to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())));
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink_events = events.clone();
         let sink = Box::new(move |input: &[u8], output: &mut Vec<u8>| {
@@ -195,9 +192,7 @@ impl Harness {
     }
 
     fn wait_for_prompt(&self) -> bool {
-        let ready = wait_until(Duration::from_secs(30), || {
-            self.events.lock().unwrap().contains(&ShellEvent::AtPrompt)
-        });
+        let ready = wait_until(Duration::from_secs(30), || self.events.lock().unwrap().contains(&ShellEvent::AtPrompt));
         ready && self.state().is_some()
     }
 
@@ -215,7 +210,8 @@ impl Harness {
 
     fn finished(&self, count: usize) -> bool {
         wait_until(Duration::from_secs(15), || {
-            self.events.lock().unwrap().iter().filter(|event| matches!(event, ShellEvent::CommandFinished { seconds: Some(_), .. })).count() >= count
+            self.events.lock().unwrap().iter().filter(|event| matches!(event, ShellEvent::CommandFinished { seconds: Some(_), .. })).count()
+                >= count
         })
     }
 
@@ -254,12 +250,7 @@ impl Harness {
         if parts.len() != 5 {
             return None;
         }
-        Some(LineState {
-            region: parts[0] == "1",
-            mark: parts[1].parse().ok()?,
-            cursor: parts[2].parse().ok()?,
-            buffer: parts[4].clone(),
-        })
+        Some(LineState { region: parts[0] == "1", mark: parts[1].parse().ok()?, cursor: parts[2].parse().ok()?, buffer: parts[4].clone() })
     }
 
     fn wait_state(&self, condition: impl Fn(&LineState) -> bool) -> Option<LineState> {
@@ -284,7 +275,7 @@ impl Harness {
 
     fn highlighted(&self, row: usize) -> String {
         let term = self.term.lock();
-        let cells: Vec<_> = term.renderable().cells.into_iter().filter(|cell| cell.line.max(0) as usize == row).collect();
+        let cells: Vec<_> = term.renderable().cells.filter(|cell| cell.line == row).collect();
         let normal = cells.last().map(|cell| format!("{:?}", cell.cell.background())).unwrap_or_default();
         cells.iter().filter(|cell| format!("{:?}", cell.cell.background()) != normal).map(|cell| cell.cell.character()).collect()
     }
@@ -427,8 +418,14 @@ mod commands {
         assert!(shell.finished(2), "{}", shell.screen());
         assert_eq!(shell.command_texts(), ["echo ready", "cmd /c exit 3"]);
         let events = shell.events.lock().unwrap();
-        assert!(events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(_) })), "{events:?}");
-        assert!(events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { block: 2, status: 3, seconds: Some(_) })), "{events:?}");
+        assert!(
+            events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(_) })),
+            "{events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { block: 2, status: 3, seconds: Some(_) })),
+            "{events:?}"
+        );
     }
 
     #[test]
@@ -785,7 +782,8 @@ mod prompt {
 
     #[test]
     fn the_brisa_prompt_shows_the_git_branch_and_a_failed_status() {
-        let Some(git) = std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|directory| directory.join("git.exe")).find(|git| git.is_file()))
+        let Some(git) = std::env::var_os("PATH")
+            .and_then(|path| std::env::split_paths(&path).map(|directory| directory.join("git.exe")).find(|git| git.is_file()))
         else {
             return;
         };
@@ -840,7 +838,10 @@ mod jumping {
         shell.run("z nowhere-at-all");
         assert!(wait_until(Duration::from_secs(10), || shell.screen().contains("z: no matches for: nowhere-at-all")), "{}", shell.screen());
         let recorded = std::fs::read_to_string(shell.home.join("dirs")).unwrap();
-        assert!(recorded.lines().any(|line| line.starts_with("4|") && line.ends_with(&*folder("work/brisa").to_string_lossy())), "{recorded}");
+        assert!(
+            recorded.lines().any(|line| line.starts_with("4|") && line.ends_with(&*folder("work/brisa").to_string_lossy())),
+            "{recorded}"
+        );
     }
 }
 
@@ -851,7 +852,9 @@ mod messages {
         let program = powershell()?;
         let output = std::process::Command::new(program)
             .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
-            .arg(format!("{POWERSHELL_INTEGRATION}; imgcat; imgcat C:\\no\\such\\image.png; z nowhere-at-all; brisa --help; brisa run make test"))
+            .arg(format!(
+                "{POWERSHELL_INTEGRATION}; imgcat; imgcat C:\\no\\such\\image.png; z nowhere-at-all; brisa --help; brisa run make test"
+            ))
             .env("BRISA_LANGUAGE", language)
             .env("BRISA_POWERSHELL", SCRIPT.replace('/', "\\"))
             .env("BRISA_DIRS_FILE", "C:\\no\\such\\dirs")

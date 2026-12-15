@@ -59,11 +59,7 @@ impl App {
     }
 
     pub(super) fn settings_theme(&self) -> crate::config::Theme {
-        let dark = self
-            .settings
-            .as_ref()
-            .and_then(|settings| settings.window.theme())
-            .is_none_or(|theme| theme == WindowTheme::Dark);
+        let dark = self.settings.as_ref().and_then(|settings| settings.window.theme()).is_none_or(|theme| theme == WindowTheme::Dark);
         self.config.theme_for_appearance(dark)
     }
 
@@ -100,14 +96,8 @@ impl App {
         let size = settings.window.inner_size();
         let scale = settings.window.scale_factor() as f32;
         let cell = settings.cell;
-        let style = form::Style {
-            theme: &theme,
-            cell,
-            scale,
-            top: settings.titlebar,
-            width: size.width as f32,
-            height: size.height as f32,
-        };
+        let style =
+            form::Style { theme: &theme, cell, scale, top: settings.titlebar, width: size.width as f32, height: size.height as f32 };
         let mut chrome = Layer::default();
         let mut body = Layer::default();
         let editing = settings.editing.as_ref().map(|(key, text)| (key, text.as_str()));
@@ -120,7 +110,15 @@ impl App {
             let width = crate::frame::text_width(title, cell);
             chrome.rects.insert(
                 0,
-                frame::Rect { x: 0.0, y: 0.0, width: size.width as f32, height: settings.titlebar, color: theme.background, alpha: 1.0, radius: 0.0 },
+                frame::Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: size.width as f32,
+                    height: settings.titlebar,
+                    color: theme.background,
+                    alpha: 1.0,
+                    radius: 0.0,
+                },
             );
             chrome.labels.push(crate::render::Label {
                 x: ((size.width as f32 - width) / 2.0).round(),
@@ -133,10 +131,8 @@ impl App {
         }
         let mut overlay = Layer::default();
         let bounds = crate::layout::Rect::new(0.0, 0.0, size.width as f32, size.height as f32);
-        settings.popup_geometry = settings
-            .popup
-            .as_ref()
-            .map(|popup| window::popup_overlay(&theme, cell, scale, bounds, popup, settings.cursor, &mut overlay));
+        settings.popup_geometry =
+            settings.popup.as_ref().map(|popup| window::popup_overlay(&theme, cell, scale, bounds, popup, settings.cursor, &mut overlay));
         let scene = Scene { background: theme.background, panes: Vec::new(), chrome, body, overlay };
         self.fonts.family = self.fonts.resolved(&self.config.font_family);
         settings.renderer.render(gpu, &mut self.fonts, &scene, cell);
@@ -168,7 +164,7 @@ impl App {
                 self.rebuild_menu();
             }
             settings::Effect::Font => {
-                    let ids: Vec<WindowId> = self.windows.keys().copied().collect();
+                let ids: Vec<WindowId> = self.windows.keys().copied().collect();
                 for id in ids {
                     if let Some(window) = self.windows.get_mut(&id) {
                         window.renderer.clear_text();
@@ -233,7 +229,10 @@ impl App {
         let (x, y) = settings.cursor;
         settings.window.request_redraw();
         if settings.popup.is_some() {
-            let hit = settings.popup_geometry.as_ref().map(|geometry| (window::popup_contains(geometry, x, y), window::popup_hit(geometry, x, y)));
+            let hit = settings
+                .popup_geometry
+                .as_ref()
+                .map(|geometry| (window::popup_contains(geometry, x, y), window::popup_hit(geometry, x, y)));
             match hit {
                 Some((_, Some((depth, index, swatch)))) => {
                     let outcome = settings.popup.as_mut().map(|popup| popup.press(depth, index, swatch));

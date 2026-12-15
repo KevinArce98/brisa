@@ -156,20 +156,10 @@ impl RowBuilder {
                 self.open = None;
                 return;
             }
-            self.row.segments.push(Segment {
-                column,
-                cells: 1,
-                ascii: true,
-                spans: vec![Span { text: text(), color, bold, italic }],
-            });
+            self.row.segments.push(Segment { column, cells: 1, ascii: true, spans: vec![Span { text: text(), color, bold, italic }] });
             self.open = Some(self.row.segments.len() - 1);
         } else {
-            self.row.segments.push(Segment {
-                column,
-                cells: width,
-                ascii: false,
-                spans: vec![Span { text: text(), color, bold, italic }],
-            });
+            self.row.segments.push(Segment { column, cells: width, ascii: false, spans: vec![Span { text: text(), color, bold, italic }] });
             self.open = None;
         }
     }
@@ -194,11 +184,14 @@ impl RowBuilder {
 }
 
 fn push_background(rects: &mut Vec<Rect>, x: f32, y: f32, width: f32, height: f32, color: Rgb) {
-    if let Some(last) = rects.last_mut() {
-        if last.y == y && last.height == height && last.color == color && (last.x + last.width - x).abs() < 0.01 {
-            last.width += width;
-            return;
-        }
+    if let Some(last) = rects.last_mut()
+        && last.y == y
+        && last.height == height
+        && last.color == color
+        && (last.x + last.width - x).abs() < 0.01
+    {
+        last.width += width;
+        return;
     }
     rects.push(Rect { x, y, width, height, color, alpha: 1.0, radius: 0.0 });
 }
@@ -345,11 +338,11 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
         let x = left + column as f32 * cell.width;
         let y = top + line as f32 * cell.height;
         let cell_width = cell.width * width as f32;
-        if let Some((id, row)) = grid_cell.hyperlink().and_then(|link| parse_image_uri(link.uri())) {
-            if last_tile != Some((line, id, row)) {
-                last_tile = Some((line, id, row));
-                cached.images.push(ImageTile { id, row, x, y });
-            }
+        if let Some((id, row)) = grid_cell.hyperlink().and_then(|link| parse_image_uri(link.uri()))
+            && last_tile != Some((line, id, row))
+        {
+            last_tile = Some((line, id, row));
+            cached.images.push(ImageTile { id, row, x, y });
         }
         if background != theme.background {
             push_background(&mut cached.backgrounds, x, y, cell_width, cell.height, background);
@@ -359,7 +352,15 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
             let top = y + cell.height - thickness * 2.0;
             cached.decorations.push(Rect { x, y: top, width: cell_width, height: thickness, color, alpha: 1.0, radius: 0.0 });
             if grid_cell.double_underline() {
-                cached.decorations.push(Rect { x, y: top - thickness * 2.0, width: cell_width, height: thickness, color, alpha: 1.0, radius: 0.0 });
+                cached.decorations.push(Rect {
+                    x,
+                    y: top - thickness * 2.0,
+                    width: cell_width,
+                    height: thickness,
+                    color,
+                    alpha: 1.0,
+                    radius: 0.0,
+                });
             }
         }
         if grid_cell.strikeout() {
@@ -386,11 +387,11 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
         let gutter = (input.scale * 2.0).round().max(1.0);
         let x = input.origin.0 + (input.padding - (input.scale * 5.0).round()).max(1.0);
         for (line, kind) in blocks::classify_for(term, input.shell, first_line, last_line) {
-            if let RowKind::Output(block) = kind {
-                if input.shell.failed(block) {
-                    let y = top + (line + offset as i32) as f32 * cell.height;
-                    rects.push(Rect { x, y, width: gutter, height: cell.height, color: theme.ansi[1], alpha: 1.0, radius: 0.0 });
-                }
+            if let RowKind::Output(block) = kind
+                && input.shell.failed(block)
+            {
+                let y = top + (line + offset as i32) as f32 * cell.height;
+                rects.push(Rect { x, y, width: gutter, height: cell.height, color: theme.ansi[1], alpha: 1.0, radius: 0.0 });
             }
         }
     }
@@ -402,12 +403,30 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
         let shape = if input.focused { cursor_shape } else { CursorShape::HollowBlock };
         match shape {
             CursorShape::Beam => rects.push(Rect { x, y, width: bar, height: cell.height, color, alpha: 1.0, radius: 0.0 }),
-            CursorShape::Underline => rects.push(Rect { x, y: y + cell.height - bar, width: cell.width, height: bar, color, alpha: 1.0, radius: 0.0 }),
+            CursorShape::Underline => {
+                rects.push(Rect { x, y: y + cell.height - bar, width: cell.width, height: bar, color, alpha: 1.0, radius: 0.0 })
+            }
             CursorShape::HollowBlock => {
                 rects.push(Rect { x, y, width: cell.width, height: thickness, color, alpha: 1.0, radius: 0.0 });
-                rects.push(Rect { x, y: y + cell.height - thickness, width: cell.width, height: thickness, color, alpha: 1.0, radius: 0.0 });
+                rects.push(Rect {
+                    x,
+                    y: y + cell.height - thickness,
+                    width: cell.width,
+                    height: thickness,
+                    color,
+                    alpha: 1.0,
+                    radius: 0.0,
+                });
                 rects.push(Rect { x, y, width: thickness, height: cell.height, color, alpha: 1.0, radius: 0.0 });
-                rects.push(Rect { x: x + cell.width - thickness, y, width: thickness, height: cell.height, color, alpha: 1.0, radius: 0.0 });
+                rects.push(Rect {
+                    x: x + cell.width - thickness,
+                    y,
+                    width: thickness,
+                    height: cell.height,
+                    color,
+                    alpha: 1.0,
+                    radius: 0.0,
+                });
             }
             CursorShape::Block | CursorShape::Hidden => {}
         }
@@ -467,8 +486,24 @@ mod tests {
 
     fn random_bytes(seed: &mut u64) -> Vec<u8> {
         const PIECES: [&str; 18] = [
-            "word ", "\x1b[31mred\x1b[0m ", "\x1b[1;4mbold\x1b[0m", "日本", "e\u{301}", "\r\n", "\n", "\r", "\x1b[2;5H", "\x1b[K",
-            "\x1b[2J", "\x1b[3;6r", "\x1b[r", "\x1bM", "\x1b[2L", "\x1b[?25l", "\x1b[?25h", "\x1b[44m  \x1b[0m",
+            "word ",
+            "\x1b[31mred\x1b[0m ",
+            "\x1b[1;4mbold\x1b[0m",
+            "日本",
+            "e\u{301}",
+            "\r\n",
+            "\n",
+            "\r",
+            "\x1b[2;5H",
+            "\x1b[K",
+            "\x1b[2J",
+            "\x1b[3;6r",
+            "\x1b[r",
+            "\x1bM",
+            "\x1b[2L",
+            "\x1b[?25l",
+            "\x1b[?25h",
+            "\x1b[44m  \x1b[0m",
         ];
         let mut output = Vec::new();
         for _ in 0..1 + *seed % 12 {

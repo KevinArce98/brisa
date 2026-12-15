@@ -145,7 +145,11 @@ pub fn tree(snapshot: &Snapshot) -> TreeUpdate {
 }
 
 pub fn announcement(language: Language, status: i32, failed: bool, last_line: Option<&str>) -> String {
-    let head = if failed { language.tr_with("Command failed, code {status}", &[("status", &status)]) } else { language.tr("Command finished").to_string() };
+    let head = if failed {
+        language.tr_with("Command failed, code {status}", &[("status", &status)])
+    } else {
+        language.tr("Command finished").to_string()
+    };
     match last_line.map(str::trim).filter(|line| !line.is_empty()) {
         Some(line) => format!("{head}. {line}"),
         None => head,

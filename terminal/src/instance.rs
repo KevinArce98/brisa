@@ -196,7 +196,12 @@ fn register_now(language: Language) {
         vec![r"HKCU\Software\Classes\Directory\shell\Brisa\command".into(), "/ve".into(), "/d".into(), format!("{quoted} \"%1\"")],
         vec![r"HKCU\Software\Classes\Directory\Background\shell\Brisa".into(), "/ve".into(), "/d".into(), label.into()],
         vec![r"HKCU\Software\Classes\Directory\Background\shell\Brisa".into(), "/v".into(), "Icon".into(), "/d".into(), quoted.clone()],
-        vec![r"HKCU\Software\Classes\Directory\Background\shell\Brisa\command".into(), "/ve".into(), "/d".into(), format!("{quoted} \"%V\"")],
+        vec![
+            r"HKCU\Software\Classes\Directory\Background\shell\Brisa\command".into(),
+            "/ve".into(),
+            "/d".into(),
+            format!("{quoted} \"%V\""),
+        ],
     ];
     let mut done = true;
     for entry in entries {

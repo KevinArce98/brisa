@@ -289,10 +289,8 @@ impl Parser {
             Err(error) => {
                 let valid = error.valid_up_to();
                 if valid > 0 {
-                    let character = std::str::from_utf8(&self.partial_utf8[..valid])
-                        .ok()
-                        .and_then(|text| text.chars().next())
-                        .unwrap_or('\u{fffd}');
+                    let character =
+                        std::str::from_utf8(&self.partial_utf8[..valid]).ok().and_then(|text| text.chars().next()).unwrap_or('\u{fffd}');
                     performer.print(character);
                     self.partial_utf8_len = 0;
                     return character.len_utf8() - old;

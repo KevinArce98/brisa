@@ -40,32 +40,14 @@ pub fn parse(bytes: &[u8], name: &str, extension: &str) -> Option<Theme> {
     if extension == "yaml" || extension == "yml" {
         return parse_base16(text, name);
     }
-    parse_ghostty(text, name)
-        .or_else(|| parse_base16(text, name))
-        .or_else(|| parse_iterm(text, name))
+    parse_ghostty(text, name).or_else(|| parse_base16(text, name)).or_else(|| parse_iterm(text, name))
 }
 
 pub fn parse_brisa(fields: &Map<String, Value>, fallback_name: &str) -> Option<Theme> {
     let field = |key: &str| fields.get(key).and_then(Value::as_str).and_then(color);
-    let ansi: Vec<Rgb> = fields
-        .get("ansi")?
-        .as_array()?
-        .iter()
-        .filter_map(|value| value.as_str().and_then(color))
-        .collect();
-    let name = fields
-        .get("name")
-        .and_then(Value::as_str)
-        .filter(|name| !name.is_empty())
-        .unwrap_or(fallback_name);
-    Some(with_fallbacks(
-        name,
-        field("background")?,
-        field("foreground")?,
-        field("cursor"),
-        field("selection"),
-        ansi.try_into().ok()?,
-    ))
+    let ansi: Vec<Rgb> = fields.get("ansi")?.as_array()?.iter().filter_map(|value| value.as_str().and_then(color)).collect();
+    let name = fields.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()).unwrap_or(fallback_name);
+    Some(with_fallbacks(name, field("background")?, field("foreground")?, field("cursor"), field("selection"), ansi.try_into().ok()?))
 }
 
 pub fn parse_iterm(text: &str, name: &str) -> Option<Theme> {
@@ -150,9 +132,7 @@ pub fn parse_base16(text: &str, name: &str) -> Option<Theme> {
             values.insert(key, rgb);
         }
     }
-    let base: Vec<Rgb> = (0..16)
-        .map(|index| values.get(&format!("base0{index:x}")).copied())
-        .collect::<Option<_>>()?;
+    let base: Vec<Rgb> = (0..16).map(|index| values.get(&format!("base0{index:x}")).copied()).collect::<Option<_>>()?;
     Some(Theme {
         name: scheme.filter(|scheme| !scheme.is_empty()).unwrap_or(name).to_string(),
         background: base[0],
@@ -163,14 +143,7 @@ pub fn parse_base16(text: &str, name: &str) -> Option<Theme> {
     })
 }
 
-fn with_fallbacks(
-    name: &str,
-    background: Rgb,
-    foreground: Rgb,
-    cursor: Option<Rgb>,
-    selection: Option<Rgb>,
-    ansi: [Rgb; 16],
-) -> Theme {
+fn with_fallbacks(name: &str, background: Rgb, foreground: Rgb, cursor: Option<Rgb>, selection: Option<Rgb>, ansi: [Rgb; 16]) -> Theme {
     Theme {
         name: name.to_string(),
         background,
@@ -381,8 +354,7 @@ mod tests {
     }
 
     fn ghostty_text() -> String {
-        let mut text =
-            "background = 101010\nforeground = #eeeeee\ncursor-color = #ff0000\nselection-background = 333333\n".to_string();
+        let mut text = "background = 101010\nforeground = #eeeeee\ncursor-color = #ff0000\nselection-background = 333333\n".to_string();
         for index in 0..16 {
             text += &format!("palette = {index}=#0000{index:02x}\n");
         }
@@ -398,8 +370,7 @@ mod tests {
     }
 
     fn iterm_text() -> String {
-        let mut colors: Vec<(String, f64)> =
-            (0..16).map(|index| (format!("Ansi {index} Color"), index as f64 / 15.0)).collect();
+        let mut colors: Vec<(String, f64)> = (0..16).map(|index| (format!("Ansi {index} Color"), index as f64 / 15.0)).collect();
         colors.push(("Background Color".to_string(), 0.0));
         colors.push(("Foreground Color".to_string(), 1.0));
         let mut text = concat!(
@@ -444,9 +415,7 @@ mod tests {
 
     #[test]
     fn ghostty_fallbacks_and_incomplete_palette() {
-        let text = ghostty_text()
-            .replace("cursor-color = #ff0000\n", "")
-            .replace("selection-background", "# selection-background");
+        let text = ghostty_text().replace("cursor-color = #ff0000\n", "").replace("selection-background", "# selection-background");
         let theme = parse_ghostty(&text, "Ghost").unwrap();
         assert_eq!(theme.cursor, theme.foreground);
         assert_eq!(theme.selection, theme.ansi[8]);

@@ -68,10 +68,17 @@ extern "C-unwind" fn should_reopen(_this: *mut AnyObject, _selector: Sel, _appli
     Bool::YES
 }
 
-extern "C-unwind" fn open_in_brisa(_this: *mut AnyObject, _selector: Sel, pasteboard: *mut AnyObject, _data: *mut AnyObject, _error: *mut *mut AnyObject) {
+extern "C-unwind" fn open_in_brisa(
+    _this: *mut AnyObject,
+    _selector: Sel,
+    pasteboard: *mut AnyObject,
+    _data: *mut AnyObject,
+    _error: *mut *mut AnyObject,
+) {
     let (Some(url_class), Some(array_class)) = (class(c"NSURL"), class(c"NSArray")) else { return };
     let classes: *mut AnyObject = unsafe { msg_send![array_class, arrayWithObject: url_class] };
-    let objects: *mut AnyObject = unsafe { msg_send![pasteboard, readObjectsForClasses: classes, options: std::ptr::null_mut::<AnyObject>()] };
+    let objects: *mut AnyObject =
+        unsafe { msg_send![pasteboard, readObjectsForClasses: classes, options: std::ptr::null_mut::<AnyObject>()] };
     let urls: Vec<String> = url_strings(objects).into_iter().filter(|url| url.starts_with("file://")).collect();
     if !urls.is_empty() {
         send(UserEvent::Open(urls));
@@ -132,7 +139,9 @@ pub fn dock_progress(progress: Option<Progress>) {
         let _: () = unsafe { msg_send![application, setApplicationIconImage: std::ptr::null_mut::<AnyObject>()] };
         return;
     };
-    let (Some(image_class), Some(color_class), Some(path_class)) = (class(c"NSImage"), class(c"NSColor"), class(c"NSBezierPath")) else { return };
+    let (Some(image_class), Some(color_class), Some(path_class)) = (class(c"NSImage"), class(c"NSColor"), class(c"NSBezierPath")) else {
+        return;
+    };
     let side = 128.0;
     static ORIGINAL: OnceLock<usize> = OnceLock::new();
     let base = *ORIGINAL.get_or_init(|| {
@@ -159,7 +168,8 @@ pub fn dock_progress(progress: Option<Progress>) {
         Some(percent) => width * f64::from(percent) / 100.0,
         None => width,
     };
-    let fill = NSRect::new(NSPoint::new(track.origin.x + inset, track.origin.y + inset), NSSize::new(filled, track.size.height - inset * 2.0));
+    let fill =
+        NSRect::new(NSPoint::new(track.origin.x + inset, track.origin.y + inset), NSSize::new(filled, track.size.height - inset * 2.0));
     let radius = track.size.height / 2.0;
     unsafe {
         let _: () = msg_send![image, lockFocus];

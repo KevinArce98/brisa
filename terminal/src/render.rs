@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use bytemuck::{Pod, Zeroable};
 use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit, fontdb};
 use glyphon::{
-    Attrs, Buffer, Cache, Color as TextColor, ColorMode, Family, FontSystem, Metrics, Resolution, Shaping, Style,
-    SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport, Weight, Wrap,
+    Attrs, Buffer, Cache, Color as TextColor, ColorMode, Family, FontSystem, Metrics, Resolution, Shaping, Style, SwashCache, TextArea,
+    TextAtlas, TextBounds, TextRenderer, Viewport, Weight, Wrap,
 };
 use wgpu::util::DeviceExt;
 use winit::window::Window;
@@ -73,14 +73,7 @@ impl Fonts {
             system.db_mut().load_font_data(data.to_vec());
         }
         let family = Self::resolve(&system, requested);
-        Self {
-            system,
-            swash: SwashCache::new(),
-            family,
-            measured: HashMap::new(),
-            families: OnceCell::new(),
-            bold_faces: HashMap::new(),
-        }
+        Self { system, swash: SwashCache::new(), family, measured: HashMap::new(), families: OnceCell::new(), bold_faces: HashMap::new() }
     }
 
     pub fn lacks_bold(&mut self) -> bool {
@@ -94,9 +87,10 @@ impl Fonts {
 
     fn drawn_by_family(&self, buffer: &Buffer) -> bool {
         let db = self.system.db();
-        buffer.layout_runs().flat_map(|run| run.glyphs.iter()).all(|glyph| {
-            db.face(glyph.font_id).is_some_and(|face| face.families.iter().any(|(name, _)| *name == self.family))
-        })
+        buffer
+            .layout_runs()
+            .flat_map(|run| run.glyphs.iter())
+            .all(|glyph| db.face(glyph.font_id).is_some_and(|face| face.families.iter().any(|(name, _)| *name == self.family)))
     }
 
     fn available(system: &FontSystem, wanted: &str) -> bool {
@@ -167,12 +161,8 @@ impl Fonts {
         let attrs = Attrs::new().family(Family::Name(&self.family));
         buffer.set_text(sample, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.system, false);
-        let width = buffer
-            .layout_runs()
-            .next()
-            .map(|run| run.line_w / sample.len() as f32)
-            .filter(|width| *width > 0.0)
-            .unwrap_or(font_size * 0.6);
+        let width =
+            buffer.layout_runs().next().map(|run| run.line_w / sample.len() as f32).filter(|width| *width > 0.0).unwrap_or(font_size * 0.6);
         CellMetrics { width, height: line_height, font_size }
     }
 }
@@ -325,10 +315,8 @@ impl Gpu {
             })
             .await
             .map_err(|error| format!("no graphics adapter: {error}"))?;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
-            .await
-            .map_err(|error| format!("no graphics device: {error}"))?;
+        let (device, queue) =
+            adapter.request_device(&wgpu::DeviceDescriptor::default()).await.map_err(|error| format!("no graphics device: {error}"))?;
         let capabilities = surface.get_capabilities(&adapter);
         let format = capabilities
             .formats
@@ -343,11 +331,7 @@ impl Gpu {
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
                 count: None,
             }],
         });
@@ -632,10 +616,11 @@ fn shape_label(fonts: &mut Fonts, label: &Label, cell: CellMetrics) -> ShapedLab
     buffer.set_wrap(Wrap::None);
     buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)));
     buffer.set_size(Some(label.width.max(1.0)), Some(cell.height));
-    let attrs = fonts
-        .attrs()
-        .color(TextColor::rgb(label.color.r, label.color.g, label.color.b))
-        .weight(if label.bold && !synthetic_bold { Weight::BOLD } else { Weight::NORMAL });
+    let attrs = fonts.attrs().color(TextColor::rgb(label.color.r, label.color.g, label.color.b)).weight(if label.bold && !synthetic_bold {
+        Weight::BOLD
+    } else {
+        Weight::NORMAL
+    });
     buffer.set_text(&label.text, &attrs, Shaping::Advanced, None);
     buffer.shape_until_scroll(&mut fonts.system, false);
     let overstrike = label.bold && synthetic_bold && fonts.drawn_by_family(&buffer);
@@ -656,9 +641,7 @@ impl WindowRenderer {
             .find(|mode| wants_transparency && capabilities.alpha_modes.contains(mode))
             .unwrap_or(capabilities.alpha_modes[0]);
         let premultiplied = alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied;
-        let opacity = if alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied
-            || alpha_mode == wgpu::CompositeAlphaMode::PostMultiplied
-        {
+        let opacity = if alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied || alpha_mode == wgpu::CompositeAlphaMode::PostMultiplied {
             opacity
         } else {
             1.0
@@ -745,27 +728,14 @@ impl WindowRenderer {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: if gpu.format.is_srgb() {
-                wgpu::TextureFormat::Rgba8UnormSrgb
-            } else {
-                wgpu::TextureFormat::Rgba8Unorm
-            },
+            format: if gpu.format.is_srgb() { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm },
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
+            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             &image.rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * image.width),
-                rows_per_image: Some(image.height),
-            },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * image.width), rows_per_image: Some(image.height) },
             size,
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -810,7 +780,8 @@ impl WindowRenderer {
         self.panes.retain(|id, _| scene.panes.iter().any(|pane| pane.id == *id));
         for pane in &scene.panes {
             let cell = pane.cell;
-            let cache = self.panes.entry(pane.id).or_insert_with(|| PaneCache { metrics: cell, family: fonts.family.clone(), rows: Vec::new() });
+            let cache =
+                self.panes.entry(pane.id).or_insert_with(|| PaneCache { metrics: cell, family: fonts.family.clone(), rows: Vec::new() });
             if cache.metrics != cell || cache.family != fonts.family {
                 cache.metrics = cell;
                 cache.family = fonts.family.clone();
@@ -865,10 +836,7 @@ impl WindowRenderer {
                         position: [tile.x, tile.y],
                         size: [total_width.min(pane.clip.right() - tile.x).max(0.0), height],
                         uv_origin: [0.0, top / total_height],
-                        uv_size: [
-                            (pane.clip.right() - tile.x).clamp(0.0, total_width) / total_width,
-                            height / total_height,
-                        ],
+                        uv_size: [(pane.clip.right() - tile.x).clamp(0.0, total_width) / total_width, height / total_height],
                     },
                 ));
             }
@@ -938,13 +906,8 @@ impl WindowRenderer {
             color: self.color(rect.color, rect.alpha),
             radius: rect.radius,
         };
-        let mut instances: Vec<RectInstance> = scene
-            .panes
-            .iter()
-            .flat_map(|pane| pane.frame.rects.iter())
-            .chain(&scene.chrome.rects)
-            .map(instance)
-            .collect();
+        let mut instances: Vec<RectInstance> =
+            scene.panes.iter().flat_map(|pane| pane.frame.rects.iter()).chain(&scene.chrome.rects).map(instance).collect();
         let chrome_count = instances.len() as u32;
         instances.extend(scene.body.rects.iter().map(instance));
         let base_count = instances.len() as u32;
@@ -1003,17 +966,10 @@ impl WindowRenderer {
         for layer in [&scene.chrome, &scene.body] {
             areas.extend(layer.labels.iter().flat_map(|label| label_areas(label, layer.clip)));
         }
-        let overlay_areas: Vec<TextArea> =
-            scene.overlay.labels.iter().flat_map(|label| label_areas(label, scene.overlay.clip)).collect();
-        if let Err(error) = self.text.prepare(
-            &gpu.device,
-            &gpu.queue,
-            &mut fonts.system,
-            &mut self.atlas,
-            &self.viewport,
-            areas,
-            &mut fonts.swash,
-        ) {
+        let overlay_areas: Vec<TextArea> = scene.overlay.labels.iter().flat_map(|label| label_areas(label, scene.overlay.clip)).collect();
+        if let Err(error) =
+            self.text.prepare(&gpu.device, &gpu.queue, &mut fonts.system, &mut self.atlas, &self.viewport, areas, &mut fonts.swash)
+        {
             eprintln!("brisa: {error}");
         }
         if let Err(error) = self.overlay_text.prepare(
@@ -1029,9 +985,7 @@ impl WindowRenderer {
         }
 
         let view = frame_texture.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("brisa frame") });
+        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("brisa frame") });
         {
             let [r, g, b, a] = self.color(scene.background, self.opacity);
             let clear = if self.premultiplied {
@@ -1102,7 +1056,6 @@ impl WindowRenderer {
         self.atlas.trim();
     }
 }
-
 
 #[cfg(test)]
 mod tests {

@@ -16,36 +16,36 @@ mod input;
 mod instance;
 mod keymap;
 mod layout;
+mod links;
+#[cfg(target_os = "macos")]
+mod macos;
 mod menu;
 #[cfg(target_os = "macos")]
 mod menubar;
 mod menus;
 mod notify;
-mod palette;
-mod links;
-#[cfg(target_os = "macos")]
-mod macos;
 mod opener;
+mod palette;
 mod pane;
 mod paste;
 mod popup;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod portal;
+#[cfg(all(test, windows))]
+mod powershell_tests;
 mod progress;
 mod quick;
 mod render;
 mod requests;
+mod saved_screen;
 mod search;
 mod secure;
-mod saved_screen;
 mod session;
 mod settings;
 mod shell;
 mod shell_stream;
 #[cfg(all(test, unix))]
 mod shell_tests;
-#[cfg(all(test, windows))]
-mod powershell_tests;
 mod sources;
 mod tabbar;
 mod terminal;

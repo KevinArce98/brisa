@@ -71,12 +71,7 @@ pub struct Chord {
 impl Chord {
     pub fn from_modifiers(modifiers: &Modifiers) -> Self {
         let state = modifiers.state();
-        Self {
-            primary: state.super_key(),
-            ctrl: state.control_key(),
-            alt: state.alt_key(),
-            shift: state.shift_key(),
-        }
+        Self { primary: state.super_key(), ctrl: state.control_key(), alt: state.alt_key(), shift: state.shift_key() }
     }
 }
 
@@ -95,11 +90,7 @@ pub fn key_name(event: &KeyEvent) -> Option<KeyName> {
 }
 
 pub fn text_of(event: &KeyEvent) -> Option<String> {
-    event
-        .text
-        .as_deref()
-        .filter(|text| !text.is_empty() && text.chars().all(|character| !character.is_control()))
-        .map(str::to_string)
+    event.text.as_deref().filter(|text| !text.is_empty() && text.chars().all(|character| !character.is_control())).map(str::to_string)
 }
 
 pub fn palette_key(event: &KeyEvent, chord: Chord) -> Option<crate::palette::Key> {
@@ -199,19 +190,11 @@ fn cursor_key(letter: char, parameter: u8, mode: Mode) -> Vec<u8> {
 }
 
 fn tilde_key(number: u8, parameter: u8) -> Vec<u8> {
-    if parameter > 1 {
-        format!("\x1b[{number};{parameter}~").into_bytes()
-    } else {
-        format!("\x1b[{number}~").into_bytes()
-    }
+    if parameter > 1 { format!("\x1b[{number};{parameter}~").into_bytes() } else { format!("\x1b[{number}~").into_bytes() }
 }
 
 fn function_key(letter: char, parameter: u8) -> Vec<u8> {
-    if parameter > 1 {
-        format!("\x1b[1;{parameter}{letter}").into_bytes()
-    } else {
-        format!("\x1bO{letter}").into_bytes()
-    }
+    if parameter > 1 { format!("\x1b[1;{parameter}{letter}").into_bytes() } else { format!("\x1bO{letter}").into_bytes() }
 }
 
 pub fn control_code(character: char) -> Option<u8> {
@@ -229,11 +212,7 @@ pub fn control_code(character: char) -> Option<u8> {
 }
 
 fn csi_u(code: u32, parameter: u8) -> Vec<u8> {
-    if parameter > 1 {
-        format!("\x1b[{code};{parameter}u").into_bytes()
-    } else {
-        format!("\x1b[{code}u").into_bytes()
-    }
+    if parameter > 1 { format!("\x1b[{code};{parameter}u").into_bytes() } else { format!("\x1b[{code}u").into_bytes() }
 }
 
 fn kitty_named_key(named: &NamedKey, parameter: u8, ctrl_or_meta: bool) -> Option<Vec<u8>> {
@@ -271,10 +250,8 @@ pub fn encode_key(event: &KeyEvent, chord: Chord, meta: bool, mode: Mode) -> Opt
     let kitty = mode.kitty_keys();
     let alt_gr = cfg!(windows) && chord.ctrl && chord.alt;
     if let Key::Named(named) = &event.logical_key {
-        if kitty {
-            if let Some(bytes) = kitty_named_key(named, parameter, chord.ctrl || meta) {
-                return Some(bytes);
-            }
+        if kitty && let Some(bytes) = kitty_named_key(named, parameter, chord.ctrl || meta) {
+            return Some(bytes);
         }
         let bytes = match named {
             NamedKey::Enter => Some(with_meta(meta, b"\r".to_vec())),
@@ -314,18 +291,21 @@ pub fn encode_key(event: &KeyEvent, chord: Chord, meta: bool, mode: Mode) -> Opt
         }
     }
 
-    if kitty && (chord.ctrl || meta) && !alt_gr {
-        if let Key::Character(base) = event.key_without_modifiers() {
-            return kitty_character_key(&base, parameter);
-        }
+    if kitty
+        && (chord.ctrl || meta)
+        && !alt_gr
+        && let Key::Character(base) = event.key_without_modifiers()
+    {
+        return kitty_character_key(&base, parameter);
     }
 
-    if chord.ctrl && !alt_gr {
-        if let Key::Character(base) = event.key_without_modifiers() {
-            let character = base.chars().next()?.to_ascii_lowercase();
-            if let Some(code) = control_code(character) {
-                return Some(with_meta(meta, vec![code]));
-            }
+    if chord.ctrl
+        && !alt_gr
+        && let Key::Character(base) = event.key_without_modifiers()
+    {
+        let character = base.chars().next()?.to_ascii_lowercase();
+        if let Some(code) = control_code(character) {
+            return Some(with_meta(meta, vec![code]));
         }
     }
 

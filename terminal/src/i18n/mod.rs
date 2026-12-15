@@ -125,7 +125,8 @@ impl Language {
         while let Some(start) = rest.find('{') {
             text.push_str(&rest[..start]);
             let after = &rest[start + 1..];
-            let value = after.find('}').and_then(|end| values.iter().find(|(name, _)| *name == &after[..end]).map(|(_, value)| (end, value)));
+            let value =
+                after.find('}').and_then(|end| values.iter().find(|(name, _)| *name == &after[..end]).map(|(_, value)| (end, value)));
             match value {
                 Some((end, value)) => {
                     text.push_str(&value.to_string());
@@ -149,7 +150,11 @@ mod tests {
     use std::path::Path;
 
     fn placeholders(text: &str) -> BTreeSet<&str> {
-        text.split('{').skip(1).filter_map(|piece| piece.split_once('}').map(|(name, _)| name)).filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).collect()
+        text.split('{')
+            .skip(1)
+            .filter_map(|piece| piece.split_once('}').map(|(name, _)| name))
+            .filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+            .collect()
     }
 
     fn literal_after(source: &str) -> Option<String> {
@@ -181,7 +186,9 @@ mod tests {
             let path = entry.path();
             if path.is_dir() {
                 keys_in(&path, keys);
-            } else if path.extension().is_some_and(|extension| extension == "rs") && !path.starts_with(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/i18n")) {
+            } else if path.extension().is_some_and(|extension| extension == "rs")
+                && !path.starts_with(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/i18n"))
+            {
                 let source = std::fs::read_to_string(&path).unwrap();
                 for needle in ["tr(\"", "tr_with(\"", "tr(language, \""] {
                     for (index, _) in source.match_indices(needle) {
@@ -252,7 +259,10 @@ mod tests {
 
     #[test]
     fn values_fill_named_placeholders() {
-        assert_eq!(Language::English.tr_with("{key} must be one of: {list}.", &[("key", &"theme"), ("list", &"a, b")]), "theme must be one of: a, b.");
+        assert_eq!(
+            Language::English.tr_with("{key} must be one of: {list}.", &[("key", &"theme"), ("list", &"a, b")]),
+            "theme must be one of: a, b."
+        );
         assert_eq!(Language::English.tr_with("{missing} stays", &[]), "{missing} stays");
         assert_eq!(Language::English.tr_with("{a}{a}", &[("a", &"{a}")]), "{a}{a}");
     }

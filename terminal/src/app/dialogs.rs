@@ -11,7 +11,8 @@ impl App {
     }
 
     pub(super) fn notice(&mut self, id: WindowId, title: String, message: Vec<String>) {
-        let dialog = Dialog { title, message, preview: Vec::new(), buttons: vec![self.language().tr("OK").to_string()], default: 0, cancel: 0 };
+        let dialog =
+            Dialog { title, message, preview: Vec::new(), buttons: vec![self.language().tr("OK").to_string()], default: 0, cancel: 0 };
         self.show_dialog(id, dialog, DialogPurpose::Notice);
     }
 
@@ -82,7 +83,11 @@ impl App {
             }
             DialogPurpose::OpenLink(url) => {
                 if self.dialog_text_lines(id, &url, 0).as_deref() != Some(&dialog.message[..]) {
-                    self.refuse_hidden_text(id, "Open link from terminal output?", "This link is too long to show in full, so Brisa will not open it.");
+                    self.refuse_hidden_text(
+                        id,
+                        "Open link from terminal output?",
+                        "This link is too long to show in full, so Brisa will not open it.",
+                    );
                     return;
                 }
                 opener::open_link(&url);
@@ -147,7 +152,9 @@ impl App {
                 Entry::item(label, shortcut(&action), PopupCommand::Action(action)).disabled(missing_tab)
             }
             menus::Item::TabColors(label) => Entry::submenu(label, self.tab_color_entries(window, window.active)),
-            menus::Item::Native(menus::Native::About, label) => Entry::item(label, shortcut(&Action::About), PopupCommand::Action(Action::About)),
+            menus::Item::Native(menus::Native::About, label) => {
+                Entry::item(label, shortcut(&Action::About), PopupCommand::Action(Action::About))
+            }
             menus::Item::Native(menus::Native::Minimize, label) => Entry::item(label, "", PopupCommand::Minimize),
             menus::Item::Native(menus::Native::Maximize, label) => Entry::item(label, "", PopupCommand::Maximize),
             menus::Item::Native(..) => return None,
@@ -182,8 +189,7 @@ impl App {
             Entry::item(tr("Move Right"), "", PopupCommand::MoveTab(index, 1)).disabled(index + 1 >= count),
             Entry::Separator,
             Entry::item(tr("Close Tab"), "", PopupCommand::CloseTab(index)),
-            Entry::item(tr("Close Other Tabs"), "", PopupCommand::CloseOtherTabs(index))
-                .disabled(count < 2),
+            Entry::item(tr("Close Other Tabs"), "", PopupCommand::CloseOtherTabs(index)).disabled(count < 2),
         ]);
         entries
     }
@@ -210,11 +216,7 @@ impl App {
                 }
                 Target::File { path, .. } | Target::Folder(path) => {
                     entries.push(Entry::item(tr("Open Path"), "", PopupCommand::Open(link.target.clone())));
-                    entries.push(Entry::item(
-                        tr("Copy Path"),
-                        "",
-                        PopupCommand::CopyText(path.to_string_lossy().into_owned()),
-                    ));
+                    entries.push(Entry::item(tr("Copy Path"), "", PopupCommand::CopyText(path.to_string_lossy().into_owned())));
                 }
             }
         }
@@ -233,12 +235,11 @@ impl App {
             if command.is_some() || output.is_some() {
                 entries.push(Entry::Separator);
                 let header = command.clone().unwrap_or_else(|| tr("Command"));
-                let header = if header.chars().count() > 40 { format!("{}…", header.chars().take(40).collect::<String>()) } else { header };
+                let header =
+                    if header.chars().count() > 40 { format!("{}…", header.chars().take(40).collect::<String>()) } else { header };
                 entries.push(Entry::item(header, "", PopupCommand::Settings).disabled(true));
                 let known = command.clone().unwrap_or_default();
-                entries.push(
-                    Entry::item(tr("Copy Command"), "", PopupCommand::CopyText(known.clone())).disabled(command.is_none()),
-                );
+                entries.push(Entry::item(tr("Copy Command"), "", PopupCommand::CopyText(known.clone())).disabled(command.is_none()));
                 entries.push(
                     Entry::item(tr("Run Again"), "", PopupCommand::RunAgain(pane_id, known))
                         .disabled(command.is_none() || !pane.shell.at_prompt),
@@ -247,10 +248,7 @@ impl App {
                     Entry::item(tr("Copy Output"), "", PopupCommand::CopyText(output.clone().unwrap_or_default()))
                         .disabled(output.is_none()),
                 );
-                entries.push(
-                    Entry::item(tr("Select Output"), "", PopupCommand::SelectOutput(pane_id, block))
-                        .disabled(output.is_none()),
-                );
+                entries.push(Entry::item(tr("Select Output"), "", PopupCommand::SelectOutput(pane_id, block)).disabled(output.is_none()));
             }
         }
         let broadcast = window.active_tab().is_some_and(|tab| tab.broadcast);
@@ -302,11 +300,12 @@ impl App {
             PopupCommand::CloseOtherTabs(index) => self.request_close(event_loop, id, Closing::OtherTabs(index)),
             PopupCommand::MoveTab(index, delta) => self.move_tab(id, index, delta),
             PopupCommand::RunAgain(pane_id, command) => {
-                if let Some(pane) = self.windows.get(&id).and_then(|window| window.panes.get(&pane_id)) {
-                    if pane.shell.at_prompt && !command.is_empty() {
-                        pane.session.term.lock().scroll(Scroll::Bottom);
-                        pane.session.write(format!("{}{command}\r", pane.session.kind.clear_line()).into_bytes());
-                    }
+                if let Some(pane) = self.windows.get(&id).and_then(|window| window.panes.get(&pane_id))
+                    && pane.shell.at_prompt
+                    && !command.is_empty()
+                {
+                    pane.session.term.lock().scroll(Scroll::Bottom);
+                    pane.session.write(format!("{}{command}\r", pane.session.kind.clear_line()).into_bytes());
                 }
             }
             PopupCommand::SelectOutput(pane_id, block) => {

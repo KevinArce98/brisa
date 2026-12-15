@@ -1,17 +1,17 @@
-mod tabs;
-mod persistence;
-mod updating;
-mod drawing;
-mod typing;
-mod pointer;
 mod commands;
 mod configuration;
-mod system;
-mod menu_bar;
 mod dialogs;
+mod drawing;
+mod menu_bar;
+mod persistence;
+mod pointer;
 mod preferences;
 mod quick_terminal;
+mod system;
+mod tabs;
 mod terminal_events;
+mod typing;
+mod updating;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -25,35 +25,35 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{CursorIcon, Theme as WindowTheme, UserAttentionType, Window, WindowId, WindowLevel};
 
-use crate::i18n::Language;
 use crate::blocks;
 use crate::config::{Config, QuickPosition};
 use crate::emulator::{self, Event as TermEvent, Mode, Point, Scroll, SelectionKind, Side};
+use crate::form;
 use crate::frame::{self, CellMetrics, FrameInput};
+use crate::i18n::Language;
 use crate::input::{self, Action, Chord, MouseButton};
+use crate::keymap::{self, KeyAction, Keymap};
 use crate::layout::{Axis, PaneId};
+use crate::links::{self, Target};
 use crate::menu::{self, Menu, MenuOutcome};
 use crate::menus;
 use crate::notify;
+use crate::opener;
 use crate::palette::{self, Command, Item, Outcome as PaletteOutcome, Palette, Toggle};
 use crate::pane::{self, Pane};
+use crate::popup::{Entry, Popup, PopupKey, PopupOutcome};
+use crate::quick;
 use crate::render::{Fonts, Gpu, Layer, PaneDraw, Scene, WindowRenderer};
 use crate::search::Search;
 use crate::session::{self, LayoutNode, Restored, SessionWindow};
 use crate::settings::{self, SettingsWindow};
-use crate::form;
 use crate::shell::EditorRequest;
 use crate::shell_stream::{Request, ShellEvent, is_failure};
 use crate::sources;
 use crate::tabbar::{self, TabHit};
 use crate::terminal::{Session, UpdateEvent, UserEvent};
-use crate::update::{self, Release, Staged};
 use crate::titlebar;
-use crate::keymap::{self, KeyAction, Keymap};
-use crate::links::{self, Target};
-use crate::opener;
-use crate::popup::{Entry, Popup, PopupKey, PopupOutcome};
-use crate::quick;
+use crate::update::{self, Release, Staged};
 use crate::window::{self, Banner, BannerButton, BrisaWindow, Closing, Dialog, DialogPurpose, LinkHover, PopupCommand, Tab};
 
 const BLINK_INTERVAL: Duration = Duration::from_millis(530);
@@ -413,7 +413,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WindowEvent::ThemeChanged(_) => self.refresh_tab_look(id),
             WindowEvent::Focused(focused) => {
-                let busy = self.windows.get(&id).is_some_and(|window| window.palette.is_some() || window.dialog.is_some() || window.popup.is_some());
+                let busy = self
+                    .windows
+                    .get(&id)
+                    .is_some_and(|window| window.palette.is_some() || window.dialog.is_some() || window.popup.is_some());
                 if !focused && self.quick == Some(id) && self.config.quick_terminal_autohide && self.motion.is_none() && !busy {
                     self.hide_quick(id);
                 }
@@ -510,7 +513,11 @@ impl ApplicationHandler<UserEvent> for App {
                 if let Some(pane) = target {
                     self.focus_pane(id, pane);
                 }
-                let kind = self.windows.get(&id).and_then(BrisaWindow::focused_pane).map_or(crate::shell::ShellKind::Other, |pane| pane.session.kind);
+                let kind = self
+                    .windows
+                    .get(&id)
+                    .and_then(BrisaWindow::focused_pane)
+                    .map_or(crate::shell::ShellKind::Other, |pane| pane.session.kind);
                 match shell_escape(&path.to_string_lossy(), kind) {
                     Some(escaped) => self.paste(id, Some(format!("{escaped} "))),
                     None => crate::secure::beep(),
@@ -547,7 +554,13 @@ impl ApplicationHandler<UserEvent> for App {
                     window.badge_due = None;
                     let badge_labels = badge_labels.get_or_insert_with(|| {
                         (1..=9)
-                            .map(|number| self.keymap.chords_for(&format!("tab_{number}")).first().map(|chord| keymap::label(chord)).unwrap_or_default())
+                            .map(|number| {
+                                self.keymap
+                                    .chords_for(&format!("tab_{number}"))
+                                    .first()
+                                    .map(|chord| keymap::label(chord))
+                                    .unwrap_or_default()
+                            })
                             .collect()
                     });
                     let count = window.tabs.len();
@@ -648,7 +661,10 @@ mod tests {
         assert_eq!(shell_escape("/tmp/my file", ShellKind::Bash).as_deref(), Some("'/tmp/my file'"));
         assert_eq!(shell_escape("/tmp/it's", ShellKind::Zsh).as_deref(), Some("'/tmp/it'\\''s'"));
         assert_eq!(shell_escape("/tmp/it's a\\", ShellKind::Fish).as_deref(), Some("'/tmp/it\\'s a\\\\'"));
-        assert_eq!(shell_escape(r"C:\Users\me\$(calc) it's.txt", ShellKind::PowerShell).as_deref(), Some(r"'C:\Users\me\$(calc) it''s.txt'"));
+        assert_eq!(
+            shell_escape(r"C:\Users\me\$(calc) it's.txt", ShellKind::PowerShell).as_deref(),
+            Some(r"'C:\Users\me\$(calc) it''s.txt'")
+        );
         assert_eq!(shell_escape("C:\\x\u{2019}y", ShellKind::PowerShell).as_deref(), Some("'C:\\x\u{2019}\u{2019}y'"));
         assert_eq!(shell_escape(r"C:\Users\me\notes.txt", ShellKind::PowerShell).as_deref(), Some(r"C:\Users\me\notes.txt"));
         assert_eq!(shell_escape(r"C:\My Files\a&b.txt", ShellKind::Cmd).as_deref(), Some(r#""C:\My Files\a&b.txt""#));

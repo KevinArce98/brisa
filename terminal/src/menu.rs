@@ -21,12 +21,13 @@ pub fn decode(field: &str) -> String {
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let Some(value) = field.get(index + 1..index + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
-                decoded.push(value);
-                index += 3;
-                continue;
-            }
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let Some(value) = field.get(index + 1..index + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        {
+            decoded.push(value);
+            index += 3;
+            continue;
         }
         decoded.push(bytes[index]);
         index += 1;
@@ -164,11 +165,8 @@ impl Menu {
         if self.query.is_empty() {
             return self.candidates.iter().collect();
         }
-        let mut scored: Vec<(&Candidate, i32)> = self
-            .candidates
-            .iter()
-            .filter_map(|candidate| score(&self.query, &candidate.text).map(|value| (candidate, value)))
-            .collect();
+        let mut scored: Vec<(&Candidate, i32)> =
+            self.candidates.iter().filter_map(|candidate| score(&self.query, &candidate.text).map(|value| (candidate, value))).collect();
         scored.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.index.cmp(&b.0.index)));
         scored.into_iter().map(|(candidate, _)| candidate).collect()
     }

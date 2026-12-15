@@ -50,12 +50,7 @@ pub fn settings(config: &Config) -> Settings {
         config::CursorShape::Block => CursorShape::Block,
         config::CursorShape::Underline => CursorShape::Underline,
     };
-    Settings {
-        scrollback: config.scrollback,
-        cursor_shape,
-        cursor_blinks: config.cursor_blinks,
-        clipboard_read: config.clipboard_read,
-    }
+    Settings { scrollback: config.scrollback, cursor_shape, cursor_blinks: config.cursor_blinks, clipboard_read: config.clipboard_read }
 }
 
 pub struct Session {
@@ -69,13 +64,7 @@ pub struct Session {
 }
 
 fn geometry(size: GridSize, scale: f32) -> Geometry {
-    Geometry {
-        columns: size.columns,
-        lines: size.lines,
-        cell_width: size.cell_width,
-        cell_height: size.cell_height,
-        scale,
-    }
+    Geometry { columns: size.columns, lines: size.lines, cell_width: size.cell_width, cell_height: size.cell_height, scale }
 }
 
 impl Session {

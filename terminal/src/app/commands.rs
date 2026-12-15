@@ -6,7 +6,11 @@ impl App {
         let tr = |english: &'static str| language.tr(english).to_string();
         let mut items: Vec<Item> = palette::actions(language)
             .into_iter()
-            .map(|(action, title)| Item { title: title.to_string(), detail: self.keymap.label_for(&action), command: Command::Action(action) })
+            .map(|(action, title)| Item {
+                title: title.to_string(),
+                detail: self.keymap.label_for(&action),
+                command: Command::Action(action),
+            })
             .collect();
         let side = self.config.tabs_on_side();
         items.push(Item {
@@ -54,7 +58,11 @@ impl App {
             });
         }
         for theme in &self.config.themes {
-            items.push(Item { title: format!("{}: {}", tr("Theme"), theme.name), detail: String::new(), command: Command::Theme(theme.name.clone()) });
+            items.push(Item {
+                title: format!("{}: {}", tr("Theme"), theme.name),
+                detail: String::new(),
+                command: Command::Theme(theme.name.clone()),
+            });
         }
         for toggle in Toggle::ALL.into_iter().filter(|toggle| !(crate::menus::IN_WINDOW && *toggle == Toggle::AlwaysShowTabBar)) {
             let on = self.toggle_value(toggle);

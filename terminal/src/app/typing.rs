@@ -40,11 +40,8 @@ impl App {
         let from_clipboard = text.is_none();
         let text = text.or_else(|| self.clipboard.as_mut().and_then(|clipboard| clipboard.get_text().ok()));
         let Some(text) = text.filter(|text| !text.is_empty()) else { return };
-        let alternate = self
-            .windows
-            .get(&window_id)
-            .and_then(BrisaWindow::focused_pane)
-            .is_some_and(|pane| pane.session.term.lock().mode().alt_screen);
+        let alternate =
+            self.windows.get(&window_id).and_then(BrisaWindow::focused_pane).is_some_and(|pane| pane.session.term.lock().mode().alt_screen);
         if self.config.confirm_risky_paste && !alternate {
             let language = self.language();
             if let Some(risk) = crate::paste::assess(&text, language) {
@@ -84,10 +81,10 @@ impl App {
         match action {
             Action::Copy => {
                 let text = self.selection_text(id);
-                if !self.copy_text(text) {
-                    if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
-                        pane.copy_editor_selection();
-                    }
+                if !self.copy_text(text)
+                    && let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane)
+                {
+                    pane.copy_editor_selection();
                 }
             }
             Action::CopyOrInterrupt => {
@@ -133,13 +130,13 @@ impl App {
                     .and_then(|tab| tab.profile.clone());
                 if quick {
                     self.open_window(event_loop, directory, None);
-                } else if self.new_tab(id, directory, None).is_some() {
-                    if let Some(index) = self.windows.get(&id).map(|window| window.active) {
-                        if inherited.is_some() {
-                            self.set_tab_profile(id, index, inherited, true);
-                        } else {
-                            self.auto_profile_tab(id, index);
-                        }
+                } else if self.new_tab(id, directory, None).is_some()
+                    && let Some(index) = self.windows.get(&id).map(|window| window.active)
+                {
+                    if inherited.is_some() {
+                        self.set_tab_profile(id, index, inherited, true);
+                    } else {
+                        self.auto_profile_tab(id, index);
                     }
                 }
             }
@@ -186,13 +183,13 @@ impl App {
                 }
             }
             Action::ResizePane(direction) => {
-                if let Some(window) = self.windows.get_mut(&id) {
-                    if let Some(focused) = window.focused_id() {
-                        if let Some(tab) = window.active_tab_mut() {
-                            tab.root.resize(focused, direction, RESIZE_STEP);
-                        }
-                        window.relayout();
+                if let Some(window) = self.windows.get_mut(&id)
+                    && let Some(focused) = window.focused_id()
+                {
+                    if let Some(tab) = window.active_tab_mut() {
+                        tab.root.resize(focused, direction, RESIZE_STEP);
                     }
+                    window.relayout();
                 }
             }
             Action::ZoomPane => {
@@ -287,11 +284,11 @@ impl App {
                 self.copy_text(text);
             }
             Action::SelectLastOutput => {
-                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
-                    if let Some(block) = pane.shell.last_finished {
-                        let pane_id = pane.id;
-                        self.run_popup_command(event_loop, id, PopupCommand::SelectOutput(pane_id, block));
-                    }
+                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane)
+                    && let Some(block) = pane.shell.last_finished
+                {
+                    let pane_id = pane.id;
+                    self.run_popup_command(event_loop, id, PopupCommand::SelectOutput(pane_id, block));
                 }
             }
             Action::ImportTheme => self.import_theme(id),
@@ -305,12 +302,17 @@ impl App {
                 let hosts = sources::ssh_hosts();
                 let language = self.language();
                 if hosts.is_empty() {
-                    let (title, detail) = (language.tr("No hosts in ~/.ssh/config"), language.tr("Add Host entries to ~/.ssh/config to see them here."));
+                    let (title, detail) =
+                        (language.tr("No hosts in ~/.ssh/config"), language.tr("Add Host entries to ~/.ssh/config to see them here."));
                     self.notice(id, title.to_string(), vec![detail.to_string()]);
                 } else if let Some(window) = self.windows.get_mut(&id) {
                     let items = hosts
                         .into_iter()
-                        .map(|host| Item { title: format!("SSH: {host}"), detail: "~/.ssh/config".to_string(), command: Command::Ssh(host) })
+                        .map(|host| Item {
+                            title: format!("SSH: {host}"),
+                            detail: "~/.ssh/config".to_string(),
+                            command: Command::Ssh(host),
+                        })
                         .collect();
                     window.popup = None;
                     window.palette = Some(Palette::new(items));
@@ -391,9 +393,8 @@ impl App {
             return;
         }
         let Some(chord) = self.windows.get(&id).map(|window| Chord::from_modifiers(&window.modifiers)) else { return };
-        let bound = input::key_name(&event)
-            .and_then(|key| keymap::chord_of(&key, chord))
-            .and_then(|name| self.keymap.lookup(&name).cloned());
+        let bound =
+            input::key_name(&event).and_then(|key| keymap::chord_of(&key, chord)).and_then(|name| self.keymap.lookup(&name).cloned());
         let Some(window) = self.windows.get_mut(&id) else { return };
         window.wake_cursor();
         if window.ime_composing {
@@ -493,40 +494,41 @@ impl App {
         }
 
         if let Some(pane) = window.focused_pane_mut() {
-            if let Some(search) = pane.search.as_mut().filter(|search| search.editing) {
-                if !chord.primary && !(chord.ctrl && chord.shift) {
-                    redraw.request_redraw();
-                    let mut term = pane.session.term.lock();
-                    match &event.logical_key {
-                        Key::Named(NamedKey::Escape) => {
-                            drop(term);
-                            pane.search = None;
-                            return;
-                        }
-                        Key::Named(NamedKey::Enter) => search.step(&term, !chord.shift),
-                        Key::Named(NamedKey::Backspace) => {
-                            let mut query = search.query.clone();
-                            query.pop();
+            if let Some(search) = pane.search.as_mut().filter(|search| search.editing)
+                && !chord.primary
+                && !(chord.ctrl && chord.shift)
+            {
+                redraw.request_redraw();
+                let mut term = pane.session.term.lock();
+                match &event.logical_key {
+                    Key::Named(NamedKey::Escape) => {
+                        drop(term);
+                        pane.search = None;
+                        return;
+                    }
+                    Key::Named(NamedKey::Enter) => search.step(&term, !chord.shift),
+                    Key::Named(NamedKey::Backspace) => {
+                        let mut query = search.query.clone();
+                        query.pop();
+                        search.set_query(&term, query);
+                    }
+                    Key::Named(NamedKey::Space) => {
+                        let query = format!("{} ", search.query);
+                        search.set_query(&term, query);
+                    }
+                    Key::Named(_) => return,
+                    _ => match input::text_of(&event).filter(|_| !chord.ctrl) {
+                        Some(text) => {
+                            let query = format!("{}{text}", search.query);
                             search.set_query(&term, query);
                         }
-                        Key::Named(NamedKey::Space) => {
-                            let query = format!("{} ", search.query);
-                            search.set_query(&term, query);
-                        }
-                        Key::Named(_) => return,
-                        _ => match input::text_of(&event).filter(|_| !chord.ctrl) {
-                            Some(text) => {
-                                let query = format!("{}{text}", search.query);
-                                search.set_query(&term, query);
-                            }
-                            None => return,
-                        },
-                    }
-                    if let Some(found) = search.current.clone() {
-                        term.scroll_to(*found.start());
-                    }
-                    return;
+                        None => return,
+                    },
                 }
+                if let Some(found) = search.current.clone() {
+                    term.scroll_to(*found.start());
+                }
+                return;
             }
             if pane.menu.is_some() {
                 let Some(key) = input::menu_key(&event, chord) else { return };
@@ -560,7 +562,12 @@ impl App {
         let meta = input::alt_is_meta(&window.modifiers, option_as_meta);
         let Some(pane) = window.focused_pane_mut() else { return };
         let tab_key = matches!(event.logical_key, Key::Named(NamedKey::Tab)) && chord == Chord::default();
-        if tab_key && completion_menu && !broadcast && pane.menu.is_none() && pane.request_menu(EditorRequest::CompletionMenu, random_text(8)) {
+        if tab_key
+            && completion_menu
+            && !broadcast
+            && pane.menu.is_none()
+            && pane.request_menu(EditorRequest::CompletionMenu, random_text(8))
+        {
             return;
         }
         let history_key =
@@ -596,16 +603,16 @@ impl App {
             palette.handle(palette::Key::Text(text));
             return;
         }
-        if let Some(pane) = window.focused_pane_mut() {
-            if let Some(search) = pane.search.as_mut().filter(|search| search.editing) {
-                let mut term = pane.session.term.lock();
-                let query = format!("{}{text}", search.query);
-                search.set_query(&term, query);
-                if let Some(found) = search.current.clone() {
-                    term.scroll_to(*found.start());
-                }
-                return;
+        if let Some(pane) = window.focused_pane_mut()
+            && let Some(search) = pane.search.as_mut().filter(|search| search.editing)
+        {
+            let mut term = pane.session.term.lock();
+            let query = format!("{}{text}", search.query);
+            search.set_query(&term, query);
+            if let Some(found) = search.current.clone() {
+                term.scroll_to(*found.start());
             }
+            return;
         }
         self.write_input(id, text.into_bytes());
     }
@@ -615,10 +622,11 @@ impl App {
             KeyAction::App(action) => self.perform(event_loop, id, action),
             KeyAction::Send(bytes) => self.write_input(id, bytes),
             KeyAction::Shell(bytes) => {
-                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
-                    if pane.session.zsh && pane.shell.at_prompt {
-                        pane.session.write(bytes);
-                    }
+                if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane)
+                    && pane.session.zsh
+                    && pane.shell.at_prompt
+                {
+                    pane.session.write(bytes);
                 }
             }
             KeyAction::Snippet(name) => {
@@ -631,11 +639,8 @@ impl App {
     }
 
     pub(super) fn link_chord(chord: Chord) -> bool {
-        let wanted = if cfg!(target_os = "macos") {
-            Chord { primary: true, ..Chord::default() }
-        } else {
-            Chord { ctrl: true, ..Chord::default() }
-        };
+        let wanted =
+            if cfg!(target_os = "macos") { Chord { primary: true, ..Chord::default() } } else { Chord { ctrl: true, ..Chord::default() } };
         chord == wanted
     }
 }

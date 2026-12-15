@@ -19,10 +19,10 @@ impl App {
             self.hotkeys = GlobalHotKeyManager::new().ok();
             let proxy = std::sync::Mutex::new(self.proxy.clone());
             GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
-                if event.state == HotKeyState::Pressed {
-                    if let Ok(proxy) = proxy.lock() {
-                        let _ = proxy.send_event(UserEvent::Hotkey(event.id));
-                    }
+                if event.state == HotKeyState::Pressed
+                    && let Ok(proxy) = proxy.lock()
+                {
+                    let _ = proxy.send_event(UserEvent::Hotkey(event.id));
                 }
             }));
         }
@@ -188,7 +188,8 @@ impl App {
         window.window.focus_window();
         window.window.request_redraw();
         if animates {
-            self.motion = Some(Motion { window: id, from: hidden, to: shown, start: Instant::now(), duration: quick::ANIMATION_IN, entering: true });
+            self.motion =
+                Some(Motion { window: id, from: hidden, to: shown, start: Instant::now(), duration: quick::ANIMATION_IN, entering: true });
         }
     }
 

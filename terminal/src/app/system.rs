@@ -103,7 +103,12 @@ impl App {
     }
 
     pub(super) fn perform_request(&mut self, event_loop: &ActiveEventLoop, request: crate::requests::OpenRequest) {
-        let target = self.windows.iter().find(|(_, window)| window.focused && !window.quick).or_else(|| self.windows.iter().find(|(_, window)| !window.quick)).map(|(id, _)| *id);
+        let target = self
+            .windows
+            .iter()
+            .find(|(_, window)| window.focused && !window.quick)
+            .or_else(|| self.windows.iter().find(|(_, window)| !window.quick))
+            .map(|(id, _)| *id);
         let crate::requests::OpenRequest { action, directory, command, .. } = request;
         if let Some(window) = target.and_then(|id| self.windows.get(&id)) {
             window.window.focus_window();
@@ -157,7 +162,8 @@ impl App {
             .filter_map(|(pane_id, area)| {
                 let pane = window.panes.get(&pane_id)?;
                 let lines = if Some(pane_id) == focused { 2000 } else { 200 };
-                let text = session::screen_text(&pane.session.term.lock()).map(|text| crate::access::last_lines(&text, lines)).unwrap_or_default();
+                let text =
+                    session::screen_text(&pane.session.term.lock()).map(|text| crate::access::last_lines(&text, lines)).unwrap_or_default();
                 Some(crate::access::PaneEntry { id: pane_id, area, text, focused: Some(pane_id) == focused })
             })
             .collect();
