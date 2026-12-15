@@ -318,7 +318,19 @@ function global:__brisaGitSummary {
     if (-not $global:__brisaGit -or $PWD.Provider.Name -ne 'FileSystem') { return '' }
     $saved = $env:GIT_OPTIONAL_LOCKS
     $env:GIT_OPTIONAL_LOCKS = '0'
-    try { $lines = @(& git -c core.fsmonitor=false status --porcelain=v1 --branch 2>$null) } catch { $lines = @() } finally { $env:GIT_OPTIONAL_LOCKS = $saved }
+    try {
+        $guard = @('-c', 'core.fsmonitor=false')
+        $filters = @(& git config --show-scope --name-only --get-regexp '^filter\..*\.(clean|process)$' 2>$null)
+        if ($LASTEXITCODE -gt 1) { return '' }
+        foreach ($line in $filters) {
+            $scope, $key = $line -split "`t", 2
+            if ($scope -ne 'local' -and $scope -ne 'worktree') { continue }
+            if ($key -notmatch '^filter\..*\.(clean|process)$' -or $key.Contains('=')) { return '' }
+            $driver = $key.Substring(0, $key.LastIndexOf('.'))
+            $guard += @('-c', "$key=", '-c', "$driver.required=false")
+        }
+        $lines = @(& git @guard status --porcelain=v1 --branch 2>$null)
+    } catch { $lines = @() } finally { $env:GIT_OPTIONAL_LOCKS = $saved }
     if ($lines.Count -eq 0 -or -not $lines[0].StartsWith('## ')) { return '' }
     $escape = [char]27
     $header = $lines[0].Substring(3)

@@ -344,8 +344,18 @@ _brisa_git_status() {
       directory=${directory%/*}
     done
   fi
-  local output
-  output=$(GIT_OPTIONAL_LOCKS=0 command git -c core.fsmonitor=false status --porcelain=v1 --branch 2>/dev/null) || return 0
+  local output filters scope key line
+  local -a guard=(-c core.fsmonitor=false)
+  filters=$(GIT_OPTIONAL_LOCKS=0 command git config --show-scope --name-only --get-regexp '^filter\..*\.(clean|process)$' 2>/dev/null) || (( $? <= 1 )) || return 0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    scope=${line%%$'\t'*}
+    key=${line#*$'\t'}
+    case $scope in local|worktree) ;; *) continue ;; esac
+    case $key in *=*) return 0 ;; filter.*.clean|filter.*.process) ;; *) return 0 ;; esac
+    guard+=(-c "$key=" -c "${key%.*}.required=false")
+  done <<< "$filters"
+  output=$(GIT_OPTIONAL_LOCKS=0 command git "${guard[@]}" status --porcelain=v1 --branch 2>/dev/null) || return 0
   _brisa_git_parse "$output"
 }
 
