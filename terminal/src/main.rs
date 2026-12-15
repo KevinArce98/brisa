@@ -9,6 +9,7 @@ mod config;
 mod emulator;
 mod form;
 mod frame;
+mod i18n;
 mod images;
 mod input;
 #[cfg(not(target_os = "macos"))]
@@ -43,6 +44,8 @@ mod shell;
 mod shell_stream;
 #[cfg(all(test, unix))]
 mod shell_tests;
+#[cfg(all(test, windows))]
+mod powershell_tests;
 mod sources;
 mod tabbar;
 mod terminal;

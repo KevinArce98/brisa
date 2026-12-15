@@ -100,7 +100,7 @@ pub fn draw<K: Clone + PartialEq>(
     let mut tab_x = inset;
     let strip_y = style.top + (8.0 * scale).round();
     for (index, page) in pages.iter().enumerate() {
-        let width = page.title.chars().count() as f32 * cell.width + gap * 3.0;
+        let width = frame::text_width(&page.title, cell) + gap * 3.0;
         let area = Rect::new(tab_x, strip_y, width, strip_height);
         let active = index == selected;
         let hovered = area.contains(pointer.0, pointer.1);
@@ -173,7 +173,7 @@ pub fn draw<K: Clone + PartialEq>(
                 let label_end = match field {
                     Field::Toggle(_) => style.width - inset - (40.0 * scale).round(),
                     Field::Button(text) => {
-                        style.width - inset - text.chars().count() as f32 * cell.width - (20.0 * scale).round()
+                        style.width - inset - frame::text_width(text, cell) - (20.0 * scale).round()
                     }
                     _ => control_x,
                 };
@@ -273,7 +273,7 @@ fn draw_field<K: Clone + PartialEq>(
                 });
             }
             let text = format_number(*value, *decimals, suffix);
-            let text_width = text.chars().count() as f32 * cell.width;
+            let text_width = frame::text_width(&text, cell);
             layer.labels.push(Label {
                 x: area.x + ((area.width - text_width) / 2.0).round(),
                 y: text_y,
@@ -301,7 +301,7 @@ fn draw_field<K: Clone + PartialEq>(
             let room = area.width - pad * 2.0;
             layer.labels.push(Label { x: area.x + pad, y: text_y, width: room, text, color, bold: false });
             if active.is_some() {
-                let caret = (area.x + pad + shown.chars().count() as f32 * cell.width).min(area.right() - pad);
+                let caret = (area.x + pad + frame::text_width(&shown, cell)).min(area.right() - pad);
                 layer.rects.push(rect(Rect::new(caret, text_y, (2.0 * scale).round().max(1.0), cell.height), theme.cursor, 1.0));
             }
             hits.push((area, Hit::Text(key.clone())));
@@ -319,13 +319,13 @@ fn draw_field<K: Clone + PartialEq>(
             let text_x = swatch_area.right() + pad / 2.0;
             layer.labels.push(Label { x: text_x, y: text_y, width: field.right() - text_x - pad / 2.0, text: shown.clone(), color: theme.foreground, bold: false });
             if active.is_some() {
-                let caret = (text_x + shown.chars().count() as f32 * cell.width).min(field.right() - pad / 2.0);
+                let caret = (text_x + frame::text_width(&shown, cell)).min(field.right() - pad / 2.0);
                 layer.rects.push(rect(Rect::new(caret, text_y, (2.0 * scale).round().max(1.0), cell.height), theme.cursor, 1.0));
             }
             hits.push((field, Hit::Text(key.clone())));
         }
         Field::Button(label) => {
-            let width = (label.chars().count() as f32 * cell.width + pad * 2.0).min(area.width);
+            let width = (frame::text_width(label, cell) + pad * 2.0).min(area.width);
             let button = Rect::new(area.right() - width, area.y, width, area.height);
             layer.rects.push(rounded(button, theme.foreground, if button.contains(pointer.0, pointer.1) { 0.14 } else { 0.08 }, corner));
             layer.labels.push(Label { x: button.x + pad, y: text_y, width, text: label.clone(), color: theme.foreground, bold: false });

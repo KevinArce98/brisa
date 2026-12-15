@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::i18n::Language;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -65,18 +67,18 @@ pub struct Staged {
     pub destination: PathBuf,
 }
 
-pub fn about_credits(spanish: bool) -> String {
-    let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+pub fn about_credits(language: Language) -> String {
+    let tr = |english: &'static str| language.tr(english).to_string();
     [
-        pick("Terminal ligera para macOS, Windows y Linux. Gratis.", "Lightweight terminal for macOS, Windows and Linux. Free."),
+        tr("Lightweight terminal for macOS, Windows and Linux. Free."),
         String::new(),
-        pick("Hecha con", "Made with"),
+        tr("Made with"),
         "wgpu, winit, glyphon".to_string(),
-        pick("Código de PTY adaptado de alacritty_terminal", "PTY code adapted from alacritty_terminal"),
+        tr("PTY code adapted from alacritty_terminal"),
         "zsh-autosuggestions, zsh-syntax-highlighting".to_string(),
-        pick("DM Mono (fuente)", "DM Mono (font)"),
+        tr("DM Mono (font)"),
         String::new(),
-        pick("Licencias completas en resources/licenses", "Full licenses in resources/licenses"),
+        tr("Full licenses in resources/licenses"),
     ]
     .join("\n")
 }

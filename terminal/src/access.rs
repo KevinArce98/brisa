@@ -1,5 +1,6 @@
 use accesskit::{Action, Live, Node, NodeId, Rect as AccessRect, Role, TreeId, TreeInfo, TreeUpdate};
 
+use crate::i18n::Language;
 use crate::layout::{PaneId, Rect};
 
 pub const ROOT: NodeId = NodeId(1);
@@ -32,7 +33,7 @@ pub struct DialogEntry {
 
 pub struct Snapshot {
     pub title: String,
-    pub spanish: bool,
+    pub language: Language,
     pub tabs: Vec<TabEntry>,
     pub panes: Vec<PaneEntry>,
     pub announcement: String,
@@ -75,7 +76,7 @@ pub fn last_lines(text: &str, count: usize) -> String {
 pub fn tree(snapshot: &Snapshot) -> TreeUpdate {
     let mut nodes = Vec::new();
     let mut children = Vec::new();
-    let pick = |es: &str, en: &str| if snapshot.spanish { es.to_string() } else { en.to_string() };
+    let tr = |english: &'static str| snapshot.language.tr(english).to_string();
     if !snapshot.tabs.is_empty() {
         let mut tab_ids = Vec::new();
         for (index, tab) in snapshot.tabs.iter().enumerate() {
@@ -91,7 +92,7 @@ pub fn tree(snapshot: &Snapshot) -> TreeUpdate {
             nodes.push((tab_node(index), node));
         }
         let mut list = Node::new(Role::TabList);
-        list.set_label(pick("Pestañas", "Tabs"));
+        list.set_label(tr("Tabs"));
         list.set_children(tab_ids);
         nodes.push((TABS, list));
         children.push(TABS);
@@ -99,7 +100,7 @@ pub fn tree(snapshot: &Snapshot) -> TreeUpdate {
     let mut focus = ROOT;
     for pane in &snapshot.panes {
         let mut node = Node::new(Role::Terminal);
-        node.set_label("Terminal".to_string());
+        node.set_label(tr("Terminal"));
         node.set_value(pane.text.clone());
         node.set_bounds(bounds(pane.area));
         node.add_action(Action::Focus);
@@ -143,13 +144,8 @@ pub fn tree(snapshot: &Snapshot) -> TreeUpdate {
     TreeUpdate { nodes, tree: Some(TreeInfo::new(ROOT)), tree_id: TreeId::ROOT, focus }
 }
 
-pub fn announcement(spanish: bool, status: i32, failed: bool, last_line: Option<&str>) -> String {
-    let head = match (spanish, failed) {
-        (true, false) => "Comando terminado".to_string(),
-        (true, true) => format!("Comando falló, código {status}"),
-        (false, false) => "Command finished".to_string(),
-        (false, true) => format!("Command failed, code {status}"),
-    };
+pub fn announcement(language: Language, status: i32, failed: bool, last_line: Option<&str>) -> String {
+    let head = if failed { language.tr_with("Command failed, code {status}", &[("status", &status)]) } else { language.tr("Command finished").to_string() };
     match last_line.map(str::trim).filter(|line| !line.is_empty()) {
         Some(line) => format!("{head}. {line}"),
         None => head,
@@ -164,7 +160,7 @@ mod tests {
     fn tree_lists_tabs_panes_and_the_live_region() {
         let snapshot = Snapshot {
             title: "Brisa".to_string(),
-            spanish: false,
+            language: Language::English,
             tabs: vec![
                 TabEntry { title: "one".to_string(), selected: true, area: Some(Rect::new(0.0, 0.0, 10.0, 10.0)) },
                 TabEntry { title: "two".to_string(), selected: false, area: None },
@@ -200,8 +196,8 @@ mod tests {
 
     #[test]
     fn announcements_follow_the_swift_wording() {
-        assert_eq!(announcement(true, 0, false, Some("  ok ")), "Comando terminado. ok");
-        assert_eq!(announcement(false, 2, true, None), "Command failed, code 2");
+        assert_eq!(announcement(Language::Spanish, 0, false, Some("  ok ")), "Comando terminado. ok");
+        assert_eq!(announcement(Language::English, 2, true, None), "Command failed, code 2");
         assert_eq!(last_lines("a\nb\nc", 2), "b\nc");
     }
 }

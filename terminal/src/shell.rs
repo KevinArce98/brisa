@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::i18n::Language;
 use crate::config::Config;
 use crate::emulator::Command;
 
@@ -81,14 +82,14 @@ impl LineEditor {
     }
 }
 
-pub fn available(spanish: bool) -> Vec<(String, String)> {
+pub fn available(language: Language) -> Vec<(String, String)> {
     let mut shells = Vec::new();
     if cfg!(windows) {
         shells.push(("powershell.exe".to_string(), "Windows PowerShell".to_string()));
         if executable_in_path("pwsh.exe") {
             shells.push(("pwsh.exe".to_string(), "PowerShell 7".to_string()));
         }
-        shells.push(("cmd.exe".to_string(), if spanish { "Símbolo del sistema (cmd)" } else { "Command Prompt (cmd)" }.to_string()));
+        shells.push(("cmd.exe".to_string(), language.tr("Command Prompt (cmd)").to_string()));
         if let Some(bash) = git_bash() {
             shells.push((bash.to_string_lossy().into_owned(), "Git Bash".to_string()));
         }
@@ -162,7 +163,7 @@ fn wsl_has_distribution() -> bool {
     false
 }
 
-const POWERSHELL_INTEGRATION: &str = "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch {}";
+pub(crate) const POWERSHELL_INTEGRATION: &str = "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch {}";
 
 pub fn resources_directory() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("BRISA_RESOURCES") {
@@ -225,7 +226,7 @@ pub fn launch(config: &Config, working_directory: Option<PathBuf>, token: &str) 
     env.insert("COLORTERM".to_string(), "truecolor".to_string());
     env.insert("TERM_PROGRAM".to_string(), "Brisa".to_string());
     env.insert("TERM_PROGRAM_VERSION".to_string(), env!("CARGO_PKG_VERSION").to_string());
-    env.insert("BRISA_LANGUAGE".to_string(), config.resolved_language().to_string());
+    env.insert("BRISA_LANGUAGE".to_string(), config.resolved_language().code().to_string());
     env.insert("BRISA_TOKEN".to_string(), token.to_string());
     if let Some(file) = crate::sources::dirs_file() {
         env.insert("BRISA_DIRS_FILE".to_string(), file.to_string_lossy().into_owned());
@@ -321,7 +322,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_always_offers_its_own_shells() {
-        let shells: Vec<String> = available(false).into_iter().map(|(value, _)| value).collect();
+        let shells: Vec<String> = available(Language::English).into_iter().map(|(value, _)| value).collect();
         assert!(shells.contains(&"powershell.exe".to_string()) && shells.contains(&"cmd.exe".to_string()));
     }
 
@@ -384,5 +385,23 @@ mod tests {
         assert!(request.trusted);
         assert_eq!(request.directory, std::env::temp_dir().canonicalize().ok());
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn powershell_messages_follow_the_app_language() {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/shell/brisa.ps1");
+        let help = |language: &str| {
+            let output = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &format!("{POWERSHELL_INTEGRATION}; brisa --help")])
+                .env("BRISA_POWERSHELL", &script)
+                .env("BRISA_LANGUAGE", language)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        };
+        assert!(help("en").contains("brisa new-window [folder]"));
+        assert!(help("es").contains("brisa new-window [carpeta]"));
+        assert!(help("de").contains("brisa new-window [Ordner]"));
     }
 }

@@ -32,6 +32,69 @@ case ${BRISA_LANGUAGE:-${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}} in
     _brisa_text_cli_control='brisa: caracteres de control no admitidos'
     _brisa_text_cli_outside='brisa: este comando solo funciona dentro de Brisa'
     ;;
+  pt*)
+    _brisa_text_detached='HEAD desanexado'
+    _brisa_text_z_no_matches='z: nenhum resultado para:'
+    _brisa_text_imgcat_usage='uso: imgcat arquivo.png [mais arquivos]'
+    _brisa_text_imgcat_unreadable='imgcat: não foi possível ler'
+    _brisa_text_cli_usage=$'brisa [pasta]                 nova aba\nbrisa new-tab [pasta]\nbrisa new-window [pasta]\nbrisa split right|down [pasta]\nbrisa run <comando...>        executa em uma nova aba\nbrisa ssh <host>'
+    _brisa_text_cli_control='brisa: caracteres de controle não são suportados'
+    _brisa_text_cli_outside='brisa: este comando só funciona dentro do Brisa'
+    ;;
+  fr*)
+    _brisa_text_detached='HEAD détachée'
+    _brisa_text_z_no_matches='z: aucun résultat pour :'
+    _brisa_text_imgcat_usage='utilisation : imgcat fichier.png [autres fichiers]'
+    _brisa_text_imgcat_unreadable='imgcat: impossible de lire'
+    _brisa_text_cli_usage=$'brisa [dossier]               nouvel onglet\nbrisa new-tab [dossier]\nbrisa new-window [dossier]\nbrisa split right|down [dossier]\nbrisa run <commande...>       exécute dans un nouvel onglet\nbrisa ssh <host>'
+    _brisa_text_cli_control='brisa: caractères de contrôle non pris en charge'
+    _brisa_text_cli_outside='brisa: cette commande ne fonctionne que dans Brisa'
+    ;;
+  de*)
+    _brisa_text_detached='losgelöster HEAD'
+    _brisa_text_z_no_matches='z: keine Treffer für:'
+    _brisa_text_imgcat_usage='Verwendung: imgcat datei.png [weitere Dateien]'
+    _brisa_text_imgcat_unreadable='imgcat: nicht lesbar:'
+    _brisa_text_cli_usage=$'brisa [Ordner]                neuer Tab\nbrisa new-tab [Ordner]\nbrisa new-window [Ordner]\nbrisa split right|down [Ordner]\nbrisa run <Befehl...>         führt in neuem Tab aus\nbrisa ssh <host>'
+    _brisa_text_cli_control='brisa: Steuerzeichen werden nicht unterstützt'
+    _brisa_text_cli_outside='brisa: Dieser Befehl funktioniert nur in Brisa'
+    ;;
+  it*)
+    _brisa_text_detached='HEAD scollegato'
+    _brisa_text_z_no_matches='z: nessuna corrispondenza per:'
+    _brisa_text_imgcat_usage='uso: imgcat file.png [altri file]'
+    _brisa_text_imgcat_unreadable='imgcat: impossibile leggere'
+    _brisa_text_cli_usage=$'brisa [cartella]              nuovo pannello\nbrisa new-tab [cartella]\nbrisa new-window [cartella]\nbrisa split right|down [cartella]\nbrisa run <comando...>        esegue in un nuovo pannello\nbrisa ssh <host>'
+    _brisa_text_cli_control='brisa: caratteri di controllo non supportati'
+    _brisa_text_cli_outside='brisa: questo comando funziona solo dentro Brisa'
+    ;;
+  ja*)
+    _brisa_text_detached='切り離されたHEAD'
+    _brisa_text_z_no_matches='z: 一致する項目がありません:'
+    _brisa_text_imgcat_usage='使い方: imgcat ファイル.png [ほかのファイル]'
+    _brisa_text_imgcat_unreadable='imgcat: 読み取れません:'
+    _brisa_text_cli_usage=$'brisa [フォルダ]              新規タブ\nbrisa new-tab [フォルダ]\nbrisa new-window [フォルダ]\nbrisa split right|down [フォルダ]\nbrisa run <コマンド...>       新規タブで実行\nbrisa ssh <host>'
+    _brisa_text_cli_control='brisa: 制御文字はサポートされていません'
+    _brisa_text_cli_outside='brisa: このコマンドはBrisa内でのみ使用できます'
+    ;;
+  zh-Hans*|zh_CN*|zh-CN*|zh_SG*|zh-SG*)
+    _brisa_text_detached='分离头指针'
+    _brisa_text_z_no_matches='z: 没有匹配项：'
+    _brisa_text_imgcat_usage='用法：imgcat 文件.png [更多文件]'
+    _brisa_text_imgcat_unreadable='imgcat: 无法读取'
+    _brisa_text_cli_usage=$'brisa [文件夹]                新建标签页\nbrisa new-tab [文件夹]\nbrisa new-window [文件夹]\nbrisa split right|down [文件夹]\nbrisa run <命令...>           在新标签页中运行\nbrisa ssh <host>'
+    _brisa_text_cli_control='brisa: 不支持控制字符'
+    _brisa_text_cli_outside='brisa: 此命令仅在 Brisa 内可用'
+    ;;
+  ko*)
+    _brisa_text_detached='분리된 HEAD'
+    _brisa_text_z_no_matches='z: 일치 항목 없음:'
+    _brisa_text_imgcat_usage='사용법: imgcat 파일.png [추가 파일]'
+    _brisa_text_imgcat_unreadable='imgcat: 읽을 수 없음'
+    _brisa_text_cli_usage=$'brisa [폴더]                  새로운 탭\nbrisa new-tab [폴더]\nbrisa new-window [폴더]\nbrisa split right|down [폴더]\nbrisa run <명령...>           새로운 탭에서 실행\nbrisa ssh <host>'
+    _brisa_text_cli_control='brisa: 제어 문자는 지원되지 않습니다'
+    _brisa_text_cli_outside='brisa: 이 명령은 Brisa 안에서만 작동합니다'
+    ;;
   *)
     _brisa_text_detached='detached HEAD'
     _brisa_text_z_no_matches='z: no matches for:'

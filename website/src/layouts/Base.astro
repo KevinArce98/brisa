@@ -4,7 +4,7 @@ import { ClientRouter } from 'astro:transitions';
 import Wind from '../components/Wind.astro';
 import { app } from '../config';
 import { themeCss, themes } from '../data/themes';
-import type { Dictionary } from '../i18n';
+import { localeOf, locales, type Dictionary } from '../i18n';
 import '../styles/global.css';
 
 interface Props {
@@ -14,6 +14,7 @@ interface Props {
 }
 
 const { t, title = t.meta.title, indexable = true } = Astro.props;
+const current = localeOf(t.lang);
 const site = Astro.site;
 const canonical = site && indexable ? new URL(Astro.url.pathname, site) : null;
 const ogImage = site ? new URL(t.meta.image, site) : null;
@@ -26,7 +27,7 @@ const structuredData = site &&
         '@id': new URL('/#website', site),
         name: app.name,
         url: new URL('/', site),
-        inLanguage: ['es', 'en'],
+        inLanguage: locales.map((locale) => locale.code),
       },
       {
         '@type': 'SoftwareApplication',
@@ -68,8 +69,7 @@ const themeIds = JSON.stringify(themes.map((theme) => theme.id));
       canonical && site && (
         <>
           <link rel="canonical" href={canonical} />
-          <link rel="alternate" hreflang="es" href={new URL('/', site)} />
-          <link rel="alternate" hreflang="en" href={new URL('/en/', site)} />
+          {locales.map((locale) => <link rel="alternate" hreflang={locale.code} href={new URL(locale.path, site)} />)}
           <link rel="alternate" hreflang="x-default" href={new URL('/', site)} />
           <meta property="og:url" content={canonical} />
         </>
@@ -79,8 +79,8 @@ const themeIds = JSON.stringify(themes.map((theme) => theme.id));
     <meta property="og:site_name" content={app.name} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={t.meta.description} />
-    <meta property="og:locale" content={t.lang === 'es' ? 'es_ES' : 'en_US'} />
-    <meta property="og:locale:alternate" content={t.lang === 'es' ? 'en_US' : 'es_ES'} />
+    <meta property="og:locale" content={current.og} />
+    {locales.filter((locale) => locale.code !== current.code).map((locale) => <meta property="og:locale:alternate" content={locale.og} />)}
     {
       ogImage && (
         <>

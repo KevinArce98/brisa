@@ -8,7 +8,7 @@ impl App {
             return;
         }
         let Some(gpu) = self.gpu.as_ref() else { return };
-        let title = if self.spanish() { "Ajustes" } else { "Settings" };
+        let title = self.language().tr("Settings");
         let attributes = titlebar::configure(
             Window::default_attributes()
                 .with_title(title)
@@ -68,7 +68,7 @@ impl App {
 
     pub(super) fn settings_pages(&self) -> Vec<form::Page<settings::Key>> {
         let recording = self.settings.as_ref().and_then(|settings| settings.recording.as_deref());
-        settings::pages(&self.config, self.spanish(), &self.fonts.families(), &self.keymap, recording, &self.binding)
+        settings::pages(&self.config, self.language(), &self.fonts.families(), &self.keymap, recording, &self.binding)
     }
 
     pub(super) fn save_keys(&mut self) {
@@ -89,7 +89,7 @@ impl App {
     pub(super) fn redraw_settings(&mut self) {
         let theme = self.settings_theme();
         let pages = self.settings_pages();
-        let spanish = self.spanish();
+        let language = self.language();
         let Some(gpu) = self.gpu.as_ref() else { return };
         let Some(settings) = self.settings.as_mut() else { return };
         if settings.styled.as_ref() != Some(&theme.background) {
@@ -115,8 +115,8 @@ impl App {
         settings.hits = drawn.hits;
         settings.content_height = drawn.content_height;
         if settings.titlebar > 0.0 {
-            let title = if spanish { "Ajustes" } else { "Settings" };
-            let width = title.chars().count() as f32 * cell.width;
+            let title = language.tr("Settings");
+            let width = crate::frame::text_width(title, cell);
             chrome.rects.insert(
                 0,
                 frame::Rect { x: 0.0, y: 0.0, width: size.width as f32, height: settings.titlebar, color: theme.background, alpha: 1.0, radius: 0.0 },
@@ -160,7 +160,7 @@ impl App {
                     window.renderer.set_opacity(self.config.background_opacity);
                 }
                 if let Some(settings) = self.settings.as_ref() {
-                    let title = if self.config.resolved_language() == "es" { "Ajustes" } else { "Settings" };
+                    let title = self.language().tr("Settings");
                     settings.window.set_title(title);
                 }
                 self.refresh_themes();

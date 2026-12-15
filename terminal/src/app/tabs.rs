@@ -114,7 +114,7 @@ impl App {
                 titlebar: 0.0,
                 palette: None,
                 palette_geometry: None,
-                spanish: self.spanish(),
+                language: self.language(),
                 banner_buttons: Vec::new(),
                 popup: None,
                 popup_geometry: None,

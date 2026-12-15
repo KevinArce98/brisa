@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Language;
 use crate::emulator::{Point, Screen};
 use crate::layout::{Axis, Node, PaneId};
 use crate::saved_screen::{FORMAT_VERSION, Replay, SavedScreen};
@@ -137,10 +138,10 @@ pub enum SavedText {
 }
 
 impl SavedText {
-    pub fn replay(&self, spanish: bool) -> Replay {
+    pub fn replay(&self, language: Language) -> Replay {
         match self {
-            SavedText::Plain(text) => Replay { text: restored_text(text, spanish), ..Replay::default() },
-            SavedText::Screen(screen) => screen.replay(restored_note(spanish)),
+            SavedText::Plain(text) => Replay { text: restored_text(text, language), ..Replay::default() },
+            SavedText::Screen(screen) => screen.replay(language.tr("session restored")),
         }
     }
 }
@@ -161,16 +162,12 @@ fn parse_saved_screen(json: &[u8]) -> Option<SavedScreen> {
     serde_json::from_slice::<SavedScreen>(json).ok().filter(|screen| screen.version == FORMAT_VERSION && !screen.lines.is_empty())
 }
 
-fn restored_note(spanish: bool) -> &'static str {
-    if spanish { "sesión restaurada" } else { "session restored" }
-}
-
-pub fn restored_text(saved: &str, spanish: bool) -> String {
+pub fn restored_text(saved: &str, language: Language) -> String {
     let safe: String = saved
         .chars()
         .filter(|character| *character == '\n' || (!character.is_control() && !('\u{80}'..='\u{9f}').contains(character)))
         .collect();
-    let note = restored_note(spanish);
+    let note = language.tr("session restored");
     format!("{}\r\n\x1b[2m── {note} ──\x1b[0m\r\n", safe.replace('\n', "\r\n"))
 }
 
@@ -309,15 +306,15 @@ mod tests {
 
     #[test]
     fn text_saved_by_older_versions_still_restores() {
-        let replay = SavedText::Plain("ls\nfile".into()).replay(false);
-        assert_eq!(replay.text, restored_text("ls\nfile", false));
+        let replay = SavedText::Plain("ls\nfile".into()).replay(Language::English);
+        assert_eq!(replay.text, restored_text("ls\nfile", Language::English));
         assert!(replay.blocks.is_empty());
         assert_eq!(replay.last_block, 0);
     }
 
     #[test]
     fn restored_text_drops_escape_sequences_and_marks_the_end() {
-        let text = restored_text("ls\n\x1b[31mred\x07", true);
+        let text = restored_text("ls\n\x1b[31mred\x07", Language::Spanish);
         assert!(text.starts_with("ls\r\n[31mred\r\n"));
         assert!(text.contains("sesión restaurada"));
     }

@@ -1,9 +1,10 @@
 ---
 import Chord from './Chord.astro';
+import Flag from './Flag.astro';
 import Glyph from './Glyph.astro';
 import { app } from '../config';
 import { themes } from '../data/themes';
-import type { Dictionary } from '../i18n';
+import { locales, type Dictionary } from '../i18n';
 
 interface Props {
   t: Dictionary;
@@ -79,12 +80,18 @@ const sections = [
           <span class="palette__hint mono">{app.license}</span>
         </a>
       </li>
-      <li role="option" aria-selected="false">
-        <a href={t.otherPath} lang={t.otherLabel.toLowerCase()}>
-          <span class="palette__kind mono">{t.otherLabel}</span>
-          {t.palette.language}
-        </a>
-      </li>
+      {
+        locales
+          .filter((locale) => locale.code !== t.lang)
+          .map((locale) => (
+            <li role="option" aria-selected="false">
+              <a href={locale.path} lang={locale.code} hreflang={locale.code}>
+                <span class="palette__kind mono">{locale.label}</span>
+                <span lang={t.lang}>{t.palette.language}:</span> <Flag code={locale.code} /> {locale.name}
+              </a>
+            </li>
+          ))
+      }
     </ul>
     <p class="palette__empty" hidden>{t.palette.empty}</p>
   </dialog>

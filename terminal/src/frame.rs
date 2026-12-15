@@ -55,6 +55,20 @@ pub struct Frame {
     pub text_origin: (f32, f32),
 }
 
+pub fn columns(text: &str) -> f32 {
+    text.chars()
+        .map(|character| match unicode_width::UnicodeWidthChar::width(character) {
+            Some(2) => 1.7,
+            _ if (character as u32) < 0x250 => 1.0,
+            _ => 1.6,
+        })
+        .sum()
+}
+
+pub fn text_width(text: &str, cell: CellMetrics) -> f32 {
+    columns(text) * cell.width
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CellMetrics {
     pub width: f32,

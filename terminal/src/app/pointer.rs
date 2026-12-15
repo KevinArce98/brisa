@@ -223,6 +223,7 @@ impl App {
         let redraw = window.window.clone();
         let Some(pane) = window.panes.get_mut(&pane_id) else { return };
         let (line, column, side) = pane.cell_at(x as f64, y as f64, padding);
+        let caret = column + usize::from(side == Side::Right);
         let mode = pane.session.term.lock().mode();
         let reporting = mode.mouse_reporting() && !chord.shift;
         let mapped = match button {
@@ -248,7 +249,7 @@ impl App {
         if pressed {
             let has_selection = pane.session.term.lock().has_selection();
             if chord.shift {
-                if (pane.region_active || !has_selection) && pane.shell_edit('e', (line, column), (line, column)) {
+                if (pane.region_active || !has_selection) && pane.shell_edit('e', (line, caret), (line, caret)) {
                     return;
                 }
                 let mut term = pane.session.term.lock();
@@ -311,7 +312,7 @@ impl App {
                 && pane.mouse.focused_on_press
                 && (!has_selection || pane.region_active)
             {
-                pane.shell_edit('p', (line, column), (line, column));
+                pane.shell_edit('p', (line, caret), (line, caret));
             }
         }
         if copy_on_select && has_selection {
@@ -546,13 +547,13 @@ impl App {
             Target::Url(url) => match opener::file_url_path(&url) {
                 Some(path) => opener::open_path(path, None, None, editor),
                 None => {
-                    let spanish = self.spanish();
-                    let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+                    let language = self.language();
+                    let tr = |english: &'static str| language.tr(english).to_string();
                     let dialog = Dialog {
-                        title: pick("¿Abrir enlace de la salida de la terminal?", "Open link from terminal output?"),
+                        title: tr("Open link from terminal output?"),
                         message: vec![url.clone()],
                         preview: Vec::new(),
-                        buttons: vec![pick("Cancelar", "Cancel"), pick("Abrir enlace", "Open Link")],
+                        buttons: vec![tr("Cancel"), tr("Open Link")],
                         default: 0,
                         cancel: 0,
                     };

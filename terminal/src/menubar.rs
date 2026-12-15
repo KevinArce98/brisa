@@ -1,6 +1,7 @@
 use muda::accelerator::{Key, KeyAccelerator, Modifiers, NamedKey};
 use muda::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
+use crate::i18n::Language;
 use crate::keymap::Keymap;
 use crate::menus::{self, Item, Native};
 use crate::window::TAB_COLORS;
@@ -75,7 +76,7 @@ fn check(keymap: &Keymap, name: &str, label: String, checked: bool) -> CheckMenu
     item
 }
 
-fn native(native: Native, label: String, spanish: bool) -> PredefinedMenuItem {
+fn native(native: Native, label: String, language: Language) -> PredefinedMenuItem {
     match native {
         Native::About => PredefinedMenuItem::about(
             Some(&label),
@@ -83,7 +84,7 @@ fn native(native: Native, label: String, spanish: bool) -> PredefinedMenuItem {
                 name: Some("Brisa".to_string()),
                 version: Some(crate::update::current_version().to_string()),
                 copyright: Some("© 2026 Kevin Arias".to_string()),
-                credits: Some(crate::update::about_credits(spanish)),
+                credits: Some(crate::update::about_credits(language)),
                 ..AboutMetadata::default()
             }),
         ),
@@ -96,24 +97,24 @@ fn native(native: Native, label: String, spanish: bool) -> PredefinedMenuItem {
     }
 }
 
-fn tab_colors(label: String, spanish: bool) -> Option<Submenu> {
+fn tab_colors(label: String, language: Language) -> Option<Submenu> {
     let colors = Submenu::with_items(label, true, &[]).ok()?;
-    let none = if spanish { "Ninguno" } else { "None" };
+    let none = language.tr("None");
     let _ = colors.append(&MenuItem::with_id("color:none", none, true, None));
     for (id, ..) in TAB_COLORS {
-        let label = crate::window::tab_color_name(id, spanish, true);
+        let label = crate::window::tab_color_name(id, language, true);
         let _ = colors.append(&MenuItem::with_id(format!("color:{id}"), label, true, None));
     }
     Some(colors)
 }
 
 impl MenuBar {
-    pub fn build(keymap: &Keymap, spanish: bool, secure: bool, broadcast: bool) -> Self {
+    pub fn build(keymap: &Keymap, language: Language, secure: bool, broadcast: bool) -> Self {
         let menu = Menu::new();
         let mut secure_item = None;
         let mut broadcast_item = None;
         let mut window_menu = None;
-        for section in menus::sections(spanish, secure, broadcast) {
+        for section in menus::sections(language, secure, broadcast) {
             let Ok(submenu) = Submenu::with_items(&section.title, true, &[]) else { continue };
             let lists_windows = section.items.iter().any(|entry| matches!(entry, Item::Native(Native::Minimize, _)));
             for entry in section.items {
@@ -135,11 +136,11 @@ impl MenuBar {
                         }
                         appended
                     }
-                    Item::TabColors(label) => match tab_colors(label, spanish) {
+                    Item::TabColors(label) => match tab_colors(label, language) {
                         Some(colors) => submenu.append(&colors),
                         None => Ok(()),
                     },
-                    Item::Native(kind, label) => submenu.append(&native(kind, label, spanish)),
+                    Item::Native(kind, label) => submenu.append(&native(kind, label, language)),
                     Item::Separator => submenu.append(&PredefinedMenuItem::separator()),
                 };
             }

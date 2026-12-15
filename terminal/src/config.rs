@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::i18n::Language;
+
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -320,25 +322,24 @@ impl Config {
         self
     }
 
-    pub fn problems(root: &Value, spanish: bool) -> Vec<String> {
+    pub fn problems(root: &Value, language: Language) -> Vec<String> {
         let mut problems = Vec::new();
-        let say = |es: String, en: String| if spanish { es } else { en };
         let text = |key: &str| root.get(key).and_then(Value::as_str);
-        if let Some(language) = text("language").filter(|value| !["system", "es", "en"].contains(value)) {
-            let _ = language;
-            problems.push(say("language debe ser system, es o en.".into(), "language must be system, es or en.".into()));
+        let codes = Language::setting_codes();
+        if text("language").is_some_and(|value| !codes.contains(&value)) {
+            problems.push(language.tr_with("{key} must be one of: {list}.", &[("key", &"language"), ("list", &codes.join(", "))]));
         }
         if let Some(ansi) = root.get("theme").and_then(|theme| theme.get("ansi")) {
             let valid = ansi.as_array().is_some_and(|colors| colors.len() == 16 && colors.iter().all(|color| color.as_str().and_then(Rgb::parse).is_some()));
             if !valid {
-                problems.push(say("theme.ansi necesita 16 colores hexadecimales.".into(), "theme.ansi needs 16 hexadecimal colors.".into()));
+                problems.push(language.tr("theme.ansi needs 16 hexadecimal colors.").to_string());
             }
         }
         if text("tab_position").is_some_and(|value| value != "top" && value != "side") {
-            problems.push(say("tab_position debe ser top o side.".into(), "tab_position must be top or side.".into()));
+            problems.push(language.tr("tab_position must be top or side.").to_string());
         }
         if text("cursor_shape").is_some_and(|value| !["bar", "block", "underline"].contains(&value)) {
-            problems.push(say("cursor_shape debe ser bar, block o underline.".into(), "cursor_shape must be bar, block or underline.".into()));
+            problems.push(language.tr("cursor_shape must be bar, block or underline.").to_string());
         }
         let choices: [(&str, &[&str]); 4] = [
             ("option_as_meta", &["off", "left", "right", "both"]),
@@ -349,23 +350,23 @@ impl Config {
         for (key, allowed) in choices {
             if text(key).is_some_and(|value| !allowed.contains(&value)) {
                 let list = allowed.join(", ");
-                problems.push(say(format!("{key} debe ser uno de: {list}."), format!("{key} must be one of: {list}.")));
+                problems.push(language.tr_with("{key} must be one of: {list}.", &[("key", &key), ("list", &list)]));
             }
         }
         if let Some(shell) = text("shell").filter(|shell| !shell.is_empty()) {
             if !is_executable(std::path::Path::new(shell)) && !(cfg!(windows) && bare_name_in_path(shell)) {
-                problems.push(say(format!("shell no es un ejecutable: {shell}"), format!("shell is not an executable: {shell}")));
+                problems.push(language.tr_with("shell is not an executable: {shell}", &[("shell", &shell)]));
             }
         }
         problems
     }
 
-    pub fn read_problems(spanish: bool) -> Vec<String> {
+    pub fn read_problems(language: Language) -> Vec<String> {
         let Some(path) = config_path() else { return Vec::new() };
         let Ok(text) = std::fs::read_to_string(&path) else { return Vec::new() };
         match serde_json::from_str::<Value>(&text) {
-            Ok(root @ Value::Object(_)) => Self::problems(&root, spanish),
-            Ok(_) => vec![if spanish { "El archivo debe contener un objeto JSON." } else { "The file must contain a JSON object." }.to_string()],
+            Ok(root @ Value::Object(_)) => Self::problems(&root, language),
+            Ok(_) => vec![language.tr("The file must contain a JSON object.").to_string()],
             Err(error) => vec![error.to_string()],
         }
     }
@@ -675,12 +676,8 @@ impl Config {
         self.theme_named(wanted).unwrap_or_else(|| self.theme.clone())
     }
 
-    pub fn resolved_language(&self) -> &'static str {
-        let language = match self.language.as_str() {
-            "es" | "en" => self.language.clone(),
-            _ => sys_locale::get_locale().unwrap_or_default(),
-        };
-        if language.starts_with("es") { "es" } else { "en" }
+    pub fn resolved_language(&self) -> Language {
+        Language::from_code(&self.language).unwrap_or_else(|| Language::from_locale(&sys_locale::get_locale().unwrap_or_default()))
     }
 }
 
@@ -762,18 +759,18 @@ mod tests {
     #[test]
     fn problems_name_the_bad_values() {
         let json = serde_json::json!({
-            "language": "fr",
+            "language": "xx",
             "theme": {"ansi": ["#000000"]},
             "tab_position": "bottom",
             "cursor_shape": "beam",
             "bell": "loud",
             "shell": "/no/such/shell"
         });
-        let problems = Config::problems(&json, false);
+        let problems = Config::problems(&json, Language::English);
         assert_eq!(
             problems,
             vec![
-                "language must be system, es or en.",
+                "language must be one of: system, en, es, pt-BR, fr, de, it, ja, zh-Hans, ko.",
                 "theme.ansi needs 16 hexadecimal colors.",
                 "tab_position must be top or side.",
                 "cursor_shape must be bar, block or underline.",
@@ -781,7 +778,7 @@ mod tests {
                 "shell is not an executable: /no/such/shell",
             ]
         );
-        assert!(Config::problems(&serde_json::json!({"bell": "visual", "shell": "/bin/sh"}), true).is_empty() || cfg!(windows));
+        assert!(Config::problems(&serde_json::json!({"bell": "visual", "shell": "/bin/sh"}), Language::Spanish).is_empty() || cfg!(windows));
     }
 
     #[test]

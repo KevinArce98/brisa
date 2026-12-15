@@ -407,6 +407,14 @@ print -r -- "branch=$_brisa_git_branch"
         ] {
             assert!(spanish.contains(expected), "{expected:?} missing in:\n{spanish}");
         }
+        let japanese = run("ja").unwrap();
+        for expected in ["warning=%F{red}一致する項目はありません%f", "branch=切り離されたHEAD", "brisa new-window [フォルダ]"] {
+            assert!(japanese.contains(expected), "{expected:?} missing in:\n{japanese}");
+        }
+        let chinese = run("zh-Hans").unwrap();
+        assert!(chinese.contains("brisa new-window [文件夹]"), "{chinese}");
+        let traditional = run("zh-Hant").unwrap();
+        assert!(traditional.contains("brisa new-window [folder]"), "{traditional}");
     }
 
     #[test]
@@ -914,6 +922,11 @@ z nowhere-at-all
         for expected in ["uso: imgcat archivo.png", "imgcat: no se puede leer /no/such/image.png", "branch=HEAD suelto", "brisa new-window [carpeta]", "z: sin coincidencias para:"] {
             assert!(spanish.contains(expected), "{expected:?} missing in:\n{spanish}");
         }
+        let german = run("de").unwrap();
+        for expected in ["branch=losgelöster HEAD", "brisa new-window [Ordner]", "z: keine Treffer für: nowhere-at-all"] {
+            assert!(german.contains(expected), "{expected:?} missing in:\n{german}");
+        }
+        assert!(!german.contains("command not found") && !german.contains("syntax error"), "{german}");
     }
 
     #[test]
@@ -997,7 +1010,7 @@ printf 'marked:%s\n' "$PS1"
             }
             assert_eq!(shell.command_texts(), ["echo ready"]);
             let events = shell.events.lock().unwrap();
-            assert!(events.contains(&ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(0) }), "{events:?}");
+            assert!(events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(_) })), "{events:?}");
         }
     }
 

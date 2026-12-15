@@ -11,12 +11,12 @@ impl App {
     }
 
     pub(super) fn notice(&mut self, id: WindowId, title: String, message: Vec<String>) {
-        let dialog = Dialog { title, message, preview: Vec::new(), buttons: vec!["OK".to_string()], default: 0, cancel: 0 };
+        let dialog = Dialog { title, message, preview: Vec::new(), buttons: vec![self.language().tr("OK").to_string()], default: 0, cancel: 0 };
         self.show_dialog(id, dialog, DialogPurpose::Notice);
     }
 
     pub(super) fn request_close(&mut self, event_loop: &ActiveEventLoop, id: WindowId, closing: Closing) {
-        let spanish = self.spanish();
+        let language = self.language();
         let mut panes: Vec<&Pane> = Vec::new();
         if let Some(window) = self.windows.get(&id) {
             let tab_panes = |index: usize| window.tabs.get(index).map(|tab| tab.root.panes()).unwrap_or_default();
@@ -32,21 +32,19 @@ impl App {
         if closing == Closing::Quit {
             panes.extend(self.windows.values().flat_map(|window| window.panes.values()));
         }
-        let commands: Vec<String> = panes.iter().filter_map(|pane| pane.running_command(spanish)).collect();
+        let commands: Vec<String> = panes.iter().filter_map(|pane| pane.running_command(language)).collect();
         if !self.config.confirm_close || commands.is_empty() {
             self.close_now(event_loop, id, closing);
             return;
         }
-        let title = match (commands.len(), spanish) {
-            (1, true) => "Hay un comando en ejecución".to_string(),
-            (1, false) => "A command is running".to_string(),
-            (count, true) => format!("Hay {count} comandos en ejecución"),
-            (count, false) => format!("{count} commands are running"),
+        let title = match commands.len() {
+            1 => language.tr("A command is running").to_string(),
+            count => language.tr_with("{count} commands are running", &[("count", &count)]),
         };
         let mut message: Vec<String> = commands.into_iter().take(6).collect();
-        message.push(if spanish { "Cerrar los detiene." } else { "Closing stops them." }.to_string());
-        let buttons = if spanish { ["Cancelar", "Cerrar"] } else { ["Cancel", "Close"] };
-        let dialog = Dialog { title, message, preview: Vec::new(), buttons: buttons.map(str::to_string).to_vec(), default: 1, cancel: 0 };
+        message.push(language.tr("Closing stops them.").to_string());
+        let buttons = vec![language.tr("Cancel").to_string(), language.tr("Close").to_string()];
+        let dialog = Dialog { title, message, preview: Vec::new(), buttons, default: 1, cancel: 0 };
         self.show_dialog(id, dialog, DialogPurpose::Close(closing));
     }
 
@@ -120,7 +118,7 @@ impl App {
     pub(super) fn window_menu(&self, id: WindowId) -> Vec<Entry<PopupCommand>> {
         let Some(window) = self.windows.get(&id) else { return Vec::new() };
         let broadcast = window.active_tab().is_some_and(|tab| tab.broadcast);
-        menus::sections(self.spanish(), self.config.secure_keyboard_entry, broadcast)
+        menus::sections(self.language(), self.config.secure_keyboard_entry, broadcast)
             .into_iter()
             .map(|section| {
                 let entries = section.items.into_iter().filter_map(|item| self.window_menu_entry(window, item)).collect();
@@ -148,7 +146,7 @@ impl App {
     }
 
     pub(super) fn tab_color_entries(&self, window: &BrisaWindow, index: usize) -> Vec<Entry<PopupCommand>> {
-        let no_color = if self.spanish() { "Sin color" } else { "No Color" };
+        let no_color = self.language().tr("No Color");
         let current = window.tabs.get(index).and_then(|tab| tab.color.clone());
         let colors = window::TAB_COLORS
             .iter()
@@ -162,48 +160,48 @@ impl App {
     }
 
     pub(super) fn tab_menu(&self, id: WindowId, index: usize) -> Vec<Entry<PopupCommand>> {
-        let spanish = self.spanish();
-        let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+        let language = self.language();
+        let tr = |english: &'static str| language.tr(english).to_string();
         let Some(window) = self.windows.get(&id) else { return Vec::new() };
         let count = window.tabs.len();
-        let mut entries = vec![Entry::item(pick("Renombrar…", "Rename…"), "", PopupCommand::RenameTab(index))];
+        let mut entries = vec![Entry::item(tr("Rename…"), "", PopupCommand::RenameTab(index))];
         entries.extend(self.tab_color_entries(window, index));
         entries.extend([
             Entry::Separator,
-            Entry::item(pick("Mover a la izquierda", "Move Left"), "", PopupCommand::MoveTab(index, -1)).disabled(index == 0),
-            Entry::item(pick("Mover a la derecha", "Move Right"), "", PopupCommand::MoveTab(index, 1)).disabled(index + 1 >= count),
+            Entry::item(tr("Move Left"), "", PopupCommand::MoveTab(index, -1)).disabled(index == 0),
+            Entry::item(tr("Move Right"), "", PopupCommand::MoveTab(index, 1)).disabled(index + 1 >= count),
             Entry::Separator,
-            Entry::item(pick("Cerrar pestaña", "Close Tab"), "", PopupCommand::CloseTab(index)),
-            Entry::item(pick("Cerrar las demás pestañas", "Close Other Tabs"), "", PopupCommand::CloseOtherTabs(index))
+            Entry::item(tr("Close Tab"), "", PopupCommand::CloseTab(index)),
+            Entry::item(tr("Close Other Tabs"), "", PopupCommand::CloseOtherTabs(index))
                 .disabled(count < 2),
         ]);
         entries
     }
 
     pub(super) fn pane_menu(&self, id: WindowId, pane_id: PaneId) -> Vec<Entry<PopupCommand>> {
-        let spanish = self.spanish();
-        let pick = |es: &str, en: &str| if spanish { es.to_string() } else { en.to_string() };
+        let language = self.language();
+        let tr = |english: &'static str| language.tr(english).to_string();
         let keys = |action: Action| self.keymap.label_for(&action);
         let Some(window) = self.windows.get(&id) else { return Vec::new() };
         let Some(pane) = window.panes.get(&pane_id) else { return Vec::new() };
         let (x, y) = (window.cursor.x as f32, window.cursor.y as f32);
         let has_selection = pane.session.term.lock().has_selection();
         let mut entries = vec![
-            Entry::item(pick("Copiar", "Copy"), keys(Action::Copy), PopupCommand::Action(Action::Copy)).disabled(!has_selection),
-            Entry::item(pick("Pegar", "Paste"), keys(Action::Paste), PopupCommand::Action(Action::Paste)),
-            Entry::item(pick("Seleccionar todo", "Select All"), keys(Action::SelectAll), PopupCommand::Action(Action::SelectAll)),
+            Entry::item(tr("Copy"), keys(Action::Copy), PopupCommand::Action(Action::Copy)).disabled(!has_selection),
+            Entry::item(tr("Paste"), keys(Action::Paste), PopupCommand::Action(Action::Paste)),
+            Entry::item(tr("Select All"), keys(Action::SelectAll), PopupCommand::Action(Action::SelectAll)),
         ];
         if let Some(link) = Self::link_at(window, x, y) {
             entries.push(Entry::Separator);
             match &link.target {
                 Target::Url(url) => {
-                    entries.push(Entry::item(pick("Abrir enlace", "Open Link"), "", PopupCommand::Open(link.target.clone())));
-                    entries.push(Entry::item(pick("Copiar enlace", "Copy Link"), "", PopupCommand::CopyText(url.clone())));
+                    entries.push(Entry::item(tr("Open Link"), "", PopupCommand::Open(link.target.clone())));
+                    entries.push(Entry::item(tr("Copy Link"), "", PopupCommand::CopyText(url.clone())));
                 }
                 Target::File { path, .. } | Target::Folder(path) => {
-                    entries.push(Entry::item(pick("Abrir ruta", "Open Path"), "", PopupCommand::Open(link.target.clone())));
+                    entries.push(Entry::item(tr("Open Path"), "", PopupCommand::Open(link.target.clone())));
                     entries.push(Entry::item(
-                        pick("Copiar ruta", "Copy Path"),
+                        tr("Copy Path"),
                         "",
                         PopupCommand::CopyText(path.to_string_lossy().into_owned()),
                     ));
@@ -224,23 +222,23 @@ impl App {
             let command = pane.shell.blocks.get(&block).and_then(|block| block.command.clone());
             if command.is_some() || output.is_some() {
                 entries.push(Entry::Separator);
-                let header = command.clone().unwrap_or_else(|| pick("Comando", "Command"));
+                let header = command.clone().unwrap_or_else(|| tr("Command"));
                 let header = if header.chars().count() > 40 { format!("{}…", header.chars().take(40).collect::<String>()) } else { header };
                 entries.push(Entry::item(header, "", PopupCommand::Settings).disabled(true));
                 let known = command.clone().unwrap_or_default();
                 entries.push(
-                    Entry::item(pick("Copiar comando", "Copy Command"), "", PopupCommand::CopyText(known.clone())).disabled(command.is_none()),
+                    Entry::item(tr("Copy Command"), "", PopupCommand::CopyText(known.clone())).disabled(command.is_none()),
                 );
                 entries.push(
-                    Entry::item(pick("Volver a ejecutar", "Run Again"), "", PopupCommand::RunAgain(pane_id, known))
+                    Entry::item(tr("Run Again"), "", PopupCommand::RunAgain(pane_id, known))
                         .disabled(command.is_none() || !pane.shell.at_prompt),
                 );
                 entries.push(
-                    Entry::item(pick("Copiar salida", "Copy Output"), "", PopupCommand::CopyText(output.clone().unwrap_or_default()))
+                    Entry::item(tr("Copy Output"), "", PopupCommand::CopyText(output.clone().unwrap_or_default()))
                         .disabled(output.is_none()),
                 );
                 entries.push(
-                    Entry::item(pick("Seleccionar salida", "Select Output"), "", PopupCommand::SelectOutput(pane_id, block))
+                    Entry::item(tr("Select Output"), "", PopupCommand::SelectOutput(pane_id, block))
                         .disabled(output.is_none()),
                 );
             }
@@ -248,26 +246,26 @@ impl App {
         let broadcast = window.active_tab().is_some_and(|tab| tab.broadcast);
         entries.extend([
             Entry::Separator,
-            Entry::item(pick("Buscar…", "Find…"), keys(Action::Find), PopupCommand::Action(Action::Find)),
-            Entry::item(pick("Limpiar", "Clear"), keys(Action::Clear), PopupCommand::Action(Action::Clear)),
+            Entry::item(tr("Find…"), keys(Action::Find), PopupCommand::Action(Action::Find)),
+            Entry::item(tr("Clear"), keys(Action::Clear), PopupCommand::Action(Action::Clear)),
             Entry::Separator,
-            Entry::item(pick("Dividir a la derecha", "Split Right"), keys(Action::SplitRight), PopupCommand::Action(Action::SplitRight)),
-            Entry::item(pick("Dividir abajo", "Split Down"), keys(Action::SplitDown), PopupCommand::Action(Action::SplitDown)),
+            Entry::item(tr("Split Right"), keys(Action::SplitRight), PopupCommand::Action(Action::SplitRight)),
+            Entry::item(tr("Split Down"), keys(Action::SplitDown), PopupCommand::Action(Action::SplitDown)),
             Entry::item(
-                format!("{}{}", if broadcast { "✓ " } else { "" }, pick("Escribir en todos los paneles", "Type in All Panes")),
+                format!("{}{}", if broadcast { "✓ " } else { "" }, tr("Type in All Panes")),
                 keys(Action::ToggleBroadcast),
                 PopupCommand::Action(Action::ToggleBroadcast),
             ),
             Entry::Separator,
-            Entry::item(pick("Cerrar panel", "Close Pane"), keys(Action::ClosePane), PopupCommand::Action(Action::ClosePane)),
+            Entry::item(tr("Close Pane"), keys(Action::ClosePane), PopupCommand::Action(Action::ClosePane)),
         ]);
         let has_menu_bar = cfg!(target_os = "macos");
         if !has_menu_bar {
             entries.extend([
                 Entry::Separator,
-                Entry::item(pick("Nueva pestaña", "New Tab"), keys(Action::NewTab), PopupCommand::Action(Action::NewTab)),
-                Entry::item(pick("Paleta de comandos…", "Command Palette…"), keys(Action::CommandPalette), PopupCommand::Action(Action::CommandPalette)),
-                Entry::item(pick("Ajustes…", "Settings…"), keys(Action::Settings), PopupCommand::Action(Action::Settings)),
+                Entry::item(tr("New Tab"), keys(Action::NewTab), PopupCommand::Action(Action::NewTab)),
+                Entry::item(tr("Command Palette…"), keys(Action::CommandPalette), PopupCommand::Action(Action::CommandPalette)),
+                Entry::item(tr("Settings…"), keys(Action::Settings), PopupCommand::Action(Action::Settings)),
             ]);
         }
         entries

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use winit::keyboard::NamedKey;
 
+use crate::i18n::Language;
 use crate::input::{Action, Chord, KeyName};
 use crate::layout::Direction;
 
@@ -465,14 +466,11 @@ pub enum Problem {
 }
 
 impl Problem {
-    pub fn message(&self, spanish: bool) -> String {
-        match (self, spanish) {
-            (Problem::Combination(chord), true) => format!("Atajo {chord}: combinación no reconocida."),
-            (Problem::Combination(chord), false) => format!("Shortcut {chord}: unrecognized combination."),
-            (Problem::NotText(chord), true) => format!("Atajo {chord}: el valor debe ser texto."),
-            (Problem::NotText(chord), false) => format!("Shortcut {chord}: the value must be text."),
-            (Problem::Unknown(chord, text), true) => format!("Atajo {chord}: acción desconocida \"{text}\"."),
-            (Problem::Unknown(chord, text), false) => format!("Shortcut {chord}: unknown action \"{text}\"."),
+    pub fn message(&self, language: Language) -> String {
+        match self {
+            Problem::Combination(chord) => language.tr_with("Shortcut {chord}: unrecognized combination.", &[("chord", chord)]),
+            Problem::NotText(chord) => language.tr_with("Shortcut {chord}: the value must be text.", &[("chord", chord)]),
+            Problem::Unknown(chord, text) => language.tr_with("Shortcut {chord}: unknown action \"{text}\".", &[("chord", chord), ("text", text)]),
         }
     }
 }
@@ -618,9 +616,9 @@ mod tests {
         ];
         let (keymap, problems) = Keymap::new(&overrides);
         assert_eq!(problems, vec![Problem::Combination("bogus+x".to_string()), Problem::Unknown("cmd+j".to_string(), "fly".to_string())]);
-        assert_eq!(problems[1].message(false), "Shortcut cmd+j: unknown action \"fly\".");
+        assert_eq!(problems[1].message(Language::English), "Shortcut cmd+j: unknown action \"fly\".");
         let (_, problems) = Keymap::from_json(Some(&serde_json::json!({"cmd+j": 3})));
-        assert_eq!(problems[0].message(true), "Atajo cmd+j: el valor debe ser texto.");
+        assert_eq!(problems[0].message(Language::Spanish), "Atajo cmd+j: el valor debe ser texto.");
         assert_eq!(keymap.lookup("ctrl+cmd+t"), Some(&KeyAction::Snippet("Tests".to_string())));
         assert_eq!(keymap.lookup(&normalize(paste)), None);
         let saved = keymap.overrides();

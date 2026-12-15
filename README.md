@@ -23,7 +23,7 @@
 
 A lightweight terminal for macOS, Windows and Linux, written in Rust with its own terminal engine and [wgpu](https://wgpu.rs). It ships with what you would normally install separately: Warp-style line editing, autosuggestions, syntax highlighting, a git-aware prompt and history search. It installs nothing on your system and never touches your `.zshrc`.
 
-The app's interface is in Spanish and English.
+The app's interface is in English, Spanish, Brazilian Portuguese, French, German, Italian, Japanese, Simplified Chinese and Korean.
 
 ## Requirements
 
@@ -98,7 +98,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 
 - Four built-in themes (Bruma, Tinta, Grafito, Papel). Follow the system light/dark mode with one theme for each.
 - Import themes from iTerm2 (`.itermcolors`), Ghostty, base16 and Brisa; they are kept in `~/.config/brisa/themes/`.
-- Settings (Cmd+,) for theme and every color, font, cursor, opacity, padding, tabs, interface language (Spanish or English, which shell messages also follow), command line, quick terminal, bell, notifications, shortcuts and snippets. Everything is saved to `~/.config/brisa/config.json` (`%APPDATA%\Brisa\config.json` on Windows), which reloads by itself when you edit it and reports mistakes.
+- Settings (Cmd+,) for theme and every color, font, cursor, opacity, padding, tabs, interface language (one of nine, which shell messages also follow), command line, quick terminal, bell, notifications, shortcuts and snippets. Everything is saved to `~/.config/brisa/config.json` (`%APPDATA%\Brisa\config.json` on Windows), which reloads by itself when you edit it and reports mistakes.
 - Profiles give a tab its own theme, font, text size, start command and folder, chosen from the palette or applied when you enter a folder.
 - Snippets are saved commands you run from the palette or bind to a shortcut.
 - Option as Meta on macOS, copy on select and bell style.

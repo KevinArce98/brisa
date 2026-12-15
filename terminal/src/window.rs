@@ -5,6 +5,7 @@ use winit::dpi::PhysicalPosition;
 use winit::event::Modifiers;
 use winit::window::Window;
 
+use crate::i18n::Language;
 use crate::config::{Rgb, Theme};
 use crate::frame::{self, CellMetrics, Frame};
 use crate::layout::{self, Divider, Node, PaneId, Rect};
@@ -99,7 +100,7 @@ pub struct BrisaWindow {
     pub titlebar: f32,
     pub palette: Option<Palette>,
     pub palette_geometry: Option<PaletteGeometry>,
-    pub spanish: bool,
+    pub language: Language,
     pub banner_buttons: Vec<(Rect, BannerButton)>,
     pub popup: Option<Popup<PopupCommand>>,
     pub popup_geometry: Option<PopupGeometry>,
@@ -388,10 +389,6 @@ pub enum Activity {
     Idle,
 }
 
-fn text_width(text: &str, cell: CellMetrics) -> f32 {
-    text.chars().map(|character| if character.is_ascii() { 1.0 } else { 1.6 }).sum::<f32>() * cell.width
-}
-
 fn shade(theme: &Theme, amount: f32) -> Rgb {
     theme.background.mix(theme.foreground, amount)
 }
@@ -415,7 +412,7 @@ pub fn chrome(window: &BrisaWindow) -> Layer {
     if window.titlebar > 0.0 && window.tab_bar_height() == 0.0 {
         if window.active_tab().is_some() {
             let title = window.title();
-            let width = (title.chars().count() as f32 * cell.width).min(window.window.inner_size().width as f32 * 0.6);
+            let width = (frame::text_width(&title, cell)).min(window.window.inner_size().width as f32 * 0.6);
             let traffic_lights = (80.0 * scale).round();
             let x = ((window.window.inner_size().width as f32 - width) / 2.0).max(traffic_lights);
             layer.labels.push(Label {
@@ -488,7 +485,7 @@ pub fn chrome(window: &BrisaWindow) -> Layer {
         if let Some(rename) = window.renaming.as_ref().filter(|rename| rename.index == index) {
             let field = Rect::new(left - (4.0 * scale).round(), slot.rect.y + (3.0 * scale).round(), label_width + (4.0 * scale).round(), slot.rect.height - (6.0 * scale).round());
             layer.rects.push(rounded(field, theme.background, 0.9, (4.0 * scale).round()));
-            let typed = (rename.text.chars().count() as f32 * cell.width).min(label_width);
+            let typed = (frame::text_width(&rename.text, cell)).min(label_width);
             if rename.selected && typed > 0.0 {
                 layer.rects.push(rounded(Rect::new(left, text_top, typed, cell.height), theme.selection, 1.0, (2.0 * scale).round()));
             }
@@ -506,7 +503,7 @@ pub fn chrome(window: &BrisaWindow) -> Layer {
         }
         layer.labels.push(Label { x: left, y: text_top, width: label_width, text: window.tab_label(index), color, bold: active });
         if let Some(badge) = window.badges.get(index).filter(|badge| !badge.is_empty()) {
-            let width = (text_width(badge, cell) + 8.0 * scale).max(22.0 * scale).round();
+            let width = (frame::text_width(badge, cell) + 8.0 * scale).max(22.0 * scale).round();
             let height = (cell.height + 2.0 * scale).round();
             let area = Rect::new(slot.close.x - width - (4.0 * scale).round(), slot.rect.y + ((slot.rect.height - height) / 2.0).round(), width, height);
             layer.rects.push(rounded(area, theme.foreground, 0.2, (4.0 * scale).round()));
@@ -566,17 +563,9 @@ pub const TAB_COLORS: [(&str, &str, &str, &str, &str); 5] = [
     ("morado", "purple", "Purple", "#cb30e0", "#db34f2"),
 ];
 
-pub fn tab_color_name(id: &str, spanish: bool, capitalized: bool) -> String {
-    let Some((id, english, title, _, _)) = TAB_COLORS.iter().find(|(known, ..)| *known == id) else { return id.to_string() };
-    match (spanish, capitalized) {
-        (false, false) => english.to_string(),
-        (false, true) => title.to_string(),
-        (true, false) => id.to_string(),
-        (true, true) => {
-            let mut characters = id.chars();
-            characters.next().map(|first| first.to_uppercase().chain(characters).collect()).unwrap_or_default()
-        }
-    }
+pub fn tab_color_name(id: &str, language: Language, capitalized: bool) -> String {
+    let Some((_, english, title, _, _)) = TAB_COLORS.iter().find(|(known, ..)| *known == id) else { return id.to_string() };
+    language.tr(if capitalized { title } else { english }).to_string()
 }
 
 pub fn tab_color(id: &str, theme: &Theme) -> Option<Rgb> {
@@ -640,15 +629,14 @@ pub fn menu_overlay(window: &BrisaWindow, pane: &Pane, menu: &Menu, frame: &Fram
     let longest = rows
         .iter()
         .map(|candidate| {
-            let detail = if candidate.detail.is_empty() { 0 } else { candidate.detail.chars().count() + 2 };
-            candidate.text.chars().count() + detail + 3
+            let detail = if candidate.detail.is_empty() { 0.0 } else { frame::columns(&candidate.detail) + 2.0 };
+            frame::columns(&candidate.text) + detail + 3.0
         })
-        .chain(std::iter::once(menu.query.chars().count() + 4))
-        .max()
-        .unwrap_or(12)
-        .clamp(14, 72);
+        .chain(std::iter::once(frame::columns(&menu.query) + 4.0))
+        .fold(12.0, f32::max)
+        .clamp(14.0, 72.0);
     let inset = (4.0 * window.scale()).round();
-    let width = (longest as f32 * cell.width + inset * 2.0).min(pane.rect.width - inset * 2.0);
+    let width = (longest * cell.width + inset * 2.0).min(pane.rect.width - inset * 2.0);
     let height = (rows.len().max(1) + header) as f32 * cell.height + inset * 2.0;
     let (origin_x, origin_y) = frame.text_origin;
     let caret_x = origin_x + column as f32 * pane.cell.width;
@@ -683,7 +671,7 @@ pub fn menu_overlay(window: &BrisaWindow, pane: &Pane, menu: &Menu, frame: &Fram
             Kind::File | Kind::Other => "  ",
         };
         let text = format!("{marker}{}", candidate.text);
-        let text_width = text.chars().count() as f32 * cell.width;
+        let text_width = frame::text_width(&text, cell);
         layer.labels.push(Label {
             x: text_x,
             y: row_y,
@@ -730,17 +718,17 @@ pub fn search_bar(window: &BrisaWindow, pane: &Pane, focused: bool, layer: &mut 
     layer.rects.push(rounded(Rect::new(x - border, y - border, width + border * 2.0, height + border * 2.0), edge, 1.0, (8.0 * scale).round() + border));
     layer.rects.push(rounded(Rect::new(x, y, width, height), shade(theme, 0.08), 1.0, (8.0 * scale).round()));
     let count = if search.query.is_empty() { String::new() } else { search.count_label() };
-    let count_width = count.chars().count() as f32 * cell.width;
+    let count_width = frame::text_width(&count, cell);
     let text_x = x + inset * 1.5;
     let text_width = (width - inset * 4.0 - count_width - cell.width).max(cell.width);
     let (text, color) = if search.query.is_empty() {
-        (if window.spanish { "Buscar" } else { "Find" }.to_string(), theme.foreground.mix(theme.background, 0.55))
+        (window.language.tr("Find").to_string(), theme.foreground.mix(theme.background, 0.55))
     } else {
         (search.query.clone(), theme.foreground)
     };
     layer.labels.push(Label { x: text_x, y: y + inset, width: text_width, text, color, bold: false });
     if search.editing && focused {
-        let typed = if search.query.is_empty() { 0.0 } else { search.query.chars().count() as f32 * cell.width };
+        let typed = if search.query.is_empty() { 0.0 } else { frame::text_width(&search.query, cell) };
         let caret = (text_x + typed).min(text_x + text_width);
         layer.rects.push(rect(Rect::new(caret, y + inset, (scale * 2.0).round().max(1.0), cell.height), theme.cursor, 1.0));
     }
@@ -780,12 +768,7 @@ pub fn palette_overlay(window: &BrisaWindow, palette: &Palette, layer: &mut Laye
             x: x + inset,
             y: text_top(y),
             width: query_width,
-            text: if window.spanish {
-                "Buscar acción, tema, carpeta, host o historial"
-            } else {
-                "Search actions, themes, folders, hosts or history"
-            }
-            .to_string(),
+            text: window.language.tr("Search actions, themes, folders, hosts or history").to_string(),
             color: theme.foreground.mix(theme.background, 0.55),
             bold: false,
         });
@@ -799,7 +782,7 @@ pub fn palette_overlay(window: &BrisaWindow, palette: &Palette, layer: &mut Laye
             bold: false,
         });
     }
-    let typed = palette.query.chars().count() as f32 * cell.width;
+    let typed = frame::text_width(&palette.query, cell);
     layer.rects.push(rect(
         Rect::new((x + inset + typed).min(x + width - inset), text_top(y), (scale * 2.0).round().max(1.0), cell.height),
         theme.cursor,
@@ -812,7 +795,7 @@ pub fn palette_overlay(window: &BrisaWindow, palette: &Palette, layer: &mut Laye
             x: x + inset,
             y: text_top(first_row_y),
             width: query_width,
-            text: if window.spanish { "Sin coincidencias" } else { "No matches" }.to_string(),
+            text: window.language.tr("No matches").to_string(),
             color: theme.foreground.mix(theme.background, 0.55),
             bold: false,
         });
@@ -823,7 +806,7 @@ pub fn palette_overlay(window: &BrisaWindow, palette: &Palette, layer: &mut Laye
             layer.rects.push(rounded(Rect::new(x + border * 4.0, row_y, width - border * 8.0, row_height), theme.selection, 1.0, (6.0 * scale).round()));
         }
         let detail_chars = item.detail.chars().count().min(40);
-        let detail_width = text_width(&item.detail.chars().take(40).collect::<String>(), cell);
+        let detail_width = frame::text_width(&item.detail.chars().take(40).collect::<String>(), cell);
         let detail_x = x + width - inset - detail_width;
         layer.labels.push(Label {
             x: x + inset,
@@ -855,11 +838,11 @@ pub fn banner(window: &BrisaWindow, banner: &Banner, layer: &mut Layer) -> Vec<(
     let inset = (10.0 * scale).round();
     let gap = (8.0 * scale).round();
     let height = cell.height + inset * 2.0;
-    let text_width = banner.text.chars().count() as f32 * cell.width;
+    let text_width = frame::text_width(&banner.text, cell);
     let button_widths: Vec<f32> = banner
         .buttons
         .iter()
-        .map(|(_, label)| label.chars().count() as f32 * cell.width + inset * 1.6)
+        .map(|(_, label)| frame::text_width(label, cell) + inset * 1.6)
         .collect();
     let buttons_width: f32 = button_widths.iter().sum::<f32>() + gap * banner.buttons.len() as f32;
     let width = (text_width + buttons_width + inset * 2.0).min(size.width as f32 - inset * 2.0);
@@ -933,22 +916,22 @@ fn popup_level<C>(
     let separator_height = (9.0 * scale).round();
     let swatch = (cell.height + 2.0 * scale).round();
     let swatch_gap = (6.0 * scale).round();
-    let mut label_chars = 0;
+    let mut label_columns: f32 = 0.0;
     let mut detail_room: f32 = 0.0;
     let mut swatch_width = 0.0f32;
     let mut height = inset * 2.0;
     for entry in &popup.entries {
         match entry {
             Entry::Item { label, detail, .. } => {
-                label_chars = label_chars.max(label.chars().count());
+                label_columns = label_columns.max(frame::columns(label));
                 if !detail.is_empty() {
-                    detail_room = detail_room.max(text_width(detail, cell) + cell.width * 3.0);
+                    detail_room = detail_room.max(frame::text_width(detail, cell) + cell.width * 3.0);
                 }
                 height += row_height;
             }
             Entry::Submenu { label, .. } => {
-                label_chars = label_chars.max(label.chars().count());
-                detail_room = detail_room.max(text_width(SUBMENU_ARROW, cell) + cell.width * 3.0);
+                label_columns = label_columns.max(frame::columns(label));
+                detail_room = detail_room.max(frame::text_width(SUBMENU_ARROW, cell) + cell.width * 3.0);
                 height += row_height;
             }
             Entry::Swatches { colors, .. } => {
@@ -959,7 +942,7 @@ fn popup_level<C>(
         }
     }
     let text_inset = (12.0 * scale).round();
-    let width = (label_chars as f32 * cell.width + detail_room)
+    let width = (label_columns * cell.width + detail_room)
         .max(swatch_width)
         .max(cell.width * 14.0)
         + text_inset * 2.0;
@@ -1012,7 +995,7 @@ fn popup_level<C>(
                     bold: false,
                 });
                 if !detail.is_empty() {
-                    let detail_width = text_width(detail, cell);
+                    let detail_width = frame::text_width(detail, cell);
                     layer.labels.push(Label {
                         x: x + width - text_inset - detail_width,
                         y: text_y,
@@ -1119,7 +1102,7 @@ pub fn dialog_overlay(window: &BrisaWindow, dialog: &Dialog, layer: &mut Layer) 
     let mut hits = Vec::new();
     let mut button_x = x + width - inset;
     for (index, label) in dialog.buttons.iter().enumerate().rev() {
-        let button_width = label.chars().count() as f32 * cell.width + inset * 1.5;
+        let button_width = frame::text_width(label, cell) + inset * 1.5;
         button_x -= button_width;
         let area = Rect::new(button_x, row, button_width, button_height);
         let primary = index == dialog.default;
