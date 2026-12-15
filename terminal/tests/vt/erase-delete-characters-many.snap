@@ -1,0 +1,5 @@
+size 10x3
+cursor 2,0 block steady
+modes alternate-scroll
+line 0 "abghij"
+line 1 "abcde"

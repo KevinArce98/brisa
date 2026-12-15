@@ -1,0 +1,5 @@
+size 20x3
+cursor 1,2 block steady
+modes alternate-scroll
+line 0 "e\u{301}\u{301}\u{301}\u{301}"
+line 1 "a\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}z"

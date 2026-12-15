@@ -1,0 +1,4 @@
+#size 10x3
+\e[?1049h界界界界界\r\n
+ab界cd
+#resize 5x3

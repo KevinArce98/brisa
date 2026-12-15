@@ -23,7 +23,19 @@ Some known differences are left out of the generated streams on purpose:
 - Stale backgrounds after widening. alacritty only clears a row up to the last cell it wrote, unless the last cell's background differs from the new one. Cells added by a wider resize break that rule, so a row cleared with a colored background, widened and then cleared again keeps the old color. Brisa's core clears the whole row. Generated streams that use background colors never widen the terminal.
 - Fixes alacritty does not have. Brisa's core blanks a wide character cut in half by `ICH`, `DCH`, `ECH`, insert mode or an alternate screen resize, clamps `DCH` to the end of the line, keeps cursor moves relative to the scroll region in origin mode and stops `CUU`/`CUD` at the margins, rejects a scrolling region that starts below the screen, clears the first line on `ED 1` from the second, caps combining characters per cell, resets the title and colors on `ESC c`, and only accepts the kitty keyboard flags it implements. The generators skip the input that would show those differences: `ESC c`, `ED 1`, `DCH` past one character, pushed kitty flags other than 1, scrolling regions starting below the screen, relative moves while a partial region is set, `REP` of a combining character, and, in streams with wide characters, `ICH`, `DCH`, `ECH`, insert mode and column resizes on the alternate screen.
 
-When Brisa's core intentionally differs from alacritty on a written case, its expected output lives in `NAME.native.snap` next to `NAME.snap`; `native_core_matches_snapshots` prefers it.
+When Brisa's core intentionally differs from alacritty on a written case, its expected output lives in `NAME.native.snap` next to `NAME.snap`; `native_core_matches_snapshots` prefers it. Write them with `BRISA_UPDATE_NATIVE_SNAPSHOTS=1 cargo test native_core_matches_snapshots`, which writes `NAME.native.snap` only for the cases whose output differs from the snapshot they are checked against.
+
+The input the generators skip is covered by written cases with native snapshots, so those fixes stay tested without alacritty:
+
+- `reset-full`: `ESC c` resets the title.
+- `erase-display-above-second-line`: `ED 1` from the second line clears the first.
+- `erase-delete-characters-many`: `DCH` of several characters, clamped to the end of the line.
+- `text-wide-cut-by-edits`: `ICH`, `DCH`, `ECH` and insert mode on the right half of a wide character.
+- `modes-alt-screen-wide-resize`: an alternate screen resize that cuts a wide character.
+- `cursor-origin-mode-relative`: relative moves and the cursor report inside a scrolling region, with and without origin mode.
+- `scroll-region-below-screen`: a scrolling region that starts below the screen is ignored.
+- `text-combining-repeat`: `REP` after a combining character, and the limit of 16 combining characters per cell.
+- `modes-kitty-keyboard`: only the kitty keyboard flags Brisa implements are kept.
 
 ## Cases
 

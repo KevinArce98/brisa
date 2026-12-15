@@ -1,0 +1,7 @@
+size 5x3
+cursor 1,4 block steady
+modes alt-screen alternate-scroll
+line 0 "界界界"
+  0-4 wide
+line 1 "ab界c"
+  2 wide

@@ -7,6 +7,7 @@ use crate::emulator::{Color, CursorShape, Emulator, Event, GridSize, Mode, Palet
 
 const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vt");
 const UPDATE_VARIABLE: &str = "BRISA_UPDATE_SNAPSHOTS";
+const NATIVE_UPDATE_VARIABLE: &str = "BRISA_UPDATE_NATIVE_SNAPSHOTS";
 const DEFAULT_FOREGROUND: Color = Color::Indexed(256);
 const DEFAULT_BACKGROUND: Color = Color::Indexed(257);
 
@@ -281,6 +282,10 @@ trait Engine {
     fn snapshot_path(case: &Case) -> PathBuf {
         case.snapshot_path()
     }
+
+    fn updated_path(case: &Case) -> PathBuf {
+        Self::snapshot_path(case)
+    }
 }
 
 struct Alacritty {
@@ -352,8 +357,12 @@ impl Engine for Native {
     }
 
     fn snapshot_path(case: &Case) -> PathBuf {
-        let native = case.path.with_file_name(format!("{}.native.snap", case.name));
+        let native = Self::updated_path(case);
         if native.exists() { native } else { case.snapshot_path() }
+    }
+
+    fn updated_path(case: &Case) -> PathBuf {
+        case.path.with_file_name(format!("{}.native.snap", case.name))
     }
 }
 
@@ -520,7 +529,7 @@ fn check_snapshots<E: Engine>(update: bool) {
         let path = E::snapshot_path(&case);
         match std::fs::read_to_string(&path) {
             Ok(expected) if expected == actual => {}
-            _ if update => std::fs::write(&path, &actual).unwrap(),
+            _ if update => std::fs::write(E::updated_path(&case), &actual).unwrap(),
             Ok(expected) => failures.push(format!("{}: {}", relative(&path), first_difference(&expected, &actual))),
             Err(_) => failures.push(format!("{}: missing, run with {UPDATE_VARIABLE}=1", relative(&path))),
         }
@@ -552,7 +561,7 @@ fn byte_by_byte_feeding_matches_whole_feeding() {
 
 #[test]
 fn native_core_matches_snapshots() {
-    check_snapshots::<Native>(false);
+    check_snapshots::<Native>(std::env::var_os(NATIVE_UPDATE_VARIABLE).is_some());
 }
 
 #[test]
