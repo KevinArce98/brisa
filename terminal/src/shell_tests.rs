@@ -130,7 +130,7 @@ impl Harness {
         let state_file = home.join("line-state");
         let mut env: HashMap<String, String> = [
             ("TERM", "xterm-256color".to_string()),
-            ("LANG", "en_US.UTF-8".to_string()),
+            ("LANG", if cfg!(target_os = "linux") { "C.UTF-8" } else { "en_US.UTF-8" }.to_string()),
             ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin".to_string()),
             ("HOME", home.to_string_lossy().into_owned()),
             ("BRISA_LANGUAGE", "en".to_string()),
@@ -149,9 +149,6 @@ impl Harness {
             );
             std::fs::write(home.join(".bash_profile"), startup).ok()?;
             env.insert("BASH_SILENCE_DEPRECATION_WARNING".to_string(), "1".to_string());
-            if cfg!(target_os = "linux") {
-                env.insert("LANG".to_string(), "C.UTF-8".to_string());
-            }
             let version = bash_programs().iter().find(|(program, _)| program == bash).map_or(0, |(_, version)| *version);
             let arguments = vec!["--rcfile".to_string(), format!("{RESOURCES}/shell/brisa.bash"), "-i".to_string()];
             (bash.to_path_buf(), arguments, version >= 400)
