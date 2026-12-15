@@ -216,6 +216,13 @@ pub fn configure_quick(window: &winit::window::Window) {
     }
 }
 
+pub fn fit_blur_to_rounded_corners(window: &winit::window::Window) {
+    let Some(ns_window) = ns_window(window) else { return };
+    let Some(color_class) = class(c"NSColor") else { return };
+    let nearly_clear: *mut AnyObject = unsafe { msg_send![color_class, colorWithWhite: 0.0f64, alpha: 0.001f64] };
+    let _: () = unsafe { msg_send![ns_window, setBackgroundColor: nearly_clear] };
+}
+
 pub fn set_alpha(window: &winit::window::Window, alpha: f64) {
     if let Some(ns_window) = ns_window(window) {
         let _: () = unsafe { msg_send![ns_window, setAlphaValue: alpha] };

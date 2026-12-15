@@ -41,6 +41,10 @@ impl App {
                 return None;
             }
         };
+        #[cfg(target_os = "macos")]
+        if transparent {
+            crate::macos::fit_blur_to_rounded_corners(&window);
+        }
         window.set_ime_allowed(true);
         window.set_cursor(CursorIcon::Text);
         let access = accesskit_winit::Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
