@@ -209,7 +209,13 @@ fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
     Some(reader.decode().ok()?.to_rgba8())
 }
 
-pub fn handle_osc(body: &[u8], geometry: &Geometry, store: &mut ImageStore) -> Option<Vec<u8>> {
+#[derive(Debug, PartialEq, Eq)]
+pub enum Inline {
+    Shown(Vec<u8>),
+    Unreadable,
+}
+
+pub fn handle_osc(body: &[u8], geometry: &Geometry, store: &mut ImageStore) -> Option<Inline> {
     let body = body.strip_prefix(b"File=")?;
     let separator = body.iter().position(|&byte| byte == b':')?;
     let arguments = std::str::from_utf8(&body[..separator]).ok()?;
@@ -222,8 +228,10 @@ pub fn handle_osc(body: &[u8], geometry: &Geometry, store: &mut ImageStore) -> O
     let data = LENIENT_BASE64.decode(payload).ok().or_else(|| {
         let compact: Vec<u8> = payload.iter().copied().filter(|byte| !byte.is_ascii_whitespace()).collect();
         LENIENT_BASE64.decode(compact).ok()
-    })?;
-    let mut rgba = decode(&data)?;
+    });
+    let Some(mut rgba) = data.as_deref().and_then(decode) else {
+        return Some(Inline::Unreadable);
+    };
     let placement = layout(
         rgba.dimensions(),
         dimension(argument("width")),
@@ -245,7 +253,7 @@ pub fn handle_osc(body: &[u8], geometry: &Geometry, store: &mut ImageStore) -> O
         columns: placement.width / geometry.cell_width,
         rows: placement.height / geometry.cell_height,
     });
-    Some(reservation(id, &placement, argument("doNotMoveCursor") == Some("1")))
+    Some(Inline::Shown(reservation(id, &placement, argument("doNotMoveCursor") == Some("1"))))
 }
 
 #[cfg(test)]
@@ -312,7 +320,7 @@ mod tests {
         let payload = base64::engine::general_purpose::STANDARD.encode(png(1, 1));
         let body = format!("File=inline=1;height=1e30;preserveAspectRatio=0:{payload}");
         let mut store = ImageStore::default();
-        let bytes = handle_osc(body.as_bytes(), &GEOMETRY, &mut store).expect("image placed");
+        let Some(Inline::Shown(bytes)) = handle_osc(body.as_bytes(), &GEOMETRY, &mut store) else { panic!("image not placed") };
         assert!(String::from_utf8(bytes).unwrap().matches(IMAGE_URI).count() <= GEOMETRY.lines * 4);
     }
 
@@ -355,7 +363,7 @@ mod tests {
         let payload = base64::engine::general_purpose::STANDARD.encode(png(25, 30));
         let body = format!("File=inline=1;size=10:{payload}");
         let mut store = ImageStore::default();
-        let bytes = handle_osc(body.as_bytes(), &GEOMETRY, &mut store).expect("image placed");
+        let Some(Inline::Shown(bytes)) = handle_osc(body.as_bytes(), &GEOMETRY, &mut store) else { panic!("image not placed") };
         let image = store.get(1).expect("stored");
         assert_eq!((image.width, image.height), (25, 30));
         assert_eq!(String::from_utf8(bytes).unwrap().matches(IMAGE_URI).count(), 2);
@@ -365,7 +373,8 @@ mod tests {
     fn downloads_and_garbage_are_ignored() {
         let mut store = ImageStore::default();
         assert!(handle_osc(b"File=inline=0:AAAA", &GEOMETRY, &mut store).is_none());
-        assert!(handle_osc(b"File=inline=1:not-an-image", &GEOMETRY, &mut store).is_none());
+        assert_eq!(handle_osc(b"File=inline=1:not-an-image", &GEOMETRY, &mut store), Some(Inline::Unreadable));
+        assert_eq!(handle_osc(b"File=inline=1:aGVsbG8=", &GEOMETRY, &mut store), Some(Inline::Unreadable));
         assert!(!store.contains(1));
     }
 }

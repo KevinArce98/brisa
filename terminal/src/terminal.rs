@@ -90,6 +90,7 @@ impl Session {
         let geometry = Arc::new(Mutex::new(geometry(size, scale)));
         let images = Arc::new(Mutex::new(ImageStore::default()));
         let mut filter = ShellFilter::new(token.to_string(), geometry.clone(), images.clone());
+        filter.set_language(config.resolved_language());
         if let Some(replay) = replay {
             filter.resume_after(replay.last_block);
         }

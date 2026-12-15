@@ -309,4 +309,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "config.json にエラーがあるため、変更は保存されませんでした。ファイルを修正してもう一度お試しください。",
     ),
     ("Could not save the settings", "設定を保存できませんでした"),
+    (
+        "Image not shown: damaged, too large or in an unsupported format",
+        "画像を表示できません: 破損している、大きすぎる、または対応していない形式です",
+    ),
 ];

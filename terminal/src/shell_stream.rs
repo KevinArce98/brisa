@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 
-use crate::images::{self, Geometry, ImageStore};
+use crate::i18n::Language;
+use crate::images::{self, Geometry, ImageStore, Inline};
 use crate::shell::LineEditor;
 
 pub const BLOCK_URI: &str = "brisa:block/";
@@ -14,6 +15,7 @@ const INTERRUPTED: [i32; 4] = [130, 146, 147, 148];
 const RESET_KEYBOARD_MODES: &[u8] = b"\x1b[<99u";
 const KEYBOARD_STACK_LIMIT: usize = 64;
 const CSI_LIMIT: usize = 32;
+const UNREADABLE_IMAGE: &str = "Image not shown: damaged, too large or in an unsupported format";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -230,6 +232,7 @@ pub struct ShellFilter {
     token: String,
     geometry: Arc<Mutex<Geometry>>,
     images: Arc<Mutex<ImageStore>>,
+    unreadable_image: &'static str,
     events: Vec<ShellEvent>,
 }
 
@@ -248,8 +251,13 @@ impl ShellFilter {
             token,
             geometry,
             images,
+            unreadable_image: Language::English.tr(UNREADABLE_IMAGE),
             events: Vec::new(),
         }
+    }
+
+    pub fn set_language(&mut self, language: Language) {
+        self.unreadable_image = language.tr(UNREADABLE_IMAGE);
     }
 
     pub fn resume_after(&mut self, block: u64) {
@@ -455,8 +463,10 @@ impl ShellFilter {
         if let Some(image) = body.strip_prefix(b"1337;") {
             let geometry = *self.geometry.lock().expect("geometry");
             let mut store = self.images.lock().expect("images");
-            if let Some(bytes) = images::handle_osc(image, &geometry, &mut store) {
-                output.extend_from_slice(&bytes);
+            match images::handle_osc(image, &geometry, &mut store) {
+                Some(Inline::Shown(bytes)) => output.extend_from_slice(&bytes),
+                Some(Inline::Unreadable) => output.extend_from_slice(format!("[{}]", self.unreadable_image).as_bytes()),
+                None => {}
             }
             return;
         }
@@ -719,6 +729,18 @@ mod tests {
                 ShellEvent::CommandFinished { block: 1, status: 2, seconds: Some(14) },
             ]
         );
+    }
+
+    #[test]
+    fn an_unreadable_inline_image_leaves_a_notice_in_its_language() {
+        let mut filter = filter("secret");
+        let output = run(&mut filter, &[b"a\x1b]1337;File=inline=1:aGVsbG8=\x07b"]);
+        assert_eq!(String::from_utf8(output).unwrap(), "a[Image not shown: damaged, too large or in an unsupported format]b");
+        filter.set_language(Language::Spanish);
+        let output = run(&mut filter, &[b"\x1b]1337;File=inline=1:aGVsbG8=\x07"]);
+        assert!(String::from_utf8(output).unwrap().starts_with("[Imagen no mostrada"));
+        let output = run(&mut filter, &[b"\x1b]1337;File=name=eA==:aGVsbG8=\x07"]);
+        assert!(output.is_empty());
     }
 
     #[test]
