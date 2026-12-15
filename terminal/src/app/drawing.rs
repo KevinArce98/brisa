@@ -37,6 +37,7 @@ impl App {
             }
         }
         window.relayout();
+        self.rewrap_dialog(window_id);
     }
 
     pub(super) fn redraw(&mut self, id: WindowId) {

@@ -409,6 +409,7 @@ impl ApplicationHandler<UserEvent> for App {
                 window.renderer.resize(gpu, size.width, size.height);
                 window.refresh_titlebar();
                 window.relayout();
+                self.rewrap_dialog(id);
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 self.apply_fonts(id);
