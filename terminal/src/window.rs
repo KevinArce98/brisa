@@ -199,6 +199,16 @@ pub enum Closing {
     Quit,
 }
 
+impl Closing {
+    pub fn closes_last_tab(self, tabs: &[Tab]) -> bool {
+        match self {
+            Closing::Tab(index) => tabs.len() == 1 && index == 0,
+            Closing::Pane(pane) => tabs.len() == 1 && tabs[0].root.panes() == [pane],
+            Closing::OtherTabs(_) | Closing::Window | Closing::Quit => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkHover {
     pub pane: PaneId,
@@ -1214,4 +1224,31 @@ pub fn popup_hit(geometry: &PopupGeometry, x: f32, y: f32) -> Option<(usize, usi
 pub fn neighbor(window: &BrisaWindow, direction: layout::Direction) -> Option<PaneId> {
     let focused = window.focused_id()?;
     layout::neighbor(&window.placements(), focused, direction)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::Axis;
+
+    fn split(first: PaneId, second: PaneId) -> Tab {
+        let root =
+            Node::Split { axis: Axis::Horizontal, ratio: 0.5, first: Box::new(Node::Leaf(first)), second: Box::new(Node::Leaf(second)) };
+        Tab::with_root(root, first)
+    }
+
+    #[test]
+    fn closing_the_only_tab_or_its_only_pane_closes_the_window() {
+        let single = [Tab::with_root(Node::Leaf(1), 1)];
+        assert!(Closing::Tab(0).closes_last_tab(&single));
+        assert!(Closing::Pane(1).closes_last_tab(&single));
+        assert!(!Closing::Pane(2).closes_last_tab(&single));
+        assert!(!Closing::OtherTabs(0).closes_last_tab(&single));
+        let two_panes = [split(1, 2)];
+        assert!(Closing::Tab(0).closes_last_tab(&two_panes));
+        assert!(!Closing::Pane(1).closes_last_tab(&two_panes));
+        let two_tabs = [Tab::with_root(Node::Leaf(1), 1), Tab::with_root(Node::Leaf(2), 2)];
+        assert!(!Closing::Tab(0).closes_last_tab(&two_tabs));
+        assert!(!Closing::Pane(1).closes_last_tab(&two_tabs));
+    }
 }
