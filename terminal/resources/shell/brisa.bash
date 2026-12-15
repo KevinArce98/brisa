@@ -361,7 +361,10 @@ _brisa_prompt_is_default() {
 _brisa_prompt_framework_active() {
   declare -F starship_precmd >/dev/null && return 0
   declare -F _omp_hook >/dev/null && return 0
-  [ -n "${STARSHIP_SHELL-}${POSH_THEME-}${POSH_PID-}" ]
+  case "${PROMPT_COMMAND[*]-}" in
+    *starship*|*_omp_*|*oh-my-posh*) return 0 ;;
+  esac
+  return 1
 }
 
 _brisa_prompt=
@@ -432,24 +435,46 @@ _brisa_histcmd=
 _brisa_history_entry=
 _brisa_history_entry_known=
 
+_brisa_history_skips_duplicates() {
+  case :${HISTCONTROL-}: in
+    *:ignoredups:*|*:ignoreboth:*|*:erasedups:*) return 0 ;;
+  esac
+  return 1
+}
+
+_brisa_history_repeats() {
+  [ -n "$1" ] && [ -n "$2" ] && _brisa_history_skips_duplicates || return 1
+  local rest=${1#"$2"}
+  [ "$rest" != "$1" ] || return 1
+  rest=${rest#"${rest%%[![:space:]]*}"}
+  case $rest in
+    ''|[\;\|\&]*) return 0 ;;
+  esac
+  return 1
+}
+
 _brisa_command_started() {
   _brisa_at_prompt=0
   _brisa_started=$SECONDS
   _brisa_started_real=${EPOCHREALTIME-}
-  local text=
-  if (( BASH_VERSINFO[0] < 5 )) || [ "${HISTCMD-}" = "$_brisa_histcmd" ]; then
+  local text= remembered=1
+  if (( BASH_VERSINFO[0] < 5 )); then
     text=$(HISTTIMEFORMAT= builtin history 1)
-    if (( BASH_VERSINFO[0] < 5 )); then
-      if [ "$text" = "$_brisa_history_entry" ]; then
-        text=
-      else
-        _brisa_history_entry=$text
-      fi
+    if [ "$text" = "$_brisa_history_entry" ]; then
+      remembered=
+    else
+      _brisa_history_entry=$text
     fi
-    text=${text#"${text%%[![:space:]]*}"}
-    text=${text#"${text%%[!0-9]*}"}
-    text=${text:2}
+  elif [ "${HISTCMD-}" = "$_brisa_histcmd" ]; then
+    text=$(HISTTIMEFORMAT= builtin history 1)
+  else
+    remembered=
+    ! _brisa_history_skips_duplicates || text=$(HISTTIMEFORMAT= builtin history 1)
   fi
+  text=${text#"${text%%[![:space:]]*}"}
+  text=${text#"${text%%[!0-9]*}"}
+  text=${text:2}
+  [ -n "$remembered" ] || _brisa_history_repeats "$text" "$BASH_COMMAND" || text=
   case $text in
     ''|*[[:cntrl:]]*) ;;
     *) builtin printf '\e]7770;command;%s\a' "${BRISA_TOKEN:+$BRISA_TOKEN;}${text:0:2000}" ;;

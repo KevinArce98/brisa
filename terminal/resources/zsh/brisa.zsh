@@ -30,7 +30,10 @@ _brisa_user_prompt_active() {
   emulate -L zsh
   (( $+functions[starship_precmd] || $+functions[prompt_powerlevel9k_setup] || $+functions[prompt_powerlevel10k_setup] )) && return 0
   (( $+functions[_p9k_precmd] || $+functions[prompt_pure_setup] || $+functions[_omp_precmd] )) && return 0
-  [[ -n ${STARSHIP_SHELL-}${POSH_THEME-}${POSH_PID-}${SPACESHIP_VERSION-}${ZSH_THEME-} ]] && return 0
+  (( $+functions[prompt_starship_precmd] || $+functions[prompt_spaceship_setup] )) && return 0
+  (( ${precmd_functions[(I)(*starship*|_omp_*|_p9k_*|*powerlevel*)]} )) && return 0
+  [[ -n ${SPACESHIP_VERSION-} && ${(t)SPACESHIP_VERSION} != *export* ]] && return 0
+  [[ -n ${ZSH_THEME-} && ${(t)ZSH_THEME} != *export* ]] && return 0
   [[ -n ${(M)${(k)parameters}:#POWERLEVEL9K_*} ]] && return 0
   [[ -z $PROMPT || $PROMPT == ('%m%# '|'%n@%m %1~ %# '|'%n@%m %~ %# '|'[%n@%m]%~%# '|'%n@%m:%~%# ') ]] && return 1
   return 0
@@ -73,9 +76,15 @@ _brisa_clear_line() {
   fi
 }
 zle -N _brisa_clear_line
-bindkey -M emacs '^[[7777~' _brisa_clear_line
-bindkey -M viins '^[[7777~' _brisa_clear_line
-bindkey -M vicmd '^[[7777~' _brisa_clear_line
+_brisa_bind_clear_line() {
+  bindkey -M emacs '^[[7777~' _brisa_clear_line 2>/dev/null
+  bindkey -M viins '^[[7777~' _brisa_clear_line 2>/dev/null
+  bindkey -M vicmd '^[[7777~' _brisa_clear_line 2>/dev/null
+  return 0
+}
+_brisa_bind_clear_line
+precmd_functions+=(_brisa_bind_clear_line)
+autoload -Uz add-zle-hook-widget && add-zle-hook-widget line-init _brisa_bind_clear_line
 
 [[ ${BRISA_HISTORY_SEARCH:-1} == 0 ]] || builtin source $BRISA_ZSH/history-search.zsh
 

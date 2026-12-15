@@ -42,7 +42,10 @@ impl App {
         intro: &'static str,
     ) {
         let Some(command) = request.command.clone() else { return };
-        if self.confirming.contains(&command) {
+        let already_asking = self.windows.values().any(|window| {
+            matches!(&window.dialog, Some((_, DialogPurpose::RunRequest(pending, _))) if pending.command.as_ref() == Some(&command))
+        });
+        if already_asking {
             return;
         }
         if crate::requests::has_hidden_characters(&command) {
@@ -62,7 +65,6 @@ impl App {
             self.refuse_hidden_text(id, "Run this command?", "This command is too long to show in full, so Brisa will not run it.");
             return;
         };
-        self.confirming.push(command);
         let mut message = vec![tr(intro), String::new()];
         message.extend(lines);
         let dialog = Dialog {

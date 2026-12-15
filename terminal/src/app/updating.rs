@@ -7,8 +7,10 @@ impl App {
 
     pub(super) fn start_update_check(&mut self, manual: bool) {
         if self.update_in_progress() {
-            self.banner_hidden = false;
-            self.redraw_all();
+            if manual {
+                self.banner_hidden = false;
+                self.redraw_all();
+            }
             return;
         }
         if manual {

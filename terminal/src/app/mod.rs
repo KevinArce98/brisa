@@ -149,7 +149,7 @@ fn report_without_button(report: &[u8], mode: Mode) -> Vec<u8> {
         report.to_vec()
     } else {
         let mut bytes = report.to_vec();
-        if bytes.len() == 6 {
+        if bytes.len() >= 6 && bytes.starts_with(b"\x1b[M") {
             bytes[3] = 32 + 35;
         }
         bytes
@@ -198,7 +198,6 @@ pub struct App {
     #[cfg(target_os = "macos")]
     previous_app: Option<i32>,
     pending_opens: Vec<String>,
-    confirming: Vec<String>,
     dock_shown: Option<crate::shell_stream::Progress>,
     dock_owner: Option<WindowId>,
 }
@@ -249,7 +248,6 @@ impl App {
             #[cfg(target_os = "macos")]
             previous_app: None,
             pending_opens: Vec::new(),
-            confirming: Vec::new(),
             dock_shown: None,
             dock_owner: None,
         }
@@ -473,10 +471,11 @@ impl ApplicationHandler<UserEvent> for App {
                     let Some(window) = self.windows.get_mut(&id) else { return };
                     window.wake_cursor();
                     window.window.request_redraw();
-                    self.ime_preedit = match &ime {
-                        Ime::Preedit(text, _) if !text.is_empty() => Some((id, text.clone())),
-                        _ => None,
-                    };
+                    match &ime {
+                        Ime::Preedit(text, _) if !text.is_empty() => self.ime_preedit = Some((id, text.clone())),
+                        _ if self.ime_preedit.as_ref().is_some_and(|(owner, _)| *owner == id) => self.ime_preedit = None,
+                        _ => {}
+                    }
                     match ime {
                         Ime::Preedit(text, _) => {
                             window.ime_composing = !text.is_empty();
@@ -654,6 +653,16 @@ mod tests {
         assert_eq!(shell_escape(r"C:\Users\me\notes.txt", ShellKind::PowerShell).as_deref(), Some(r"C:\Users\me\notes.txt"));
         assert_eq!(shell_escape(r"C:\My Files\a&b.txt", ShellKind::Cmd).as_deref(), Some(r#""C:\My Files\a&b.txt""#));
         assert_eq!(shell_escape(r"C:\%PATH%\a.txt", ShellKind::Cmd), None);
+    }
+
+    #[test]
+    fn utf8_mouse_motion_without_a_button_is_reported_as_no_button() {
+        let mode = Mode::default();
+        let short = report_without_button(b"\x1b[M@!!", mode);
+        assert_eq!(short, b"\x1b[MC!!");
+        let wide = report_without_button("\x1b[M@\u{84}!".as_bytes(), mode);
+        assert_eq!(wide[3], b'C');
+        assert_eq!(&wide[4..], "\u{84}!".as_bytes());
     }
 
     #[test]

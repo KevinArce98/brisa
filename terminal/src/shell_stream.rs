@@ -77,7 +77,7 @@ fn percent_decode(text: &str) -> String {
 }
 
 #[cfg(unix)]
-fn machine_name() -> Option<String> {
+pub(crate) fn machine_name() -> Option<String> {
     let mut buffer = [0u8; 256];
     let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
     if result != 0 {
@@ -88,7 +88,7 @@ fn machine_name() -> Option<String> {
 }
 
 #[cfg(windows)]
-fn machine_name() -> Option<String> {
+pub(crate) fn machine_name() -> Option<String> {
     std::env::var("COMPUTERNAME").ok()
 }
 
@@ -97,7 +97,7 @@ fn base_name(host: &str) -> String {
     lower.strip_suffix(".local").unwrap_or(&lower).to_string()
 }
 
-fn local_host(host: &str) -> bool {
+pub(crate) fn local_host(host: &str) -> bool {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     let host = base_name(host);
     host.is_empty()
@@ -228,7 +228,7 @@ pub struct ShellFilter {
     overflow: bool,
     block: u64,
     prompt_open: bool,
-    integrated: bool,
+    integrated_block: Option<u64>,
     token: String,
     geometry: Arc<Mutex<Geometry>>,
     images: Arc<Mutex<ImageStore>>,
@@ -246,7 +246,7 @@ impl ShellFilter {
             overflow: false,
             block: 0,
             prompt_open: false,
-            integrated: false,
+            integrated_block: None,
             token,
             geometry,
             images,
@@ -507,7 +507,7 @@ impl ShellFilter {
                 output.extend_from_slice(b"\x1b]8;;\x07");
                 output.extend_from_slice(RESET_KEYBOARD_MODES);
                 self.keyboard.pop(usize::MAX);
-                if self.integrated {
+                if self.integrated_block == Some(self.block) {
                     return;
                 }
                 if let Some(status) = fields.next().and_then(|status| status.parse().ok()) {
@@ -528,7 +528,7 @@ impl ShellFilter {
         match kind {
             "prompt" => {
                 if self.authentic(rest) {
-                    self.integrated = true;
+                    self.integrated_block = Some(self.block);
                     self.events.push(ShellEvent::AtPrompt);
                 }
             }
@@ -568,11 +568,11 @@ impl ShellFilter {
                 if !self.authentic(fields.next().unwrap_or_default()) {
                     return;
                 }
-                self.integrated = true;
+                let block = *self.integrated_block.get_or_insert(self.block);
                 let status = fields.next().and_then(|status| status.parse().ok());
                 let seconds = fields.next().and_then(|seconds| seconds.parse().ok());
                 if let Some(status) = status {
-                    self.events.push(ShellEvent::CommandFinished { block: self.block, status, seconds });
+                    self.events.push(ShellEvent::CommandFinished { block, status, seconds });
                 }
             }
             "request" => {
@@ -744,6 +744,31 @@ mod tests {
         assert!(filter.take_events().is_empty());
         run(&mut filter, &[b"\x1b]7770;prompt;secret\x07\x1b]133;D;0\x07"]);
         assert_eq!(filter.take_events(), vec![ShellEvent::AtPrompt]);
+    }
+
+    #[test]
+    fn nested_shells_finish_their_own_blocks_while_the_outer_command_runs() {
+        let mut filter = filter("secret");
+        run(&mut filter, &[b"\x1b]133;A\x07\x1b]7770;prompt;secret\x07\x1b]133;C\x07"]);
+        run(&mut filter, &[b"\x1b]133;A\x07\x1b]133;C\x07remote\x1b]133;D;2\x07"]);
+        run(&mut filter, &[b"\x1b]7770;end;secret;0;5\x07"]);
+        let events = filter.take_events();
+        assert_eq!(
+            events,
+            vec![
+                ShellEvent::AtPrompt,
+                ShellEvent::CommandStarted { block: 1 },
+                ShellEvent::CommandStarted { block: 2 },
+                ShellEvent::CommandFinished { block: 2, status: 2, seconds: None },
+                ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(5) },
+            ]
+        );
+        let mut state = crate::blocks::ShellState::default();
+        for (index, event) in events.into_iter().enumerate() {
+            state.apply(event);
+            assert_eq!(state.running, (1..4).contains(&index), "after event {index}");
+        }
+        assert!(state.failed(2));
     }
 
     #[test]

@@ -1065,7 +1065,7 @@ printf 'marked:%s\n' "$PS1"
         assert!(shell.finished(3));
         shell.write("echo again\r");
         assert!(shell.finished(4));
-        assert_eq!(shell.command_texts(), ["echo shown", "echo again"]);
+        assert_eq!(shell.command_texts(), ["echo shown", "echo shown", "echo again"]);
     }
 
     #[test]
@@ -1357,6 +1357,28 @@ mod line_editing {
     }
 
     #[test]
+    fn zsh_restores_the_clear_line_binding_a_plugin_removed() {
+        let wipe = "_harness_wipe() { local keymap; for keymap in emacs viins vicmd; do bindkey -M $keymap -r '^[[7777~'; done }\nprecmd_functions+=(_harness_wipe)";
+        for mode in ["", "bindkey -v"] {
+            let zshrc = format!("{mode}\n{wipe}");
+            let Some(shell) = zsh_with(&zshrc, false) else { return };
+            shell.write("echo junk");
+            assert!(shell.buffer("echo junk"));
+            clear_and_run(&shell, ShellKind::Zsh, "echo first");
+            assert!(shell.finished(1), "{mode:?}:\n{}", shell.screen());
+            shell.write("echo junk");
+            assert!(shell.buffer("echo junk"));
+            if !mode.is_empty() {
+                shell.write("\x1b");
+                shell.settle(0.6);
+            }
+            clear_and_run(&shell, ShellKind::Zsh, "echo second");
+            assert!(shell.finished(2), "{mode:?}:\n{}", shell.screen());
+            assert_eq!(shell.command_texts(), ["echo first", "echo second"], "{mode:?}");
+        }
+    }
+
+    #[test]
     fn bash_clears_the_line_in_emacs_and_vi_modes() {
         for (program, _) in bash_programs() {
             for profile in ["", "set -o vi"] {
@@ -1405,27 +1427,58 @@ mod line_editing {
     #[test]
     fn every_bash_keeps_no_text_for_commands_it_does_not_remember() {
         for (program, _) in bash_programs() {
-            let shell = Harness::start(Setup { bash: Some((program, "HISTCONTROL=ignorespace")), ..Setup::default() }).expect("prompt");
-            shell.write("echo shown\r");
-            assert!(shell.finished(1));
-            shell.write(" echo secret\r");
-            assert!(shell.finished(2));
-            shell.write("echo again\r");
-            assert!(shell.finished(3));
-            assert_eq!(shell.command_texts(), ["echo shown", "echo again"], "{}", program.display());
+            for control in ["ignorespace", "ignoreboth"] {
+                let profile = format!("HISTCONTROL={control}");
+                let shell = Harness::start(Setup { bash: Some((program, &profile)), ..Setup::default() }).expect("prompt");
+                shell.write("echo shown\r");
+                assert!(shell.finished(1));
+                shell.write(" echo secret\r");
+                assert!(shell.finished(2));
+                shell.write("echo again\r");
+                assert!(shell.finished(3));
+                assert_eq!(shell.command_texts(), ["echo shown", "echo again"], "{} {control}", program.display());
+            }
+        }
+    }
+
+    #[test]
+    fn every_bash_keeps_the_text_of_repeated_commands() {
+        for (program, _) in bash_programs() {
+            for control in ["ignoredups", "ignoreboth", "erasedups"] {
+                let profile = format!("HISTCONTROL={control}");
+                let shell = Harness::start(Setup { bash: Some((program, &profile)), ..Setup::default() }).expect("prompt");
+                for (count, command) in ["echo twice", "echo twice", "true; echo pair", "true; echo pair"].into_iter().enumerate() {
+                    shell.write(&format!("{command}\r"));
+                    assert!(shell.finished(count + 1), "{} {control}:\n{}", program.display(), shell.screen());
+                }
+                assert_eq!(
+                    shell.command_texts(),
+                    ["echo twice", "echo twice", "true; echo pair", "true; echo pair"],
+                    "{} {control}",
+                    program.display()
+                );
+            }
         }
     }
 
     #[test]
     fn custom_zsh_prompts_and_prompt_frameworks_are_kept() {
-        for zshrc in ["PROMPT='custom> '", "starship_precmd() { :; }"] {
+        let frameworks = [
+            "PROMPT='custom> '",
+            "starship_precmd() { :; }",
+            "prompt_starship_precmd() { :; }\nprecmd_functions+=(prompt_starship_precmd)",
+            "_omp_precmd() { :; }",
+        ];
+        for zshrc in frameworks {
             let Some(shell) = zsh_with(zshrc, true) else { return };
             shell.write("echo ready\r");
             assert!(shell.finished(1));
             assert!(!shell.screen().contains('❯'), "{zshrc:?}:\n{}", shell.screen());
         }
-        let Some(shell) = zsh_with("", true) else { return };
-        assert!(shell.screen().contains('❯'), "{}", shell.screen());
+        for zshrc in ["", "export STARSHIP_SHELL=zsh POSH_THEME=x POSH_PID=1 ZSH_THEME=x"] {
+            let Some(shell) = zsh_with(zshrc, true) else { return };
+            assert!(shell.screen().contains('❯'), "{zshrc:?}:\n{}", shell.screen());
+        }
         let Some(shell) = zsh_with("PROMPT='custom> '\nBRISA_PROMPT=1", true) else { return };
         assert!(shell.screen().contains('❯'), "{}", shell.screen());
     }
@@ -1433,10 +1486,17 @@ mod line_editing {
     #[test]
     fn bash_keeps_prompt_frameworks() {
         for (program, _) in bash_programs() {
-            let shell = Harness::start(Setup { bash: Some((program, "starship_precmd() { :; }")), brisa_prompt: true, ..Setup::default() }).expect("prompt");
+            for profile in ["starship_precmd() { :; }", "_omp_hook() { :; }", "PROMPT_COMMAND='_omp_hook() { :; }'"] {
+                let shell = Harness::start(Setup { bash: Some((program, profile)), brisa_prompt: true, ..Setup::default() }).expect("prompt");
+                shell.write("echo ready\r");
+                assert!(shell.finished(1));
+                assert!(!shell.screen().contains('❯'), "{} {profile:?}:\n{}", program.display(), shell.screen());
+            }
+            let profile = "export STARSHIP_SHELL=bash POSH_THEME=x POSH_PID=1";
+            let shell = Harness::start(Setup { bash: Some((program, profile)), brisa_prompt: true, ..Setup::default() }).expect("prompt");
             shell.write("echo ready\r");
             assert!(shell.finished(1));
-            assert!(!shell.screen().contains('❯'), "{}:\n{}", program.display(), shell.screen());
+            assert!(shell.screen().contains('❯'), "{} {profile:?}:\n{}", program.display(), shell.screen());
         }
     }
 

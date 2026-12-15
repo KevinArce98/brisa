@@ -23,7 +23,7 @@ pub fn opens_directly(url: &str) -> bool {
 pub fn file_url_path(url: &str) -> Option<PathBuf> {
     let rest = url.strip_prefix("file://")?;
     let slash = rest.find('/')?;
-    if !matches!(rest[..slash].to_ascii_lowercase().as_str(), "" | "localhost") {
+    if !crate::shell_stream::local_host(&rest[..slash]) {
         return None;
     }
     let path = &rest[slash..];
@@ -50,6 +50,13 @@ pub fn file_url_path(url: &str) -> Option<PathBuf> {
     let drive = path.as_bytes();
     let starts_with_drive = drive.len() >= 3 && drive[0] == b'/' && drive[1].is_ascii_alphabetic() && drive[2] == b':';
     Some(PathBuf::from(if cfg!(windows) && starts_with_drive { &path[1..] } else { &path[..] }))
+}
+
+fn is_bundle(path: &Path) -> bool {
+    const BUNDLE_EXTENSIONS: &[&str] =
+        &["app", "bundle", "framework", "plugin", "kext", "pkg", "mpkg", "appex", "xpc", "prefpane", "qlgenerator", "mdimporter", "saver", "workflow", "action"];
+    let extension = path.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    BUNDLE_EXTENSIONS.contains(&extension.as_str())
 }
 
 pub fn is_network_path(path: &str) -> bool {
@@ -218,7 +225,7 @@ pub fn open_path(path: PathBuf, line: Option<u32>, column: Option<u32>, editor: 
         let path = path.canonicalize().unwrap_or(path);
         let Ok(metadata) = std::fs::metadata(&path) else { return };
         if metadata.is_dir() {
-            if path.extension().is_some() {
+            if is_bundle(&path) {
                 reveal(&path);
             } else {
                 open_url(&path.to_string_lossy());
@@ -263,6 +270,12 @@ mod tests {
         assert_eq!(file_url_path("https://x"), None);
         assert_eq!(file_url_path("file:///tmp/%€"), Some(PathBuf::from("/tmp/%€")));
         assert_eq!(file_url_path("file:///tmp/%e2%82%ac"), Some(PathBuf::from("/tmp/€")));
+        if let Some(name) = crate::shell_stream::machine_name() {
+            assert_eq!(file_url_path(&format!("file://{name}/tmp/a")), Some(PathBuf::from("/tmp/a")), "{name}");
+        }
+        assert!(is_bundle(Path::new("/Applications/Safari.app")));
+        assert!(!is_bundle(Path::new("/Users/me/go/src/github.com")));
+        assert!(!is_bundle(Path::new("/Users/me/brisa.github.io")));
         if cfg!(windows) {
             assert_eq!(file_url_path("file:///C:/Users/me/my%20file.txt"), Some(PathBuf::from("C:/Users/me/my file.txt")));
         }

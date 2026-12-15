@@ -17,6 +17,7 @@ pub struct Block {
 pub struct ShellState {
     pub at_prompt: bool,
     pub running: bool,
+    running_block: Option<u64>,
     pub blocks: BTreeMap<u64, Block>,
     pub last_finished: Option<u64>,
     pub editor: Option<LineEditor>,
@@ -30,16 +31,23 @@ impl ShellState {
             ShellEvent::AtPrompt => {
                 self.at_prompt = true;
                 self.running = false;
+                self.running_block = None;
             }
             ShellEvent::CommandText { block, text } => self.block(block).command = Some(text),
             ShellEvent::CommandStarted { block } => {
                 self.at_prompt = false;
+                if !self.running {
+                    self.running_block = Some(block);
+                }
                 self.running = true;
                 self.editor = None;
                 self.block(block);
             }
             ShellEvent::CommandFinished { block, status, seconds } => {
-                self.running = false;
+                if self.running_block.is_none_or(|running| running == block) {
+                    self.running = false;
+                    self.running_block = None;
+                }
                 self.block(block).status = Some(status);
                 self.last_finished = Some(block);
                 return seconds;

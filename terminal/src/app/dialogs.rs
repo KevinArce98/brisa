@@ -70,9 +70,6 @@ impl App {
             window.window.request_redraw();
         }
         if choice == dialog.cancel {
-            if let DialogPurpose::RunRequest(request, _) = &purpose {
-                self.confirming.retain(|command| Some(command) != request.command.as_ref());
-            }
             return;
         }
         match purpose {
@@ -93,7 +90,6 @@ impl App {
             DialogPurpose::Notice => {}
             DialogPurpose::Close(closing) => self.close_now(event_loop, id, closing),
             DialogPurpose::RunRequest(request, origin) => {
-                self.confirming.retain(|command| Some(command) != request.command.as_ref());
                 let command = request.command.clone().unwrap_or_default();
                 if self.dialog_text_lines(id, &command, 2).as_deref() != dialog.message.get(2..) {
                     self.refuse_hidden_text(id, "Run this command?", "This command is too long to show in full, so Brisa will not run it.");
