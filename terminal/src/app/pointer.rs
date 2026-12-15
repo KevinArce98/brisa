@@ -9,9 +9,11 @@ impl App {
                     window.tab_drag = Some(window::TabDrag { index, start, moving: false });
                 }
                 let now = Instant::now();
-                let repeated = self.windows.get(&id).and_then(|window| window.tab_click).is_some_and(|(time, last)| {
-                    last == index && now.duration_since(time) < MULTI_CLICK
-                });
+                let repeated = self
+                    .windows
+                    .get(&id)
+                    .and_then(|window| window.tab_click)
+                    .is_some_and(|(time, last)| last == index && now.duration_since(time) < MULTI_CLICK);
                 if let Some(window) = self.windows.get_mut(&id) {
                     window.tab_click = (!repeated).then_some((now, index));
                 }
@@ -73,7 +75,8 @@ impl App {
             if !pressed {
                 return;
             }
-            let hit = window.popup_geometry.as_ref().map(|geometry| (window::popup_contains(geometry, x, y), window::popup_hit(geometry, x, y)));
+            let hit =
+                window.popup_geometry.as_ref().map(|geometry| (window::popup_contains(geometry, x, y), window::popup_hit(geometry, x, y)));
             window.window.request_redraw();
             match hit {
                 Some((_, Some((depth, index, swatch)))) => {
@@ -112,14 +115,12 @@ impl App {
             self.refresh_themes();
             return;
         }
-        if !pressed {
-            if let Some((start_x, start_y, link)) = window.link_press.take() {
-                let moved = (x - start_x).hypot(y - start_y);
-                if moved < 3.0 * window.scale() {
-                    self.open_target(id, link.target);
-                }
-                return;
+        if !pressed && let Some((start_x, start_y, link)) = window.link_press.take() {
+            let moved = (x - start_x).hypot(y - start_y);
+            if moved < 3.0 * window.scale() {
+                self.open_target(id, link.target);
             }
+            return;
         }
         if pressed && let Some(banner) = window.banner_geometry.as_ref().filter(|banner| banner.rect.contains(x, y)) {
             let hit = banner.buttons.iter().find(|(area, _)| area.contains(x, y)).map(|(_, hit)| *hit);
@@ -150,37 +151,37 @@ impl App {
             return;
         }
         if pressed {
-            if let Some(bar) = window.tab_bar() {
-                if window.tabs_on_side && button == WinitButton::Left && tabbar::sidebar_handle(&bar, window.scale()).contains(x, y) {
-                    window.resizing_sidebar = true;
-                    return;
-                }
+            if let Some(bar) = window.tab_bar()
+                && window.tabs_on_side
+                && button == WinitButton::Left
+                && tabbar::sidebar_handle(&bar, window.scale()).contains(x, y)
+            {
+                window.resizing_sidebar = true;
+                return;
             }
             if let Some(hit) = window.tab_bar().and_then(|bar| tabbar::hit(&bar, x, y)) {
                 self.tab_bar_click(event_loop, id, button, hit);
                 return;
             }
-            if button == WinitButton::Left {
-                if let Some(divider) = window.divider_at(x, y) {
-                    window.dragging = Some(divider);
-                    return;
-                }
+            if button == WinitButton::Left
+                && let Some(divider) = window.divider_at(x, y)
+            {
+                window.dragging = Some(divider);
+                return;
             }
             if Self::menu_click(window, x, y) {
                 return;
             }
             let Some(pane_id) = window.pane_at(x, y) else { return };
-            if button == WinitButton::Left && Self::link_chord(chord) {
-                if let Some(link) = Self::link_at(window, x, y) {
-                    window.link_press = Some((x, y, link));
-                    return;
-                }
+            if button == WinitButton::Left
+                && Self::link_chord(chord)
+                && let Some(link) = Self::link_at(window, x, y)
+            {
+                window.link_press = Some((x, y, link));
+                return;
             }
             if button == WinitButton::Right {
-                let reporting = window
-                    .panes
-                    .get(&pane_id)
-                    .is_some_and(|pane| pane.session.term.lock().mode().mouse_reporting());
+                let reporting = window.panes.get(&pane_id).is_some_and(|pane| pane.session.term.lock().mode().mouse_reporting());
                 if !reporting || chord.shift {
                     self.focus_pane(id, pane_id);
                     let entries = self.pane_menu(id, pane_id);
@@ -437,10 +438,24 @@ impl App {
         let (x, y) = (window.cursor.x as f32, window.cursor.y as f32);
         if let Some(bar) = window.tab_bar().filter(|bar| bar.rect.contains(x, y)) {
             let amount = match delta {
-                MouseScrollDelta::LineDelta(horizontal, vertical) => if vertical.abs() >= horizontal.abs() { vertical } else { horizontal },
-                MouseScrollDelta::PixelDelta(position) => (if position.y.abs() >= position.x.abs() { position.y } else { position.x } / 20.0) as f32,
+                MouseScrollDelta::LineDelta(horizontal, vertical) => {
+                    if vertical.abs() >= horizontal.abs() {
+                        vertical
+                    } else {
+                        horizontal
+                    }
+                }
+                MouseScrollDelta::PixelDelta(position) => {
+                    (if position.y.abs() >= position.x.abs() { position.y } else { position.x } / 20.0) as f32
+                }
             };
-            let step = if amount > 0.0 { -1 } else if amount < 0.0 { 1 } else { 0 };
+            let step = if amount > 0.0 {
+                -1
+            } else if amount < 0.0 {
+                1
+            } else {
+                0
+            };
             let limit = window.tabs.len().saturating_sub(bar.visible);
             window.tab_first = (bar.first as isize + step).clamp(0, limit as isize) as usize;
             window.window.request_redraw();
@@ -535,7 +550,8 @@ impl App {
             return CursorIcon::Pointer;
         }
         if let Some(bar) = bar.filter(|bar| bar.rect.contains(x, y)) {
-            let on_rename_field = window.renaming.as_ref().and_then(|rename| bar.tabs.get(rename.index)).is_some_and(|slot| slot.rect.contains(x, y));
+            let on_rename_field =
+                window.renaming.as_ref().and_then(|rename| bar.tabs.get(rename.index)).is_some_and(|slot| slot.rect.contains(x, y));
             return if on_rename_field { CursorIcon::Text } else { CursorIcon::Default };
         }
         if y < window.titlebar { CursorIcon::Default } else { CursorIcon::Text }
@@ -571,7 +587,11 @@ impl App {
                     let language = self.language();
                     let tr = |english: &'static str| language.tr(english).to_string();
                     let Some(message) = self.dialog_text_lines(id, &url, 0) else {
-                        self.refuse_hidden_text(id, "Open link from terminal output?", "This link is too long to show in full, so Brisa will not open it.");
+                        self.refuse_hidden_text(
+                            id,
+                            "Open link from terminal output?",
+                            "This link is too long to show in full, so Brisa will not open it.",
+                        );
                         return;
                     };
                     let dialog = Dialog {

@@ -13,7 +13,7 @@ architecture=${target%%-*}
 name="Brisa-$version-$platform-$architecture"
 
 cd "$root"
-cargo build --release --target "$target"
+cargo build --release --locked --target "$target"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/Brisa/resources" dist

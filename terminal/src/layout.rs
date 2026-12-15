@@ -61,18 +61,12 @@ impl Rect {
             Axis::Horizontal => {
                 let first = ((self.width - gap) * ratio).round().max(0.0);
                 let second = (self.width - gap - first).max(0.0);
-                (
-                    Rect::new(self.x, self.y, first, self.height),
-                    Rect::new(self.x + first + gap, self.y, second, self.height),
-                )
+                (Rect::new(self.x, self.y, first, self.height), Rect::new(self.x + first + gap, self.y, second, self.height))
             }
             Axis::Vertical => {
                 let first = ((self.height - gap) * ratio).round().max(0.0);
                 let second = (self.height - gap - first).max(0.0);
-                (
-                    Rect::new(self.x, self.y, self.width, first),
-                    Rect::new(self.x, self.y + first + gap, self.width, second),
-                )
+                (Rect::new(self.x, self.y, self.width, first), Rect::new(self.x, self.y + first + gap, self.width, second))
             }
         }
     }
@@ -114,12 +108,7 @@ impl Node {
     pub fn split(&mut self, target: PaneId, new: PaneId, axis: Axis) -> bool {
         match self {
             Node::Leaf(id) if *id == target => {
-                *self = Node::Split {
-                    axis,
-                    ratio: 0.5,
-                    first: Box::new(Node::Leaf(target)),
-                    second: Box::new(Node::Leaf(new)),
-                };
+                *self = Node::Split { axis, ratio: 0.5, first: Box::new(Node::Leaf(target)), second: Box::new(Node::Leaf(new)) };
                 true
             }
             Node::Leaf(_) => false,
@@ -158,13 +147,13 @@ impl Node {
     }
 
     fn equalize_run(&mut self, axis: Axis) {
-        if let Node::Split { axis: own, ratio, first, second } = self {
-            if *own == axis {
-                let (left, right) = (first.segments(axis), second.segments(axis));
-                *ratio = left as f32 / (left + right) as f32;
-                first.equalize_run(axis);
-                second.equalize_run(axis);
-            }
+        if let Node::Split { axis: own, ratio, first, second } = self
+            && *own == axis
+        {
+            let (left, right) = (first.segments(axis), second.segments(axis));
+            *ratio = left as f32 / (left + right) as f32;
+            first.equalize_run(axis);
+            second.equalize_run(axis);
         }
     }
 
@@ -191,9 +180,7 @@ impl Node {
             Node::Leaf(id) if id == target => None,
             Node::Leaf(id) => Some(Node::Leaf(id)),
             Node::Split { axis, ratio, first, second } => match (first.remove(target), second.remove(target)) {
-                (Some(first), Some(second)) => {
-                    Some(Node::Split { axis, ratio, first: Box::new(first), second: Box::new(second) })
-                }
+                (Some(first), Some(second)) => Some(Node::Split { axis, ratio, first: Box::new(first), second: Box::new(second) }),
                 (Some(only), None) | (None, Some(only)) => Some(only),
                 (None, None) => None,
             },
@@ -267,11 +254,7 @@ impl Node {
         if !in_first && !second.contains(target) {
             return false;
         }
-        let child_handled = if in_first {
-            first.resize(target, direction, step)
-        } else {
-            second.resize(target, direction, step)
-        };
+        let child_handled = if in_first { first.resize(target, direction, step) } else { second.resize(target, direction, step) };
         if child_handled || *axis != direction.axis() {
             return child_handled;
         }

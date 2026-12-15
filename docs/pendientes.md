@@ -9,14 +9,14 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 ## 1. Seguridad pendiente
 
 - [x] **Firmar las actualizaciones de Windows y Linux.** Hecho en el PR #45: el actualizador exige `<archivo>.minisig` firmado con la clave de Brisa (minisign 2, SLH-DSA, id `BA6B6D3E30F779AD`) y que la firma nombre el archivo exacto. Al publicar, firma con `./scripts/sign-release.sh` y sube cada `.minisig` junto a su archivo. La clave privada vive solo en `~/.minisign/brisa-update.key`; mantén su respaldo. La firma de código de Windows (Authenticode, SmartScreen) sigue pendiente en la sección 5.
-- [ ] **Correr `cargo audit`** (o `cargo deny`) en `terminal/` y añadirlo a CI. Las dependencias nunca se han escaneado. Lo más expuesto son los decodificadores de `image` (png, jpeg, gif, webp, bmp). (S)
+- [x] **Correr `cargo audit` y añadirlo a CI.** Hecho: el workflow `audit.yml` corre `cargo audit` cuando cambian `Cargo.toml` o `Cargo.lock`, y cada lunes, porque salen avisos nuevos sin tocar el código. Falla solo con vulnerabilidades, y hoy no hay ninguna. `owned_ttf_parser` pasó de 0.25.1 (yanked) a 0.25.3. Quedan avisos que no hacen fallar CI: `lru` 0.16.4 es unsound en `LruCache::pop()` y llega por `glyphon` 0.12, que no tiene versión más nueva; `ttf-parser`, `zvariant`, `zvariant_derive` y `zbus_names` no tienen mantenimiento. Revisarlos cuando `glyphon`, `winit` o `accesskit` publiquen versiones nuevas.
 - [x] **`git status` del prompt en repos hostiles.** Hecho: el prompt de zsh, bash y PowerShell desactiva los filtros `clean` y `process` que vienen de la config del repo (`local` o `worktree`) antes de `git status`, además de `core.fsmonitor`. Los filtros de la config global, como Git LFS, siguen funcionando. Si el nombre del filtro no se puede desactivar, no se muestra el estado de git.
 - [ ] **`OSC 133;D` falso en shells sin integración** (fish 4 nativo, ssh a otro host, `bash --norc`). Puede marcar un comando como terminado. Sin token no se puede autenticar; documentarlo como limitación conocida o pedir el token también ahí cuando la integración de Brisa está activa en el remoto. (S para documentar)
 
 ## 2. Calidad y CI
 
-- [ ] **Añadir a CI:** `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `cargo test --locked` y `rust-version` (MSRV) en `Cargo.toml`. (S)
-- [ ] **Limpiar los 31 avisos de clippy** que quedan (todos `if` colapsables antiguos) y formatear el repo con `cargo fmt`; hoy `cargo fmt --check` falla en casi todos los archivos. Hacerlo en un commit aparte para que el diff sea fácil de revisar. (S)
+- [x] **Añadir a CI clippy, fmt, `--locked` y MSRV.** Hecho: clippy con `-D warnings` en macOS, Windows y Linux, `cargo fmt --check`, `cargo test --locked` y builds de release con `--locked`. `rust-version = "1.92"` es el mínimo que piden las dependencias, y un job compila con esa versión.
+- [x] **Limpiar los avisos de clippy y formatear el repo.** Hecho: los 31 avisos de macOS y 5 más que solo salían al compilar para Windows. `rustfmt.toml` usa `max_width = 140` y `use_small_heuristics = "Max"` para respetar las líneas largas del repo.
 - [ ] **Pruebas de fish y PowerShell en CI.** Hoy solo se prueban zsh y bash (zsh solo en Linux). Instalar fish y pwsh en los runners. (S–M)
 - [ ] **Fuzzer permanente del núcleo VT** en el repo (por ejemplo `cargo fuzz` o una prueba con semillas aleatorias): bytes aleatorios, tamaños desde 2x1, resize, selección y búsqueda, buscando pánicos y bucles. Durante la auditoría se usó uno temporal. (M)
 - [ ] **Recuperar cobertura de las pruebas diferenciales.** El generador dejó de producir `ESC c`, ED 1, DCH mayor que 1 y algunos casos de caracteres anchos y regiones, porque ahí Brisa ahora es correcto y alacritty no. Añadir snapshots nativos (`*.native.snap`) que cubran esos casos sin comparar con alacritty. (S–M)
@@ -103,7 +103,7 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 
 ## Orden sugerido
 
-1. CI con clippy, fmt, `--locked` y `cargo audit`, y la limpieza de avisos.
+1. CI con clippy, fmt, `--locked` y `cargo audit`, y la limpieza de avisos. Hecho.
 2. Búsqueda con regex, modos 2031 y 2026, barra de desplazamiento con marcas.
 3. Encabezado de comando fijo y modo hints.
 4. Grafemas, box-drawing y ligaduras.

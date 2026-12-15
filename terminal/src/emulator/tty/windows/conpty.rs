@@ -7,9 +7,7 @@ use std::os::windows::io::FromRawHandle;
 use std::{mem, ptr};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, S_OK};
-use windows_sys::Win32::System::Console::{
-    COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole,
-};
+use windows_sys::Win32::System::Console::{COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_APPLICATION_DIR, LoadLibraryExW};
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
@@ -39,11 +37,7 @@ struct ConptyApi {
 
 impl ConptyApi {
     fn new() -> Self {
-        Self::bundled().unwrap_or(Self {
-            create: CreatePseudoConsole,
-            resize: ResizePseudoConsole,
-            close: ClosePseudoConsole,
-        })
+        Self::bundled().unwrap_or(Self { create: CreatePseudoConsole, resize: ResizePseudoConsole, close: ClosePseudoConsole })
     }
 
     fn bundled() -> Option<Self> {

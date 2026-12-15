@@ -7,7 +7,10 @@ impl App {
             let scale = monitor.scale_factor();
             let origin = monitor.position().to_logical::<f64>(scale);
             let area = monitor.size().to_logical::<f64>(scale);
-            LogicalPosition::new(origin.x + ((area.width - size.width) / 2.0).max(0.0), origin.y + ((area.height - size.height) / 2.0).max(0.0))
+            LogicalPosition::new(
+                origin.x + ((area.width - size.width) / 2.0).max(0.0),
+                origin.y + ((area.height - size.height) / 2.0).max(0.0),
+            )
         });
         let Some(id) = self.create_window(event_loop, Some((size, centered)), self.config.font_size) else { return };
         if self.new_tab(id, directory, command).is_none() {
@@ -379,12 +382,7 @@ impl App {
     }
 
     pub(super) fn close_tab(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, index: usize) {
-        let panes = self
-            .windows
-            .get(&window_id)
-            .and_then(|window| window.tabs.get(index))
-            .map(|tab| tab.root.panes())
-            .unwrap_or_default();
+        let panes = self.windows.get(&window_id).and_then(|window| window.tabs.get(index)).map(|tab| tab.root.panes()).unwrap_or_default();
         for pane in panes {
             self.close_pane(event_loop, pane);
         }
@@ -501,9 +499,7 @@ impl App {
     }
 
     pub(super) fn pane_visible(window: &BrisaWindow, pane: PaneId) -> bool {
-        window
-            .active_tab()
-            .is_some_and(|tab| if tab.zoomed { tab.focused == pane } else { tab.root.panes().contains(&pane) })
+        window.active_tab().is_some_and(|tab| if tab.zoomed { tab.focused == pane } else { tab.root.panes().contains(&pane) })
     }
 
     pub(super) fn pane(&self, pane_id: PaneId) -> Option<&Pane> {

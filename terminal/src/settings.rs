@@ -1,8 +1,8 @@
 use serde_json::Value;
 
-use crate::i18n::Language;
 use crate::config::{Config, CursorShape, OptionAsMeta, QuickPosition, Snippet};
 use crate::form::{Change, Field, Line, Page};
+use crate::i18n::Language;
 use crate::keymap::Keymap;
 use crate::opener::EDITORS;
 use crate::quick;
@@ -97,11 +97,7 @@ fn choice(key: Key, label: String, options: Vec<String>, selected: usize) -> Lin
 }
 
 fn number(key: Key, label: String, value: f32, range: (f32, f32), step: f32, suffix: &str) -> Line<Key> {
-    Line::Row {
-        key,
-        label,
-        field: Field::Number { value, min: range.0, max: range.1, step, decimals: 0, suffix: suffix.to_string() },
-    }
+    Line::Row { key, label, field: Field::Number { value, min: range.0, max: range.1, step, decimals: 0, suffix: suffix.to_string() } }
 }
 
 type InstalledShells = Option<(Language, Vec<(String, String)>)>;
@@ -147,7 +143,13 @@ fn family_values(config: &Config, families: &[String]) -> Vec<String> {
 }
 
 fn family_choices(config: &Config, families: &[String], language: Language) -> Vec<String> {
-    let system = if cfg!(target_os = "macos") { "SF Mono" } else if cfg!(windows) { "Cascadia Mono" } else { "monospace" };
+    let system = if cfg!(target_os = "macos") {
+        "SF Mono"
+    } else if cfg!(windows) {
+        "Cascadia Mono"
+    } else {
+        "monospace"
+    };
     family_values(config, families)
         .into_iter()
         .map(|family| if family.is_empty() { format!("{} ({system})", tr(language, "System")) } else { family })
@@ -166,14 +168,9 @@ const META: [(OptionAsMeta, &str, &str); 4] = [
     (OptionAsMeta::Right, "right", "Right Option"),
     (OptionAsMeta::Both, "both", "Both"),
 ];
-const BELLS: [(&str, &str); 4] =
-    [("none", "Bell|None"), ("sound", "Sound"), ("visual", "Flash"), ("both", "Sound and flash")];
-const POSITIONS: [(QuickPosition, &str); 4] = [
-    (QuickPosition::Top, "Top"),
-    (QuickPosition::Bottom, "Bottom"),
-    (QuickPosition::Left, "Left"),
-    (QuickPosition::Right, "Right"),
-];
+const BELLS: [(&str, &str); 4] = [("none", "Bell|None"), ("sound", "Sound"), ("visual", "Flash"), ("both", "Sound and flash")];
+const POSITIONS: [(QuickPosition, &str); 4] =
+    [(QuickPosition::Top, "Top"), (QuickPosition::Bottom, "Bottom"), (QuickPosition::Left, "Left"), (QuickPosition::Right, "Right")];
 
 pub const SHORTCUTS: &[(&str, &str)] = &[
     ("new_tab", "New Tab"),
@@ -229,10 +226,7 @@ fn quick_shortcut(config: &Config, language: Language, binding: &quick::Binding)
         quick::Binding::App => vec![Line::Row {
             key: Key::QuickHotkey,
             label: tr(language, "Combination"),
-            field: Field::Text {
-                value: config.quick_terminal_hotkey.clone(),
-                placeholder: tr(language, "Shortcut (Return to apply)"),
-            },
+            field: Field::Text { value: config.quick_terminal_hotkey.clone(), placeholder: tr(language, "Shortcut (Return to apply)") },
         }],
         quick::Binding::Asking => vec![Line::Note(tr(language, "Asking the desktop for the shortcut…"))],
         quick::Binding::Desktop(_) => vec![
@@ -312,14 +306,7 @@ pub fn pages(
         choice(Key::FontFamily, tr(language, "Family"), family_options, family_index),
         number(Key::FontSize, tr(language, "Size"), config.font_size.round(), (8.0, 40.0), 1.0, " pt"),
         Line::Heading(tr(language, "Window")),
-        number(
-            Key::Opacity,
-            tr(language, "Background opacity"),
-            (config.background_opacity * 100.0).round(),
-            (20.0, 100.0),
-            5.0,
-            " %",
-        ),
+        number(Key::Opacity, tr(language, "Background opacity"), (config.background_opacity * 100.0).round(), (20.0, 100.0), 5.0, " %"),
         number(Key::Padding, tr(language, "Padding"), config.padding.round(), (0.0, 32.0), 1.0, " pt"),
         Line::Heading(tr(language, "Tabs")),
         choice(
@@ -330,11 +317,7 @@ pub fn pages(
         ),
     ]);
     if !crate::menus::IN_WINDOW {
-        appearance.push(toggle(
-            Key::AlwaysShowTabBar,
-            tr(language, "Show the bar with a single tab"),
-            config.always_show_tab_bar,
-        ));
+        appearance.push(toggle(Key::AlwaysShowTabBar, tr(language, "Show the bar with a single tab"), config.always_show_tab_bar));
     }
 
     let mut behavior = vec![
@@ -342,7 +325,10 @@ pub fn pages(
         choice(
             Key::Language,
             tr(language, "Interface language"),
-            Language::setting_codes().into_iter().map(|code| Language::from_code(code).map_or_else(|| tr(language, "System"), |choice| choice.native_name().to_string())).collect(),
+            Language::setting_codes()
+                .into_iter()
+                .map(|code| Language::from_code(code).map_or_else(|| tr(language, "System"), |choice| choice.native_name().to_string()))
+                .collect(),
             Language::setting_codes().into_iter().position(|code| code == config.language).unwrap_or(0),
         ),
         Line::Heading(tr(language, "Shell")),
@@ -350,32 +336,19 @@ pub fn pages(
             let shells = shell_values(config, language);
             let current = config.shell.trim();
             let selected = shells.iter().position(|(value, _)| value.eq_ignore_ascii_case(current)).unwrap_or(0);
-            choice(
-                Key::Shell,
-                tr(language, "Shell for new tabs"),
-                shells.into_iter().map(|(_, label)| label).collect(),
-                selected,
-            )
+            choice(Key::Shell, tr(language, "Shell for new tabs"), shells.into_iter().map(|(_, label)| label).collect(), selected)
         },
         Line::Heading(tr(language, "Session")),
         toggle(Key::RestoreSession, tr(language, "Restore tabs and folders on launch"), config.restore_session),
     ];
     if config.restore_session {
-        behavior.push(toggle(
-            Key::RestoreScrollback,
-            tr(language, "Also restore the screen text"),
-            config.restore_scrollback,
-        ));
+        behavior.push(toggle(Key::RestoreScrollback, tr(language, "Also restore the screen text"), config.restore_scrollback));
     }
     behavior.extend([
         Line::Heading(tr(language, "Command line")),
         toggle(Key::ClickMovesCursor, tr(language, "Click moves the cursor"), config.click_moves_cursor),
         toggle(Key::CompletionMenu, tr(language, "Tab shows a completion menu"), config.completion_menu),
-        toggle(
-            Key::ConfirmPaste,
-            tr(language, "Confirm before pasting multiple lines, sudo or rm"),
-            config.confirm_risky_paste,
-        ),
+        toggle(Key::ConfirmPaste, tr(language, "Confirm before pasting multiple lines, sudo or rm"), config.confirm_risky_paste),
         toggle(Key::CopyOnSelect, tr(language, "Copy on select"), config.copy_on_select),
     ]);
     if cfg!(target_os = "macos") {
@@ -394,16 +367,8 @@ pub fn pages(
             EDITORS.iter().position(|(key, _)| *key == config.editor).unwrap_or(0),
         ),
         Line::Heading(tr(language, "Security")),
-        toggle(
-            Key::ClipboardRead,
-            tr(language, "Let programs read the clipboard (OSC 52)"),
-            config.clipboard_read,
-        ),
-        toggle(
-            Key::ClipboardWrite,
-            tr(language, "Let programs write to the clipboard (OSC 52)"),
-            config.clipboard_write,
-        ),
+        toggle(Key::ClipboardRead, tr(language, "Let programs read the clipboard (OSC 52)"), config.clipboard_read),
+        toggle(Key::ClipboardWrite, tr(language, "Let programs write to the clipboard (OSC 52)"), config.clipboard_write),
     ]);
     if cfg!(target_os = "macos") {
         behavior.push(toggle(Key::SecureInput, tr(language, "Secure keyboard entry"), config.secure_keyboard_entry));
@@ -417,11 +382,7 @@ pub fn pages(
             BELLS.iter().position(|(value, ..)| *value == config.bell).unwrap_or(1),
         ),
         Line::Heading(tr(language, "Closing")),
-        toggle(
-            Key::ConfirmClose,
-            tr(language, "Confirm before closing while a command is running"),
-            config.confirm_close,
-        ),
+        toggle(Key::ConfirmClose, tr(language, "Confirm before closing while a command is running"), config.confirm_close),
         Line::Heading(tr(language, "Quick Terminal")),
         toggle(
             Key::QuickTerminal,
@@ -457,45 +418,19 @@ pub fn pages(
     }
     behavior.extend([
         Line::Heading(tr(language, "Notifications")),
-        toggle(
-            Key::NotifyLong,
-            tr(language, "Notify when a long command finishes"),
-            config.notify_after_seconds > 0,
-        ),
+        toggle(Key::NotifyLong, tr(language, "Notify when a long command finishes"), config.notify_after_seconds > 0),
     ]);
     if config.notify_after_seconds > 0 {
-        behavior.push(number(
-            Key::NotifyAfter,
-            tr(language, "After"),
-            config.notify_after_seconds as f32,
-            (5.0, 600.0),
-            5.0,
-            " s",
-        ));
+        behavior.push(number(Key::NotifyAfter, tr(language, "After"), config.notify_after_seconds as f32, (5.0, 600.0), 5.0, " s"));
     }
     behavior.extend([
-        toggle(
-            Key::ProgramNotifications,
-            tr(language, "Show notifications sent by programs"),
-            config.program_notifications,
-        ),
+        toggle(Key::ProgramNotifications, tr(language, "Show notifications sent by programs"), config.program_notifications),
         Line::Heading(tr(language, "Updates")),
-        toggle(
-            Key::CheckUpdates,
-            tr(language, "Check for new versions once a day"),
-            config.check_for_updates,
-        ),
+        toggle(Key::CheckUpdates, tr(language, "Check for new versions once a day"), config.check_for_updates),
         toggle(Key::BetaUpdates, tr(language, "Receive beta versions"), config.wants_beta()),
         Line::Note(tr(language, "Betas get features sooner, but they may have bugs.")),
         Line::Heading(tr(language, "Scrollback")),
-        number(
-            Key::Scrollback,
-            tr(language, "Saved lines"),
-            config.scrollback as f32,
-            (1000.0, 100_000.0),
-            1000.0,
-            "",
-        ),
+        number(Key::Scrollback, tr(language, "Saved lines"), config.scrollback as f32, (1000.0, 100_000.0), 1000.0, ""),
     ]);
 
     let mut shortcuts: Vec<Line<Key>> = SHORTCUTS
@@ -505,27 +440,15 @@ pub fn pages(
             let shown = if recording == Some(*name) {
                 tr(language, "Press keys…")
             } else {
-                keymap
-                    .chords_for(name)
-                    .first()
-                    .map(|chord| crate::keymap::label(chord))
-                    .unwrap_or_else(|| tr(language, "No shortcut"))
+                keymap.chords_for(name).first().map(|chord| crate::keymap::label(chord)).unwrap_or_else(|| tr(language, "No shortcut"))
             };
             Line::Row { key: Key::Shortcut(name.to_string()), label: tr(language, english), field: Field::Button(shown) }
         })
         .collect();
     shortcuts.push(Line::Note(tr(language, "Click a shortcut and press the new combination. Esc cancels.")));
     shortcuts.push(Line::Note(tr(language, "Text editing shortcuts are changed in config.json.")));
-    shortcuts.push(Line::Row {
-        key: Key::ResetShortcuts,
-        label: String::new(),
-        field: Field::Button(tr(language, "Reset Shortcuts")),
-    });
-    shortcuts.push(Line::Row {
-        key: Key::OpenConfig,
-        label: String::new(),
-        field: Field::Button(tr(language, "Open config.json")),
-    });
+    shortcuts.push(Line::Row { key: Key::ResetShortcuts, label: String::new(), field: Field::Button(tr(language, "Reset Shortcuts")) });
+    shortcuts.push(Line::Row { key: Key::OpenConfig, label: String::new(), field: Field::Button(tr(language, "Open config.json")) });
 
     let mut snippets = Vec::new();
     for (index, snippet) in config.snippets.iter().enumerate() {
@@ -541,19 +464,11 @@ pub fn pages(
             field: Field::Text { value: snippet.command.clone(), placeholder: "make deploy".to_string() },
         });
         snippets.push(toggle(Key::SnippetRun(index), tr(language, "Run when inserted"), snippet.run));
-        snippets.push(Line::Row {
-            key: Key::SnippetDelete(index),
-            label: String::new(),
-            field: Field::Button(tr(language, "Delete")),
-        });
+        snippets.push(Line::Row { key: Key::SnippetDelete(index), label: String::new(), field: Field::Button(tr(language, "Delete")) });
     }
     snippets.push(Line::Note(tr(language, "Snippets appear in the command palette.")));
     snippets.push(Line::Note(tr(language, "For a shortcut, use \"snippet:Name\" in keys of config.json.")));
-    snippets.push(Line::Row {
-        key: Key::SnippetAdd,
-        label: String::new(),
-        field: Field::Button(tr(language, "Add Snippet")),
-    });
+    snippets.push(Line::Row { key: Key::SnippetAdd, label: String::new(), field: Field::Button(tr(language, "Add Snippet")) });
 
     vec![
         Page { title: tr(language, "Appearance"), lines: appearance },
@@ -565,10 +480,7 @@ pub fn pages(
 
 fn snippets_json(snippets: &[Snippet]) -> Value {
     Value::Array(
-        snippets
-            .iter()
-            .map(|snippet| serde_json::json!({"name": snippet.name, "command": snippet.command, "run": snippet.run}))
-            .collect(),
+        snippets.iter().map(|snippet| serde_json::json!({"name": snippet.name, "command": snippet.command, "run": snippet.run})).collect(),
     )
 }
 
@@ -665,7 +577,9 @@ pub fn apply(config: &mut Config, key: &Key, change: Change, families: &[String]
             (Effect::Theme, saved(vec![("always_show_tab_bar", config.always_show_tab_bar.into())]))
         }
         Key::Language => {
-            let Some(code) = index.and_then(|index| Language::setting_codes().get(index).copied()) else { return (Effect::Rejected, Vec::new()) };
+            let Some(code) = index.and_then(|index| Language::setting_codes().get(index).copied()) else {
+                return (Effect::Rejected, Vec::new());
+            };
             config.language = code.to_string();
             (Effect::Theme, saved(vec![("language", config.language.clone().into())]))
         }
@@ -801,7 +715,8 @@ pub fn apply(config: &mut Config, key: &Key, change: Change, families: &[String]
             (Effect::Saved, vec![("snippets".to_string(), snippets_json(&config.snippets))])
         }
         Key::SnippetAdd => {
-            let number = (1..).find(|number| !config.snippets.iter().any(|snippet| snippet.name == format!("Snippet {number}"))).unwrap_or(1);
+            let number =
+                (1..).find(|number| !config.snippets.iter().any(|snippet| snippet.name == format!("Snippet {number}"))).unwrap_or(1);
             config.snippets.push(Snippet { name: format!("Snippet {number}"), command: String::new(), run: true });
             (Effect::Saved, vec![("snippets".to_string(), snippets_json(&config.snippets))])
         }
@@ -892,15 +807,22 @@ mod tests {
         let config = Config::default();
         let families = vec!["Menlo".to_string()];
         let keymap = Keymap::default();
-        let has = |pages: &[Page<Key>], wanted: &Key| pages[1].lines.iter().any(|line| matches!(line, Line::Row { key, .. } if key == wanted));
+        let has =
+            |pages: &[Page<Key>], wanted: &Key| pages[1].lines.iter().any(|line| matches!(line, Line::Row { key, .. } if key == wanted));
         let notes = |pages: &[Page<Key>]| -> Vec<String> {
             pages[1].lines.iter().filter_map(|line| if let Line::Note(text) = line { Some(text.clone()) } else { None }).collect()
         };
         let native = pages(&config, Language::English, &families, &keymap, None, &quick::Binding::App);
         assert!(has(&native, &Key::QuickHotkey) && has(&native, &Key::QuickAnimates) && !has(&native, &Key::QuickCommand));
-        let desktop = pages(&config, Language::English, &families, &keymap, None, &quick::Binding::Desktop(Some("Ctrl+Alt+Space".to_string())));
+        let desktop =
+            pages(&config, Language::English, &families, &keymap, None, &quick::Binding::Desktop(Some("Ctrl+Alt+Space".to_string())));
         assert!(!has(&desktop, &Key::QuickHotkey) && !has(&desktop, &Key::QuickAnimates));
-        assert!(desktop[1].lines.iter().any(|line| matches!(line, Line::Row { key: Key::QuickTerminal, label, .. } if label.ends_with("Ctrl+Alt+Space"))));
+        assert!(
+            desktop[1]
+                .lines
+                .iter()
+                .any(|line| matches!(line, Line::Row { key: Key::QuickTerminal, label, .. } if label.ends_with("Ctrl+Alt+Space")))
+        );
         let command = "/opt/Brisa/brisa --toggle-quick".to_string();
         let fallback = pages(&config, Language::Spanish, &families, &keymap, None, &quick::Binding::Command(command.clone()));
         assert!(has(&fallback, &Key::QuickCommand) && !has(&fallback, &Key::QuickHotkey));

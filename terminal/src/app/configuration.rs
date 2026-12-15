@@ -75,9 +75,8 @@ impl App {
         let picked = dialog.pick_files();
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
-            let paths = pollster::block_on(picked)
-                .map(|files| files.iter().map(|file| file.path().to_path_buf()).collect())
-                .unwrap_or_default();
+            let paths =
+                pollster::block_on(picked).map(|files| files.iter().map(|file| file.path().to_path_buf()).collect()).unwrap_or_default();
             let _ = proxy.send_event(UserEvent::ThemeFiles(paths));
         });
     }
@@ -91,7 +90,8 @@ impl App {
         for path in paths {
             match crate::themes::import(&path) {
                 Ok(theme) => last = Some(theme),
-                Err(error) => failures.push(format!("{}: {error}", path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())),
+                Err(error) => failures
+                    .push(format!("{}: {error}", path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())),
             }
         }
         self.config.themes = crate::themes::all_themes();
@@ -101,7 +101,8 @@ impl App {
         if !failures.is_empty() {
             let language = self.language();
             let title = language.tr("Could not import the theme").to_string();
-            let mut message = vec![language.tr("The file does not have a background, a foreground and 16 ANSI colors in a known format.").to_string()];
+            let mut message =
+                vec![language.tr("The file does not have a background, a foreground and 16 ANSI colors in a known format.").to_string()];
             message.extend(failures.into_iter().take(4));
             if let Some(id) = self.windows.iter().find(|(_, window)| !window.quick).map(|(id, _)| *id) {
                 self.notice(id, title, message);

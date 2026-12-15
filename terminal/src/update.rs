@@ -109,12 +109,7 @@ pub fn parse_release(json: &Value) -> Option<Release> {
     if !valid_version(version) || json.get("draft").and_then(Value::as_bool) == Some(true) {
         return None;
     }
-    let page = json
-        .get("html_url")
-        .and_then(Value::as_str)
-        .filter(|url| url.starts_with(PAGE_PREFIX))
-        .unwrap_or(RELEASES_PAGE)
-        .to_string();
+    let page = json.get("html_url").and_then(Value::as_str).filter(|url| url.starts_with(PAGE_PREFIX)).unwrap_or(RELEASES_PAGE).to_string();
     let wanted = asset_name(version);
     let assets = json.get("assets").and_then(Value::as_array);
     let download_url = |name: &str| {
@@ -159,10 +154,8 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
             Some((core, prerelease)) => (core.to_string(), Some(prerelease.to_string())),
             None => (version.to_string(), None),
         };
-        let numbers = core
-            .split('.')
-            .map(|part| part.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0))
-            .collect();
+        let numbers =
+            core.split('.').map(|part| part.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)).collect();
         (numbers, prerelease)
     };
     let ((a, a_pre), (b, b_pre)) = (split(candidate), split(current));
@@ -274,7 +267,19 @@ fn download_signature(url: &str) -> Result<String, String> {
         return Err("the signature is not on the release page".to_string());
     }
     let output = console_free(curl())
-        .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "60", "--max-filesize", SIGNATURE_LIMIT, "-H", &user_agent()])
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-time",
+            "60",
+            "--max-filesize",
+            SIGNATURE_LIMIT,
+            "-H",
+            &user_agent(),
+        ])
         .arg(url)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -371,7 +376,15 @@ pub fn stage(release: &Release, archive: &Path, work: &Path) -> Result<Staged, S
     std::fs::create_dir_all(&mount).map_err(|error| error.to_string())?;
     let attached = run(
         "/usr/bin/hdiutil",
-        &["attach".as_ref(), "-nobrowse".as_ref(), "-readonly".as_ref(), "-noverify".as_ref(), "-mountpoint".as_ref(), mount.as_os_str(), archive.as_os_str()],
+        &[
+            "attach".as_ref(),
+            "-nobrowse".as_ref(),
+            "-readonly".as_ref(),
+            "-noverify".as_ref(),
+            "-mountpoint".as_ref(),
+            mount.as_os_str(),
+            archive.as_os_str(),
+        ],
     );
     if !attached.is_some_and(|output| output.status.success()) {
         return Err("cannot open the disk image".to_string());
@@ -571,7 +584,9 @@ mod tests {
         memory.failed_check = now() - 600;
         let delay = memory.retry_delay().unwrap();
         assert!(!memory.due());
-        assert!(delay <= RETRY_INTERVAL - std::time::Duration::from_secs(599) && delay >= RETRY_INTERVAL - std::time::Duration::from_secs(605));
+        assert!(
+            delay <= RETRY_INTERVAL - std::time::Duration::from_secs(599) && delay >= RETRY_INTERVAL - std::time::Duration::from_secs(605)
+        );
         memory.checked();
         assert_eq!(memory.retry_delay(), None);
     }
@@ -587,7 +602,8 @@ mod tests {
         })
     }
 
-    const TEST_PUBLIC_KEY: &str = "untrusted comment: minisign public key 8877665544332211\nRWQRIjNEVWZ3iIKr2p3A8OlWXAuumkAlx2jfo4aet6DcTXJ02BXdybcP\n";
+    const TEST_PUBLIC_KEY: &str =
+        "untrusted comment: minisign public key 8877665544332211\nRWQRIjNEVWZ3iIKr2p3A8OlWXAuumkAlx2jfo4aet6DcTXJ02BXdybcP\n";
     const TEST_ARCHIVE: &[u8] = b"Brisa update test archive\n";
     const TEST_NAME: &str = "Brisa-9.9.9-linux-x86_64.tar.gz";
     const SIGNED_WITH_FILE_COMMENT: &str = "untrusted comment: signature from minisign secret key\nRUQRIjNEVWZ3iODfiKhUN1M56OCHgx7iHTv1y+Cxc3Ec4Ye3EaWeeHX8gUbSW37T15FPHq9NXzXI1YApmbYCYEr5m0aRVVqu+Qs=\ntrusted comment: file:Brisa-9.9.9-linux-x86_64.tar.gz\nBfhlTLT7E4FpK56SaH1eh38WkwwUI33bLeLSE61bNUyU7PoMaqypkFcXRtUKiZE5l9E8E6OZEbZD9A9WnIfTAg==\n";
@@ -689,7 +705,9 @@ mod tests {
         let no_digest = parse_release(&release_json("v0.8.0", &name, &url, "md5:abc")).unwrap();
         assert!(no_digest.asset.is_none());
         let beta_name = asset_name("1.0.0-beta.2");
-        let beta = parse_release(&release_json("v1.0.0-beta.2", &beta_name, &format!("{DOWNLOAD_PREFIX}v1.0.0-beta.2/{beta_name}"), &digest)).unwrap();
+        let beta =
+            parse_release(&release_json("v1.0.0-beta.2", &beta_name, &format!("{DOWNLOAD_PREFIX}v1.0.0-beta.2/{beta_name}"), &digest))
+                .unwrap();
         assert!(beta.prerelease);
         assert!(beta.asset.is_some());
         assert!(parse_release(&release_json("v1.0; rm -rf", &name, &url, &digest)).is_none());
@@ -699,9 +717,7 @@ mod tests {
 
     #[test]
     fn the_beta_channel_picks_the_newest_published_release() {
-        let release = |tag: &str, prerelease: bool, draft: bool| {
-            serde_json::json!({"tag_name": tag, "prerelease": prerelease, "draft": draft, "html_url": RELEASES_PAGE, "assets": []})
-        };
+        let release = |tag: &str, prerelease: bool, draft: bool| serde_json::json!({"tag_name": tag, "prerelease": prerelease, "draft": draft, "html_url": RELEASES_PAGE, "assets": []});
         let list = serde_json::json!([
             release("v1.0.0-beta.2", true, false),
             release("v1.0.0-beta.10", true, false),

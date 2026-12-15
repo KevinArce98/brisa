@@ -2,9 +2,9 @@ mod event_loop;
 mod fair_mutex;
 mod pty;
 mod search;
-mod tty;
 #[cfg(test)]
 mod snapshot;
+mod tty;
 pub mod vt;
 
 use std::fmt;
@@ -277,7 +277,6 @@ impl GridSize {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub scrollback: usize,
@@ -288,12 +287,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self {
-            scrollback: 10_000,
-            cursor_shape: CursorShape::Block,
-            cursor_blinks: false,
-            clipboard_read: false,
-        }
+        Self { scrollback: 10_000, cursor_shape: CursorShape::Block, cursor_blinks: false, clipboard_read: false }
     }
 }
 
@@ -357,10 +351,9 @@ impl Event {
             TermEvent::PtyWrite(text) => Event::PtyWrite(text),
             TermEvent::ClipboardStore(_, text) => Event::ClipboardStore(text),
             TermEvent::ClipboardLoad(_, format) => Event::ClipboardLoad(Reply::new(move |text: String| format(&text))),
-            TermEvent::ColorRequest(index, format) => Event::ColorRequest(
-                index,
-                Reply::new(move |color: Rgb| format(ansi::Rgb { r: color.r, g: color.g, b: color.b })),
-            ),
+            TermEvent::ColorRequest(index, format) => {
+                Event::ColorRequest(index, Reply::new(move |color: Rgb| format(ansi::Rgb { r: color.r, g: color.g, b: color.b })))
+            }
             TermEvent::TextAreaSizeRequest(format) => {
                 Event::TextAreaSizeRequest(Reply::new(move |size: GridSize| format(size.window_size())))
             }
@@ -471,9 +464,7 @@ impl<'a> Cell<'a> {
         match self.0 {
             #[cfg(test)]
             CellKind::Alacritty(cell) => cell.hyperlink().map(|link| Hyperlink(HyperlinkKind::Alacritty(link))),
-            CellKind::Native(cell) => {
-                cell.hyperlink().map(|uri| Hyperlink(HyperlinkKind::Native(cell.hyperlink_id(), uri.to_string())))
-            }
+            CellKind::Native(cell) => cell.hyperlink().map(|uri| Hyperlink(HyperlinkKind::Native(cell.hyperlink_id(), uri.to_string()))),
         }
     }
 
@@ -656,9 +647,7 @@ impl<'a> AlacrittyCells<'a> {
             if viewport.line >= self.lines {
                 continue;
             }
-            let selected = self
-                .selection
-                .is_some_and(|selection| selection.contains_cell(&indexed, self.cursor_point, self.cursor_shape));
+            let selected = self.selection.is_some_and(|selection| selection.contains_cell(&indexed, self.cursor_point, self.cursor_shape));
             return Some(VisibleCell {
                 point: Point::from_term(indexed.point),
                 line: viewport.line,
@@ -681,9 +670,8 @@ impl<'a> NativeCells<'a> {
         }
         let point = Point::new(self.line as i32 - self.display_offset as i32, self.column);
         let native = self.terminal.cell(point);
-        let selected = self
-            .selection
-            .is_some_and(|selection| selection.contains_cell(point, native.is_wide(), self.cursor_point, self.cursor_shape));
+        let selected =
+            self.selection.is_some_and(|selection| selection.contains_cell(point, native.is_wide(), self.cursor_point, self.cursor_shape));
         let cell = VisibleCell { point, line: self.line, column: self.column, cell: Cell(CellKind::Native(native)), selected };
         self.column += 1;
         Some(cell)
@@ -735,8 +723,13 @@ pub struct Emulator {
 
 enum Backend {
     #[cfg(test)]
-    Alacritty { term: Arc<FairMutex<Term<Listener>>> },
-    Native { terminal: Arc<FairMutex<vt::Terminal>>, listener: Listener },
+    Alacritty {
+        term: Arc<FairMutex<Term<Listener>>>,
+    },
+    Native {
+        terminal: Arc<FairMutex<vt::Terminal>>,
+        listener: Listener,
+    },
 }
 
 impl Emulator {
@@ -923,8 +916,7 @@ impl Screen<'_> {
             ScreenKind::Alacritty(term) => {
                 let content = term.renderable_content();
                 let cursor = Cursor {
-                    viewport: point_to_viewport(content.display_offset, content.cursor.point)
-                        .map(|point| (point.line, point.column.0)),
+                    viewport: point_to_viewport(content.display_offset, content.cursor.point).map(|point| (point.line, point.column.0)),
                     shape: CursorShape::from_term(content.cursor.shape),
                     blinking: term.cursor_style().blinking,
                 };

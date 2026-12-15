@@ -14,9 +14,15 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Go to tab", "Vai al pannello"),
     ("Go to folder", "Vai alla cartella"),
     ("history", "cronologia"),
-    ("Choose iTerm2 (.itermcolors), Ghostty, base16 (.yaml) or Brisa (.json) themes.", "Scegli temi iTerm2 (.itermcolors), Ghostty, base16 (.yaml) o Brisa (.json)."),
+    (
+        "Choose iTerm2 (.itermcolors), Ghostty, base16 (.yaml) or Brisa (.json) themes.",
+        "Scegli temi iTerm2 (.itermcolors), Ghostty, base16 (.yaml) o Brisa (.json).",
+    ),
     ("Could not import the theme", "Impossibile importare il tema"),
-    ("The file does not have a background, a foreground and 16 ANSI colors in a known format.", "Il file non contiene sfondo, testo e 16 colori ANSI in un formato riconosciuto."),
+    (
+        "The file does not have a background, a foreground and 16 ANSI colors in a known format.",
+        "Il file non contiene sfondo, testo e 16 colori ANSI in un formato riconosciuto.",
+    ),
     ("Defaults are used where applicable.", "Dove possibile si usano i valori predefiniti."),
     ("Problem in config.json", "Problema in config.json"),
     ("Rename…", "Rinomina…"),
@@ -55,8 +61,14 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Run this command?", "Eseguire questo comando?"),
     ("A link opened outside Brisa wants to run:", "Un link aperto fuori da Brisa vuole eseguire:"),
     ("A program in this terminal wants to run:", "Un programma in questo terminale vuole eseguire:"),
-    ("This command is too long to show in full, so Brisa will not run it.", "Questo comando è troppo lungo per essere mostrato per intero, quindi Brisa non lo eseguirà."),
-    ("This link is too long to show in full, so Brisa will not open it.", "Questo link è troppo lungo per essere mostrato per intero, quindi Brisa non lo aprirà."),
+    (
+        "This command is too long to show in full, so Brisa will not run it.",
+        "Questo comando è troppo lungo per essere mostrato per intero, quindi Brisa non lo eseguirà.",
+    ),
+    (
+        "This link is too long to show in full, so Brisa will not open it.",
+        "Questo link è troppo lungo per essere mostrato per intero, quindi Brisa non lo aprirà.",
+    ),
     ("Let programs write to the clipboard (OSC 52)", "Consenti ai programmi di scrivere negli appunti (OSC 52)"),
     ("Run", "Esegui"),
     ("Paste this text?", "Incollare questo testo?"),
@@ -196,7 +208,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Saved lines", "Righe salvate"),
     ("Press keys…", "Premi i tasti…"),
     ("No shortcut", "Nessuna abbreviazione"),
-    ("Click a shortcut and press the new combination. Esc cancels.", "Fai clic su un’abbreviazione e premi la nuova combinazione. Esc annulla."),
+    (
+        "Click a shortcut and press the new combination. Esc cancels.",
+        "Fai clic su un’abbreviazione e premi la nuova combinazione. Esc annulla.",
+    ),
     ("Text editing shortcuts are changed in config.json.", "Le abbreviazioni di modifica del testo si cambiano in config.json."),
     ("Reset Shortcuts", "Ripristina abbreviazioni"),
     ("Open config.json", "Apri config.json"),
@@ -280,6 +295,9 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Snippets", "Snippet"),
     ("OK", "OK"),
     ("Terminal", "Terminale"),
-    ("config.json has an error, so the change was not saved. Fix the file and try again.", "config.json contiene un errore, quindi la modifica non è stata salvata. Correggi il file e riprova."),
+    (
+        "config.json has an error, so the change was not saved. Fix the file and try again.",
+        "config.json contiene un errore, quindi la modifica non è stata salvata. Correggi il file e riprova.",
+    ),
     ("Could not save the settings", "Impossibile salvare le impostazioni"),
 ];

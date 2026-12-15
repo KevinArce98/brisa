@@ -158,10 +158,7 @@ fn score(needle: &[char], haystack: &[char]) -> Option<i32> {
     if needle.is_empty() || needle.len() > haystack.len() {
         return None;
     }
-    (0..haystack.len())
-        .filter(|start| haystack[*start] == needle[0])
-        .filter_map(|start| score_from(needle, haystack, start))
-        .max()
+    (0..haystack.len()).filter(|start| haystack[*start] == needle[0]).filter_map(|start| score_from(needle, haystack, start)).max()
 }
 
 fn score_from(needle: &[char], haystack: &[char], start: usize) -> Option<i32> {
@@ -198,10 +195,7 @@ pub fn filter(items: &[Item], query: &str) -> Vec<usize> {
             let detail = fold(&item.detail);
             let mut total = 0;
             for word in &words {
-                let best = [score(word, &title), score(word, &detail).map(|value| value / 2)]
-                    .into_iter()
-                    .flatten()
-                    .max()?;
+                let best = [score(word, &title), score(word, &detail).map(|value| value / 2)].into_iter().flatten().max()?;
                 if best < word.len() as i32 * 5 {
                     return None;
                 }

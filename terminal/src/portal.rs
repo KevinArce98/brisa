@@ -41,7 +41,8 @@ async fn run(send: &impl Fn(PortalEvent) -> bool, preferred: Option<String>, des
     connection.call_method(Some(DESTINATION), PATH, Some("org.freedesktop.DBus.Properties"), "Get", &(INTERFACE, "version")).await?;
     let sender = connection.unique_name().map(|name| name.as_str().trim_start_matches(':').replace('.', "_")).unwrap_or_default();
 
-    let options = HashMap::from([("handle_token", Variant::from("brisa_create")), ("session_handle_token", Variant::from("brisa_session"))]);
+    let options =
+        HashMap::from([("handle_token", Variant::from("brisa_create")), ("session_handle_token", Variant::from("brisa_session"))]);
     let created = request(&connection, &sender, "brisa_create", "CreateSession", &(options,)).await?;
     let session = session_handle(&created).ok_or_else(|| zbus::Error::Failure("CreateSession returned no session".to_string()))?;
 
@@ -61,7 +62,8 @@ async fn run(send: &impl Fn(PortalEvent) -> bool, preferred: Option<String>, des
         let message = message?;
         let event = match message.header().member().map(|member| member.as_str()) {
             Some("Activated") => {
-                let (handle, id, _, options): (OwnedObjectPath, String, u64, HashMap<String, OwnedVariant>) = message.body().deserialize()?;
+                let (handle, id, _, options): (OwnedObjectPath, String, u64, HashMap<String, OwnedVariant>) =
+                    message.body().deserialize()?;
                 (handle == session && id == SHORTCUT).then(|| PortalEvent::Activated(text(options.get("activation_token"))))
             }
             Some("ShortcutsChanged") => {
@@ -79,12 +81,23 @@ async fn run(send: &impl Fn(PortalEvent) -> bool, preferred: Option<String>, des
     Err(zbus::Error::Failure("the portal connection closed".to_string()))
 }
 
-async fn request<B>(connection: &Connection, sender: &str, token: &str, method: &str, body: &B) -> zbus::Result<HashMap<String, OwnedVariant>>
+async fn request<B>(
+    connection: &Connection,
+    sender: &str,
+    token: &str,
+    method: &str,
+    body: &B,
+) -> zbus::Result<HashMap<String, OwnedVariant>>
 where
     B: serde::Serialize + zbus::DynamicType,
 {
     let path = format!("{PATH}/request/{sender}/{token}");
-    let rule = MatchRule::builder().msg_type(Type::Signal).interface("org.freedesktop.portal.Request").member("Response").path(path.as_str()).build()?;
+    let rule = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .interface("org.freedesktop.portal.Request")
+        .member("Response")
+        .path(path.as_str())
+        .build()?;
     let mut responses = MessageStream::for_match_rule(rule, connection, None).await?;
     connection.call_method(Some(DESTINATION), PATH, Some(INTERFACE), method, body).await?;
     let message = next(&mut responses).await.ok_or_else(|| zbus::Error::Failure(format!("{method} got no answer")))??;
@@ -129,7 +142,9 @@ mod tests {
     const SESSION: &str = "/org/freedesktop/portal/desktop/session/1_42/brisa_session";
 
     fn response<B: serde::Serialize + zbus::DynamicType>(body: &B) -> HashMap<String, OwnedVariant> {
-        let message = Message::signal("/org/freedesktop/portal/desktop/request/1_42/brisa", "org.freedesktop.portal.Request", "Response").build(body).unwrap();
+        let message = Message::signal("/org/freedesktop/portal/desktop/request/1_42/brisa", "org.freedesktop.portal.Request", "Response")
+            .build(body)
+            .unwrap();
         let (code, results): (u32, HashMap<String, OwnedVariant>) = message.body().deserialize().unwrap();
         assert_eq!(code, 0);
         results

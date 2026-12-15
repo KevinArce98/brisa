@@ -2,6 +2,7 @@
 name = "brisa"
 version = "1.0.0"
 edition = "2024"
+rust-version = "1.92"
 description = "Brisa terminal for macOS, Windows and Linux"
 license = "GPL-3.0-only"
 publish = false

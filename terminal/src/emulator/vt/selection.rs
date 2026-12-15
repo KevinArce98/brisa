@@ -89,11 +89,8 @@ impl Selection {
 
     pub fn rotate_within(mut self, bottommost_line: i32, last_column: usize, range: &Range<i32>, delta: i32) -> Option<Self> {
         let inside_region = |line: i32| (line >= range.start || range.start == 0) && line < range.end;
-        let (start, end) = if self.start.point > self.end.point {
-            (&mut self.end, &mut self.start)
-        } else {
-            (&mut self.start, &mut self.end)
-        };
+        let (start, end) =
+            if self.start.point > self.end.point { (&mut self.end, &mut self.start) } else { (&mut self.start, &mut self.end) };
         if inside_region(start.point.line) {
             start.point.line = (start.point.line - delta).min(bottommost_line);
             if start.point.line >= range.end && end.point.line < range.end {
@@ -141,11 +138,9 @@ impl Selection {
         match self.kind {
             SelectionType::Simple => self.simple_range(start, end, terminal.columns()),
             SelectionType::Semantic => Some(semantic_range(terminal, start.point, end.point)),
-            SelectionType::Lines => Some(SelectionRange {
-                start: line_start(terminal, start.point),
-                end: line_end(terminal, end.point),
-                is_block: false,
-            }),
+            SelectionType::Lines => {
+                Some(SelectionRange { start: line_start(terminal, start.point), end: line_end(terminal, end.point), is_block: false })
+            }
         }
     }
 
@@ -156,18 +151,10 @@ impl Selection {
         let mut first = start.point;
         let mut last = end.point;
         if end.side == Side::Left && first != last {
-            last = if last.column == 0 {
-                Point::new(last.line - 1, columns - 1)
-            } else {
-                Point::new(last.line, last.column - 1)
-            };
+            last = if last.column == 0 { Point::new(last.line - 1, columns - 1) } else { Point::new(last.line, last.column - 1) };
         }
         if start.side == Side::Right && first != last {
-            first = if first.column + 1 == columns {
-                Point::new(first.line + 1, 0)
-            } else {
-                Point::new(first.line, first.column + 1)
-            };
+            first = if first.column + 1 == columns { Point::new(first.line + 1, 0) } else { Point::new(first.line, first.column + 1) };
         }
         Some(SelectionRange { start: first, end: last, is_block: false })
     }
@@ -284,11 +271,7 @@ fn previous_point(terminal: &Terminal, point: Point) -> Option<Point> {
     if point <= Point::new(terminal.topmost_line(), 0) {
         return None;
     }
-    Some(if point.column == 0 {
-        Point::new(point.line - 1, terminal.columns() - 1)
-    } else {
-        Point::new(point.line, point.column - 1)
-    })
+    Some(if point.column == 0 { Point::new(point.line - 1, terminal.columns() - 1) } else { Point::new(point.line, point.column - 1) })
 }
 
 type Neighbor = fn(&Terminal, Point) -> Option<Point>;
@@ -596,15 +579,66 @@ mod tests {
 
     fn generated_bytes(random: &mut Random, generator: &mut Generator) -> Vec<u8> {
         const FRAGMENTS: [&str; 37] = [
-            "hello", "foo.bar", "a,b", "x|y", "path/to:file", "(paren)", "[box]", "{brace}", "<angle>", "((x)", "x))]",
-            "'quote'", "\"double\"", "`tick`", "a│b", "日本語", "界", "ab日", "👍🏽", "🇨🇷", "e\u{301}", "\u{301}",
-            "a\u{200d}b", "❤\u{fe0f}", "tab\t", "\t", "\t\t", "   ", " ", "word ", "~", "12345678", "-", "x", "end.",
-            "ｗｉｄｅ", "a  ",
+            "hello",
+            "foo.bar",
+            "a,b",
+            "x|y",
+            "path/to:file",
+            "(paren)",
+            "[box]",
+            "{brace}",
+            "<angle>",
+            "((x)",
+            "x))]",
+            "'quote'",
+            "\"double\"",
+            "`tick`",
+            "a│b",
+            "日本語",
+            "界",
+            "ab日",
+            "👍🏽",
+            "🇨🇷",
+            "e\u{301}",
+            "\u{301}",
+            "a\u{200d}b",
+            "❤\u{fe0f}",
+            "tab\t",
+            "\t",
+            "\t\t",
+            "   ",
+            " ",
+            "word ",
+            "~",
+            "12345678",
+            "-",
+            "x",
+            "end.",
+            "ｗｉｄｅ",
+            "a  ",
         ];
         const SEQUENCES: [&str; 21] = [
-            "\x1b[K", "\x1b[1K", "\x1b[2K", "\x1b[J", "\x1b[2J", "\x1b[3J", "\x1bH", "\x1b[g", "\x1b[3g", "\x1b[?7l",
-            "\x1b[?7h", "\x1b[?25l", "\x1b[?25h", "\x1b[4l", "\x1bD", "\x1bM", "\x1bE", "\x1b[r", "\x1b[?1049h",
-            "\x1b[?1049l", "\x1b#8",
+            "\x1b[K",
+            "\x1b[1K",
+            "\x1b[2K",
+            "\x1b[J",
+            "\x1b[2J",
+            "\x1b[3J",
+            "\x1bH",
+            "\x1b[g",
+            "\x1b[3g",
+            "\x1b[?7l",
+            "\x1b[?7h",
+            "\x1b[?25l",
+            "\x1b[?25h",
+            "\x1b[4l",
+            "\x1bD",
+            "\x1bM",
+            "\x1bE",
+            "\x1b[r",
+            "\x1b[?1049h",
+            "\x1b[?1049l",
+            "\x1b#8",
         ];
         const PARAMETERIZED: &[u8] = b"LMSTCDABGdIZbEF";
         let text = match random.below(100) {
@@ -858,9 +892,10 @@ mod tests {
                 }
                 let selection = match rotation {
                     Some((region, delta)) => {
-                        let rotated = screen.alacritty_mut().selection.take().and_then(|selection| {
-                            selection.rotate(screen.alacritty(), &(Line(region.start)..Line(region.end)), *delta)
-                        });
+                        let rotated =
+                            screen.alacritty_mut().selection.take().and_then(|selection| {
+                                selection.rotate(screen.alacritty(), &(Line(region.start)..Line(region.end)), *delta)
+                            });
                         screen.alacritty_mut().selection = rotated;
                         selection.rotate(core, region, *delta)
                     }

@@ -7,10 +7,8 @@ pub struct Risk {
 
 fn lines(text: &str) -> Vec<String> {
     let normalized = text.replace("\r\n", "\n");
-    let mut lines: Vec<String> = normalized
-        .split(['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'])
-        .map(str::to_string)
-        .collect();
+    let mut lines: Vec<String> =
+        normalized.split(['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}']).map(str::to_string).collect();
     while lines.len() > 1 && lines.last().is_some_and(|line| line.is_empty()) {
         lines.pop();
     }
@@ -30,8 +28,7 @@ fn has_word(text: &str, word: &str) -> bool {
     text.match_indices(word).any(|(index, _)| {
         let before = text[..index].chars().next_back();
         let after = text[index + word.len()..].chars().next();
-        before.is_none_or(|character| character.is_whitespace() || ";&|".contains(character))
-            && after.is_none_or(char::is_whitespace)
+        before.is_none_or(|character| character.is_whitespace() || ";&|".contains(character)) && after.is_none_or(char::is_whitespace)
     })
 }
 

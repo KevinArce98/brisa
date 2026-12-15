@@ -46,9 +46,7 @@ fn open_pair(size: GridSize) -> io::Result<(OwnedFd, OwnedFd)> {
     let mut controller: libc::c_int = -1;
     let mut user: libc::c_int = -1;
     let mut window = window_size(size);
-    let result = unsafe {
-        libc::openpty(&mut controller, &mut user, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut window)
-    };
+    let result = unsafe { libc::openpty(&mut controller, &mut user, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut window) };
     if result != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -86,9 +84,7 @@ impl Account {
         let mut buffer = [0 as libc::c_char; 1024];
         let mut entry = MaybeUninit::<libc::passwd>::uninit();
         let mut found: *mut libc::passwd = std::ptr::null_mut();
-        let status = unsafe {
-            libc::getpwuid_r(libc::getuid(), entry.as_mut_ptr(), buffer.as_mut_ptr(), buffer.len(), &mut found)
-        };
+        let status = unsafe { libc::getpwuid_r(libc::getuid(), entry.as_mut_ptr(), buffer.as_mut_ptr(), buffer.len(), &mut found) };
         if status != 0 || found.is_null() {
             return Err(io::Error::other("could not find the current user"));
         }
@@ -120,8 +116,7 @@ pub fn new(command: &Command, size: GridSize, window_id: u64) -> io::Result<Pty>
     }
     process.env_remove("XDG_ACTIVATION_TOKEN");
     process.env_remove("DESKTOP_STARTUP_ID");
-    let directory =
-        command.working_directory.as_ref().and_then(|path| CString::new(path.as_os_str().as_bytes()).ok());
+    let directory = command.working_directory.as_ref().and_then(|path| CString::new(path.as_os_str().as_bytes()).ok());
     unsafe {
         process.pre_exec(move || {
             if libc::setsid() == -1 {

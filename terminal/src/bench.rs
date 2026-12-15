@@ -107,7 +107,7 @@ fn plain_output(newline: &str) -> Vec<u8> {
         let _ = write!(output, "{index:07}");
         for _ in 0..10 {
             output.push(' ');
-            output.push_str(random.pick(&WORDS));
+            output.push_str(random.pick::<&str>(&WORDS));
         }
         output.push_str(newline);
     }
@@ -154,8 +154,7 @@ fn full_width_output(columns: usize, rows: usize, colored: bool) -> Vec<u8> {
     output.into_bytes()
 }
 
-const UNICODE_WORDS: [&str; 12] =
-    ["café", "naïve", "错误", "日本語", "한국어", "✅", "🚀", "│", "─", "→", "Ünïcödé", "ok"];
+const UNICODE_WORDS: [&str; 12] = ["café", "naïve", "错误", "日本語", "한국어", "✅", "🚀", "│", "─", "→", "Ünïcödé", "ok"];
 const UNICODE_LINES: usize = 200_000;
 const TUI_FRAMES: usize = 3_000;
 
@@ -166,9 +165,9 @@ fn unicode_output() -> Vec<u8> {
         let _ = write!(output, "{index:07}");
         for _ in 0..10 {
             output.push(' ');
-            output.push_str(random.pick(&UNICODE_WORDS));
+            output.push_str(random.pick::<&str>(&UNICODE_WORDS));
             output.push(' ');
-            output.push_str(random.pick(&WORDS));
+            output.push_str(random.pick::<&str>(&WORDS));
         }
         output.push_str("\r\n");
     }
@@ -440,11 +439,8 @@ fn pane_memory() {
 
 fn report_frame_build(label: &str, colored: bool, alacritty: bool) {
     let size = grid(FRAME_COLUMNS, FRAME_LINES);
-    let emulator = if alacritty {
-        Emulator::alacritty(&Settings::default(), size, |_| {})
-    } else {
-        Emulator::new(&Settings::default(), size, |_| {})
-    };
+    let emulator =
+        if alacritty { Emulator::alacritty(&Settings::default(), size, |_| {}) } else { Emulator::new(&Settings::default(), size, |_| {}) };
     emulator.feed(&full_width_output(FRAME_COLUMNS, FRAME_LINES * 2, colored));
     let themes = builtin_themes();
     let shell = ShellState::default();
@@ -538,11 +534,7 @@ mod pty {
             }
         });
         let geometry = Geometry { columns: PARSE_COLUMNS, lines: PARSE_LINES, cell_width: 8.0, cell_height: 16.0, scale: 1.0 };
-        let mut filter = ShellFilter::new(
-            "bench".to_string(),
-            Arc::new(Mutex::new(geometry)),
-            Arc::new(Mutex::new(ImageStore::default())),
-        );
+        let mut filter = ShellFilter::new("bench".to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())));
         let command = Command {
             program: "/bin/sh".to_string(),
             args: vec![

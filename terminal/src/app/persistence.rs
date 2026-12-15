@@ -41,12 +41,7 @@ impl App {
             .primary_monitor()
             .map(|monitor| monitor.size().to_logical::<f64>(monitor.scale_factor()).height)
             .unwrap_or(size.height + position.y);
-        let frame = session::Frame {
-            x: position.x,
-            y: screen_height - position.y - size.height,
-            width: size.width,
-            height: size.height,
-        };
+        let frame = session::Frame { x: position.x, y: screen_height - position.y - size.height, width: size.width, height: size.height };
         let tabs: Vec<LayoutNode> = window
             .tabs
             .iter()
@@ -150,9 +145,7 @@ impl App {
                 (position.x, position.y, size.width, size.height)
             })
             .collect();
-        let screen_height = event_loop
-            .primary_monitor()
-            .map(|monitor| monitor.size().to_logical::<f64>(monitor.scale_factor()).height);
+        let screen_height = event_loop.primary_monitor().map(|monitor| monitor.size().to_logical::<f64>(monitor.scale_factor()).height);
         let mut restored = false;
         let mut panes_left = session::RESTORED_PANE_LIMIT;
         for saved_window in saved.windows.iter().filter(|window| !window.tabs.is_empty()).take(session::RESTORED_WINDOW_LIMIT) {
@@ -161,24 +154,24 @@ impl App {
             }
             let geometry = session::parse_frame(&saved_window.frame).map(|frame| {
                 let size = LogicalSize::new(frame.width.max(320.0), frame.height.max(200.0));
-                let position = screen_height.map(|height| LogicalPosition::new(frame.x, height - frame.y - frame.height)).filter(
-                    |position| {
+                let position =
+                    screen_height.map(|height| LogicalPosition::new(frame.x, height - frame.y - frame.height)).filter(|position| {
                         monitors.iter().any(|(x, y, width, height)| {
-                            position.x + 80.0 > *x && position.x < x + width - 80.0 && position.y >= *y - 40.0 && position.y < y + height - 80.0
+                            position.x + 80.0 > *x
+                                && position.x < x + width - 80.0
+                                && position.y >= *y - 40.0
+                                && position.y < y + height - 80.0
                         })
-                    },
-                );
+                    });
                 (size, position)
             });
-            let font_size = saved_window.tabs.iter().find_map(session::first_font_size).map(|size| size as f32).unwrap_or(self.config.font_size);
+            let font_size =
+                saved_window.tabs.iter().find_map(session::first_font_size).map(|size| size as f32).unwrap_or(self.config.font_size);
             let Some(id) = self.create_window(event_loop, geometry, font_size) else { continue };
             let pick = |list: &Option<Vec<Option<String>>>, index: usize| {
                 list.as_ref().and_then(|list| list.get(index).cloned().flatten()).filter(|value| !value.is_empty())
             };
-            let mut limits = RestoreLimits {
-                panes: session::WINDOW_PANE_LIMIT.min(panes_left),
-                read_text: self.config.restore_scrollback,
-            };
+            let mut limits = RestoreLimits { panes: session::WINDOW_PANE_LIMIT.min(panes_left), read_text: self.config.restore_scrollback };
             let window_budget = limits.panes;
             for (index, node) in saved_window.tabs.iter().enumerate() {
                 if limits.panes == 0 {

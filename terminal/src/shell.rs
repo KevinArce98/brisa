@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::i18n::Language;
 use crate::config::Config;
 use crate::emulator::Command;
+use crate::i18n::Language;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellKind {
@@ -109,10 +109,8 @@ pub fn available(language: Language) -> Vec<(String, String)> {
 
 #[cfg(windows)]
 fn git_bash() -> Option<PathBuf> {
-    let mut roots: Vec<PathBuf> = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
-        .iter()
-        .filter_map(|name| std::env::var_os(name).map(PathBuf::from))
-        .collect();
+    let mut roots: Vec<PathBuf> =
+        ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"].iter().filter_map(|name| std::env::var_os(name).map(PathBuf::from)).collect();
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         roots.push(PathBuf::from(local).join("Programs"));
     }
@@ -154,7 +152,8 @@ fn wsl_has_distribution() -> bool {
     }
     let mut subkeys = 0;
     let none: *mut u32 = std::ptr::null_mut();
-    let found = unsafe { RegQueryInfoKeyW(key, none.cast(), none, none, &mut subkeys, none, none, none, none, none, none, none.cast()) } == 0;
+    let found =
+        unsafe { RegQueryInfoKeyW(key, none.cast(), none, none, &mut subkeys, none, none, none, none, none, none, none.cast()) } == 0;
     unsafe { RegCloseKey(key) };
     found && subkeys > 0
 }
@@ -164,7 +163,8 @@ fn wsl_has_distribution() -> bool {
     false
 }
 
-pub(crate) const POWERSHELL_INTEGRATION: &str = "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch { Write-Warning ('Brisa: ' + $_) }";
+pub(crate) const POWERSHELL_INTEGRATION: &str =
+    "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch { Write-Warning ('Brisa: ' + $_) }";
 
 pub fn resources_directory() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("BRISA_RESOURCES") {
@@ -202,9 +202,7 @@ fn default_shell() -> String {
 }
 
 fn executable_in_path(name: &str) -> bool {
-    std::env::var_os("PATH")
-        .map(|paths| std::env::split_paths(&paths).any(|directory| directory.join(name).is_file()))
-        .unwrap_or(false)
+    std::env::var_os("PATH").map(|paths| std::env::split_paths(&paths).any(|directory| directory.join(name).is_file())).unwrap_or(false)
 }
 
 fn program(config: &Config) -> String {
@@ -268,11 +266,7 @@ pub fn launch(config: &Config, working_directory: Option<PathBuf>, token: &str) 
         (ShellKind::Fish, Some(resources)) if resources.join("shell/brisa.fish").is_file() => {
             let script = resources.join("shell/brisa.fish").to_string_lossy().into_owned();
             env.insert("BRISA_FISH".to_string(), script);
-            args.extend([
-                "--login".to_string(),
-                "--init-command".to_string(),
-                "source \"$BRISA_FISH\"".to_string(),
-            ]);
+            args.extend(["--login".to_string(), "--init-command".to_string(), "source \"$BRISA_FISH\"".to_string()]);
         }
         (ShellKind::PowerShell, Some(resources)) if resources.join("shell/brisa.ps1").is_file() => {
             env.insert("BRISA_POWERSHELL".to_string(), resources.join("shell/brisa.ps1").to_string_lossy().into_owned());
@@ -290,9 +284,7 @@ pub fn launch(config: &Config, working_directory: Option<PathBuf>, token: &str) 
     }
 
     let home = dirs::home_dir();
-    let working_directory = working_directory
-        .filter(|directory| directory.is_dir())
-        .or(home);
+    let working_directory = working_directory.filter(|directory| directory.is_dir()).or(home);
 
     Command { program, args, working_directory, env }
 }

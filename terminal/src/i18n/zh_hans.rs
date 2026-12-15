@@ -14,9 +14,15 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Go to tab", "前往标签页"),
     ("Go to folder", "前往文件夹"),
     ("history", "历史记录"),
-    ("Choose iTerm2 (.itermcolors), Ghostty, base16 (.yaml) or Brisa (.json) themes.", "选择 iTerm2（.itermcolors）、Ghostty、base16（.yaml）或 Brisa（.json）主题。"),
+    (
+        "Choose iTerm2 (.itermcolors), Ghostty, base16 (.yaml) or Brisa (.json) themes.",
+        "选择 iTerm2（.itermcolors）、Ghostty、base16（.yaml）或 Brisa（.json）主题。",
+    ),
     ("Could not import the theme", "无法导入主题"),
-    ("The file does not have a background, a foreground and 16 ANSI colors in a known format.", "该文件未以可识别的格式包含背景色、前景色和 16 种 ANSI 颜色。"),
+    (
+        "The file does not have a background, a foreground and 16 ANSI colors in a known format.",
+        "该文件未以可识别的格式包含背景色、前景色和 16 种 ANSI 颜色。",
+    ),
     ("Defaults are used where applicable.", "适用之处将使用默认值。"),
     ("Problem in config.json", "config.json 中存在问题"),
     ("Rename…", "重新命名…"),
@@ -280,6 +286,9 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Snippets", "代码片段"),
     ("OK", "好"),
     ("Terminal", "终端"),
-    ("config.json has an error, so the change was not saved. Fix the file and try again.", "config.json 有错误，因此更改未保存。请修正文件后重试。"),
+    (
+        "config.json has an error, so the change was not saved. Fix the file and try again.",
+        "config.json 有错误，因此更改未保存。请修正文件后重试。",
+    ),
     ("Could not save the settings", "无法保存设置"),
 ];

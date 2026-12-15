@@ -80,14 +80,16 @@ fn percent_decode(text: &str) -> String {
     let mut index = 0;
     while index < bytes.len() {
         match bytes[index] {
-            b'%' if index + 2 < bytes.len() => match std::str::from_utf8(&bytes[index + 1..index + 3]).ok().and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
-                Some(value) => {
-                    decoded.push(value);
-                    index += 3;
-                    continue;
+            b'%' if index + 2 < bytes.len() => {
+                match std::str::from_utf8(&bytes[index + 1..index + 3]).ok().and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+                    Some(value) => {
+                        decoded.push(value);
+                        index += 3;
+                        continue;
+                    }
+                    None => decoded.push(b'%'),
                 }
-                None => decoded.push(b'%'),
-            },
+            }
             b'+' => decoded.push(b' '),
             byte => decoded.push(byte),
         }
@@ -132,14 +134,7 @@ fn parse_url(text: &str) -> Option<Url> {
             (percent_decode(name), percent_decode(value))
         })
         .collect();
-    Some(Url {
-        scheme: scheme.to_ascii_lowercase(),
-        user,
-        host: percent_decode(host),
-        port,
-        path: percent_decode(path),
-        query,
-    })
+    Some(Url { scheme: scheme.to_ascii_lowercase(), user, host: percent_decode(host), port, path: percent_decode(path), query })
 }
 
 pub fn valid_host(text: &str) -> bool {
@@ -163,11 +158,7 @@ pub fn existing_directory(raw: Option<&str>) -> Option<PathBuf> {
         return None;
     }
     let path = expanded.canonicalize().ok()?;
-    if path.is_dir() {
-        Some(path)
-    } else {
-        path.parent().filter(|parent| parent.is_dir()).map(Path::to_path_buf)
-    }
+    if path.is_dir() { Some(path) } else { path.parent().filter(|parent| parent.is_dir()).map(Path::to_path_buf) }
 }
 
 fn request(action: &str, directory: Option<&str>, command: Option<String>, trusted: bool) -> Outcome {
@@ -212,7 +203,9 @@ fn local_request(name: &str, requests: &Path) -> Outcome {
 pub fn from_url(text: &str, requests: &Path) -> Outcome {
     if let Some(path) = crate::opener::file_url_path(text) {
         return match existing_directory(path.to_str()) {
-            Some(directory) => Outcome::Open(OpenRequest { action: "new-tab".to_string(), directory: Some(directory), command: None, trusted: true }),
+            Some(directory) => {
+                Outcome::Open(OpenRequest { action: "new-tab".to_string(), directory: Some(directory), command: None, trusted: true })
+            }
             None => Outcome::Ignored,
         };
     }
@@ -251,7 +244,9 @@ pub fn from_url(text: &str, requests: &Path) -> Outcome {
 
 pub fn from_path(path: &Path) -> Outcome {
     match existing_directory(path.to_str()) {
-        Some(directory) => Outcome::Open(OpenRequest { action: "new-tab".to_string(), directory: Some(directory), command: None, trusted: true }),
+        Some(directory) => {
+            Outcome::Open(OpenRequest { action: "new-tab".to_string(), directory: Some(directory), command: None, trusted: true })
+        }
         None => Outcome::Ignored,
     }
 }

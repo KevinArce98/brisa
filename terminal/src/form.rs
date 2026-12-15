@@ -172,9 +172,7 @@ pub fn draw<K: Clone + PartialEq>(
                 let text_y = top + ((row_height - cell.height) / 2.0).round();
                 let label_end = match field {
                     Field::Toggle(_) => style.width - inset - (40.0 * scale).round(),
-                    Field::Button(text) => {
-                        style.width - inset - frame::text_width(text, cell) - (20.0 * scale).round()
-                    }
+                    Field::Button(text) => style.width - inset - frame::text_width(text, cell) - (20.0 * scale).round(),
                     _ => control_x,
                 };
                 layer.labels.push(Label {
@@ -186,8 +184,21 @@ pub fn draw<K: Clone + PartialEq>(
                     bold: false,
                 });
                 let control_y = top + ((row_height - control_height) / 2.0).round();
-                draw_field(style, key, field, editing, pointer, Rect::new(control_x, control_y, control_width, control_height), layer, &mut content_hits);
-                layer.rects.push(rect(Rect::new(inset, top + row_height - border, style.width - inset * 2.0, border), muted(theme, 0.93), 1.0));
+                draw_field(
+                    style,
+                    key,
+                    field,
+                    editing,
+                    pointer,
+                    Rect::new(control_x, control_y, control_width, control_height),
+                    layer,
+                    &mut content_hits,
+                );
+                layer.rects.push(rect(
+                    Rect::new(inset, top + row_height - border, style.width - inset * 2.0, border),
+                    muted(theme, 0.93),
+                    1.0,
+                ));
             }
         }
     }
@@ -261,7 +272,12 @@ fn draw_field<K: Clone + PartialEq>(
             let plus = Rect::new(area.right() - button, area.y, button, area.height);
             for (button_area, sign, enabled) in [(minus, "−", value > min), (plus, "+", value < max)] {
                 if enabled && button_area.contains(pointer.0, pointer.1) {
-                    layer.rects.push(rounded(grow(button_area, -(3.0 * scale).round()), theme.foreground, 0.1, corner - (3.0 * scale).round()));
+                    layer.rects.push(rounded(
+                        grow(button_area, -(3.0 * scale).round()),
+                        theme.foreground,
+                        0.1,
+                        corner - (3.0 * scale).round(),
+                    ));
                 }
                 layer.labels.push(Label {
                     x: button_area.x + ((button_area.width - cell.width) / 2.0).round(),
@@ -317,7 +333,14 @@ fn draw_field<K: Clone + PartialEq>(
             let preview = Rgb::parse(&shown).unwrap_or(*color);
             layer.rects.push(rounded(swatch_area, preview, 1.0, swatch / 2.0));
             let text_x = swatch_area.right() + pad / 2.0;
-            layer.labels.push(Label { x: text_x, y: text_y, width: field.right() - text_x - pad / 2.0, text: shown.clone(), color: theme.foreground, bold: false });
+            layer.labels.push(Label {
+                x: text_x,
+                y: text_y,
+                width: field.right() - text_x - pad / 2.0,
+                text: shown.clone(),
+                color: theme.foreground,
+                bold: false,
+            });
             if active.is_some() {
                 let caret = (text_x + frame::text_width(&shown, cell)).min(field.right() - pad / 2.0);
                 layer.rects.push(rect(Rect::new(caret, text_y, (2.0 * scale).round().max(1.0), cell.height), theme.cursor, 1.0));
@@ -351,7 +374,10 @@ mod tests {
     fn rows_report_their_controls() {
         let theme = builtin_themes().remove(0);
         let pages = vec![
-            Page { title: "General".to_string(), lines: vec![Line::Row { key: 1, label: "Copy".to_string(), field: Field::Toggle(false) }] },
+            Page {
+                title: "General".to_string(),
+                lines: vec![Line::Row { key: 1, label: "Copy".to_string(), field: Field::Toggle(false) }],
+            },
             Page {
                 title: "Text".to_string(),
                 lines: vec![
@@ -370,11 +396,8 @@ mod tests {
         assert_eq!(hit(&drawn.hits, area.x + 2.0, area.y + 2.0), Some(Hit::Toggle(1, true)));
 
         let drawn = draw(&style(&theme), &pages, 1, 0.0, None, (0.0, 0.0), &mut Layer::default(), &mut Layer::default());
-        let steps: Vec<f32> = drawn
-            .hits
-            .iter()
-            .filter_map(|(_, hit)| if let Hit::Step(2, value) = hit { Some(*value) } else { None })
-            .collect();
+        let steps: Vec<f32> =
+            drawn.hits.iter().filter_map(|(_, hit)| if let Hit::Step(2, value) = hit { Some(*value) } else { None }).collect();
         assert_eq!(steps, vec![12.0, 14.0]);
         assert!(format_number(0.78, 2, "").starts_with("0.78"));
 

@@ -163,9 +163,9 @@ pub fn input_start(term: &Screen) -> Option<(i32, usize)> {
     let cursor = term.cursor_point().line;
     let limit = (cursor - 50).max(term.topmost_line());
     (limit..=cursor).rev().find_map(|line| {
-        let last = (0..term.columns()).rev().find(|&column| {
-            term.cell(Point::new(line, column)).hyperlink().is_some_and(|link| parse_block_uri(link.uri()).is_some())
-        })?;
+        let last = (0..term.columns())
+            .rev()
+            .find(|&column| term.cell(Point::new(line, column)).hyperlink().is_some_and(|link| parse_block_uri(link.uri()).is_some()))?;
         Some((line, last + 1))
     })
 }
@@ -209,13 +209,7 @@ pub fn edit_sequence(term: &Screen, prefix: &str, mode: char, anchor: (usize, us
     let (line, column) = input_start(term)?;
     let offset = term.display_offset() as i32;
     let row = |viewport: usize| (viewport as i32 - offset - line).clamp(-9999, 9999);
-    Some(format!(
-        "{prefix}{mode};{column};{};{};{};{};",
-        row(anchor.0),
-        anchor.1,
-        row(target.0),
-        target.1
-    ))
+    Some(format!("{prefix}{mode};{column};{};{};{};{};", row(anchor.0), anchor.1, row(target.0), target.1))
 }
 
 pub fn word_range(term: &Screen, line: usize, column: usize) -> Option<(usize, usize, usize)> {
@@ -240,11 +234,7 @@ pub fn prompt_starts(term: &Screen) -> Vec<i32> {
 pub fn prompt_target(term: &Screen, upward: bool) -> Option<i32> {
     let top = -(term.display_offset() as i32);
     let starts = prompt_starts(term);
-    if upward {
-        starts.into_iter().rev().find(|line| *line < top)
-    } else {
-        starts.into_iter().find(|line| *line > top)
-    }
+    if upward { starts.into_iter().rev().find(|line| *line < top) } else { starts.into_iter().find(|line| *line > top) }
 }
 
 pub fn block_at(term: &Screen, line: i32) -> Option<u64> {
@@ -306,11 +296,7 @@ mod tests {
 
     fn terminal(script: &[u8]) -> Emulator {
         let geometry = crate::images::Geometry { columns: 20, lines: 8, cell_width: 10.0, cell_height: 20.0, scale: 1.0 };
-        let mut filter = ShellFilter::new(
-            "t".into(),
-            Arc::new(Mutex::new(geometry)),
-            Arc::new(Mutex::new(Default::default())),
-        );
+        let mut filter = ShellFilter::new("t".into(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(Default::default())));
         let mut filtered = Vec::new();
         filter.feed(script, &mut filtered);
         let term = Emulator::headless(20, 8);
@@ -326,14 +312,7 @@ mod tests {
         let kinds: Vec<RowKind> = classify(&term.lock(), 0, 5).into_iter().map(|(_, kind)| kind).collect();
         assert_eq!(
             kinds,
-            vec![
-                RowKind::Prompt(1),
-                RowKind::Output(1),
-                RowKind::Output(1),
-                RowKind::Prompt(2),
-                RowKind::Output(2),
-                RowKind::Prompt(3),
-            ]
+            vec![RowKind::Prompt(1), RowKind::Output(1), RowKind::Output(1), RowKind::Prompt(2), RowKind::Output(2), RowKind::Prompt(3),]
         );
     }
 

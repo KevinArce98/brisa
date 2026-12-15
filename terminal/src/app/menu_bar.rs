@@ -5,7 +5,8 @@ impl App {
         #[cfg(target_os = "macos")]
         {
             let broadcast = self.key_window().and_then(|id| self.windows.get(&id)?.active_tab().map(|tab| tab.broadcast)).unwrap_or(false);
-            self.menubar = Some(crate::menubar::MenuBar::build(&self.keymap, self.language(), self.config.secure_keyboard_entry, broadcast));
+            self.menubar =
+                Some(crate::menubar::MenuBar::build(&self.keymap, self.language(), self.config.secure_keyboard_entry, broadcast));
         }
     }
 

@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use crate::i18n::Language;
 use crate::blocks::{self, ShellState};
 use crate::emulator::{GridSize, Scroll, Side};
 use crate::frame::CellMetrics;
+use crate::i18n::Language;
 use crate::input::MouseButton;
 use crate::layout::{PaneId, Rect};
 use crate::menu::Menu;

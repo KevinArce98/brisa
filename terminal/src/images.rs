@@ -16,10 +16,8 @@ const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_RGBA_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SCREENS_TALL: f32 = 4.0;
 
-const LENIENT_BASE64: GeneralPurpose = GeneralPurpose::new(
-    &alphabet::STANDARD,
-    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
-);
+const LENIENT_BASE64: GeneralPurpose =
+    GeneralPurpose::new(&alphabet::STANDARD, GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent));
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
@@ -62,10 +60,10 @@ impl ImageStore {
         self.images.insert(id, Arc::new(image));
         self.order.push_back(id);
         while self.bytes > STORE_BUDGET && self.order.len() > 1 {
-            if let Some(oldest) = self.order.pop_front() {
-                if let Some(removed) = self.images.remove(&oldest) {
-                    self.bytes -= removed.rgba.len();
-                }
+            if let Some(oldest) = self.order.pop_front()
+                && let Some(removed) = self.images.remove(&oldest)
+            {
+                self.bytes -= removed.rgba.len();
             }
         }
         id
@@ -216,13 +214,8 @@ pub fn handle_osc(body: &[u8], geometry: &Geometry, store: &mut ImageStore) -> O
     let separator = body.iter().position(|&byte| byte == b':')?;
     let arguments = std::str::from_utf8(&body[..separator]).ok()?;
     let payload = &body[separator + 1..];
-    let argument = |key: &str| {
-        arguments
-            .split(';')
-            .filter_map(|pair| pair.split_once('='))
-            .find(|(name, _)| *name == key)
-            .map(|(_, value)| value)
-    };
+    let argument =
+        |key: &str| arguments.split(';').filter_map(|pair| pair.split_once('=')).find(|(name, _)| *name == key).map(|(_, value)| value);
     if argument("inline") != Some("1") {
         return None;
     }
@@ -264,9 +257,7 @@ mod tests {
     fn png(width: u32, height: u32) -> Vec<u8> {
         let image = image::RgbaImage::from_pixel(width, height, image::Rgba([200, 30, 30, 255]));
         let mut bytes = Vec::new();
-        image::DynamicImage::ImageRgba8(image)
-            .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
-            .unwrap();
+        image::DynamicImage::ImageRgba8(image).write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
         bytes
     }
 

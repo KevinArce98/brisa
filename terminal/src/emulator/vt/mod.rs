@@ -571,11 +571,7 @@ fn parse_legacy_color(color: &[u8]) -> Option<Rgb> {
         let value = usize::from_str_radix(std::str::from_utf8(slice).ok()?, 16).ok()? << 4;
         Some((value >> (4 * slice.len().saturating_sub(1))) as u8)
     };
-    Some(Rgb {
-        r: component(&color[0..length])?,
-        g: component(&color[length..length * 2])?,
-        b: component(&color[length * 2..])?,
-    })
+    Some(Rgb { r: component(&color[0..length])?, g: component(&color[length..length * 2])?, b: component(&color[length * 2..])? })
 }
 
 fn parse_color(color: &[u8]) -> Option<Rgb> {
@@ -877,11 +873,8 @@ impl State {
     }
 
     fn goto(&mut self, line: i32, column: usize) {
-        let (offset, max) = if self.mode.contains(Modes::ORIGIN) {
-            (self.region_start, self.region_end - 1)
-        } else {
-            (0, self.lines() as i32 - 1)
-        };
+        let (offset, max) =
+            if self.mode.contains(Modes::ORIGIN) { (self.region_start, self.region_end - 1) } else { (0, self.lines() as i32 - 1) };
         self.grid.cursor.line = (line + offset).min(max).max(0) as usize;
         self.grid.cursor.column = column.min(self.columns() - 1);
         self.grid.cursor.input_needs_wrap = false;
@@ -1202,11 +1195,8 @@ impl State {
                 return;
             }
             1005 | 1006 => {
-                let (flag, other) = if mode == 1005 {
-                    (Modes::UTF8_MOUSE, Modes::SGR_MOUSE)
-                } else {
-                    (Modes::SGR_MOUSE, Modes::UTF8_MOUSE)
-                };
+                let (flag, other) =
+                    if mode == 1005 { (Modes::UTF8_MOUSE, Modes::SGR_MOUSE) } else { (Modes::SGR_MOUSE, Modes::UTF8_MOUSE) };
                 if enable {
                     self.mode.remove(other);
                     self.mode.insert(flag);
@@ -1269,8 +1259,20 @@ impl State {
 
     fn report_mode(&mut self, mode: u16) {
         let value = match mode {
-            4 => if self.mode.contains(Modes::INSERT) { 1 } else { 2 },
-            20 => if self.mode.contains(Modes::LINE_FEED_NEW_LINE) { 1 } else { 2 },
+            4 => {
+                if self.mode.contains(Modes::INSERT) {
+                    1
+                } else {
+                    2
+                }
+            }
+            20 => {
+                if self.mode.contains(Modes::LINE_FEED_NEW_LINE) {
+                    1
+                } else {
+                    2
+                }
+            }
             _ => 0,
         };
         self.reply(format!("\x1b[{mode};{value}$y"));
@@ -1342,10 +1344,7 @@ impl State {
         self.send(Event::ColorRequest(
             index,
             Reply::new(move |color: Rgb| {
-                format!(
-                    "\x1b]{};rgb:{1:02x}{1:02x}/{2:02x}{2:02x}/{3:02x}{3:02x}{4}",
-                    prefix, color.r, color.g, color.b, terminator
-                )
+                format!("\x1b]{};rgb:{1:02x}{1:02x}/{2:02x}{2:02x}/{3:02x}{3:02x}{4}", prefix, color.r, color.g, color.b, terminator)
             }),
         ));
     }
@@ -1395,9 +1394,7 @@ impl State {
                     let mut values = std::iter::from_fn(|| arguments.next_raw().map(|param| param[0]));
                     parse_sgr_color(&mut values).map(|color| sgr_color_operation(sgr_color_target(code), color))
                 }
-                [code @ (38 | 48 | 58), ref rest @ ..] => {
-                    colon_color(rest).map(|color| sgr_color_operation(sgr_color_target(code), color))
-                }
+                [code @ (38 | 48 | 58), ref rest @ ..] => colon_color(rest).map(|color| sgr_color_operation(sgr_color_target(code), color)),
                 [4, underline] => Some(SGR_UNDERLINE_STYLE | if underline <= 5 { underline as u32 } else { 1 }),
                 [4, _, _, ..] => Some(SGR_UNDERLINE_STYLE | 1),
                 [code] if is_sgr_code(code) => Some(code as u32),
@@ -1666,13 +1663,8 @@ impl Perform for State {
         match params[0] {
             b"0" | b"2" => {
                 if params.len() >= 2 {
-                    let title = params[1..]
-                        .iter()
-                        .flat_map(|param| std::str::from_utf8(param))
-                        .collect::<Vec<&str>>()
-                        .join(";")
-                        .trim()
-                        .to_owned();
+                    let title =
+                        params[1..].iter().flat_map(|param| std::str::from_utf8(param)).collect::<Vec<&str>>().join(";").trim().to_owned();
                     self.set_title(Some(title));
                 }
             }

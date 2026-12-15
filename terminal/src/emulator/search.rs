@@ -47,8 +47,7 @@ impl Screen<'_> {
         match &self.0 {
             #[cfg(test)]
             ScreenKind::Alacritty(term) => {
-                let (direction, side) =
-                    if upward { (Direction::Left, TermSide::Right) } else { (Direction::Right, TermSide::Left) };
+                let (direction, side) = if upward { (Direction::Left, TermSide::Right) } else { (Direction::Right, TermSide::Left) };
                 term.search_next(regex.alacritty()?, origin.to_term(), direction, side, None).map(found)
             }
             ScreenKind::Native(terminal, _) => {

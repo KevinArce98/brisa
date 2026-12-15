@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::Language;
 use crate::emulator::{Point, Screen};
+use crate::i18n::Language;
 use crate::layout::{Axis, Node, PaneId};
 use crate::saved_screen::{FORMAT_VERSION, Replay, SavedScreen, restored_note};
 
@@ -81,9 +81,7 @@ pub fn parse_frame(text: &str) -> Option<Frame> {
 }
 
 pub fn data_directory() -> Option<PathBuf> {
-    std::env::var_os("BRISA_DATA_DIR")
-        .map(PathBuf::from)
-        .or_else(|| dirs::data_dir().map(|directory| directory.join("Brisa")))
+    std::env::var_os("BRISA_DATA_DIR").map(PathBuf::from).or_else(|| dirs::data_dir().map(|directory| directory.join("Brisa")))
 }
 
 fn directory() -> Option<PathBuf> {
@@ -351,9 +349,7 @@ pub fn first_font_size(node: &LayoutNode) -> Option<f64> {
     fn search(node: &LayoutNode, depth: usize) -> Option<f64> {
         match node {
             LayoutNode::Pane { font_size, .. } => *font_size,
-            LayoutNode::Split { children, .. } if depth < SPLIT_DEPTH_LIMIT => {
-                children.iter().find_map(|child| search(child, depth + 1))
-            }
+            LayoutNode::Split { children, .. } if depth < SPLIT_DEPTH_LIMIT => children.iter().find_map(|child| search(child, depth + 1)),
             LayoutNode::Split { .. } => None,
         }
     }
@@ -504,11 +500,7 @@ mod tests {
     fn writes_what_the_swift_app_wrote() {
         let mut root = Node::Leaf(1);
         root.split(1, 2, Axis::Vertical);
-        let node = save_node(&root, &mut |id| LayoutNode::Pane {
-            directory: Some(format!("/p{id}")),
-            font_size: None,
-            scrollback: None,
-        });
+        let node = save_node(&root, &mut |id| LayoutNode::Pane { directory: Some(format!("/p{id}")), font_size: None, scrollback: None });
         let json = serde_json::to_string(&node).unwrap();
         assert_eq!(
             json,

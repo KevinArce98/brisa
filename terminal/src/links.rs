@@ -55,14 +55,15 @@ fn split_position(text: &str) -> (&str, Option<u32>, Option<u32>) {
         numbers.push(number);
         rest = head;
     }
-    if let Some((head, tail)) = rest.rsplit_once('(') {
-        if let Some(inner) = tail.strip_suffix(')') {
-            let mut parts = inner.split(',');
-            if let (Some(Ok(line)), column) = (parts.next().map(str::parse::<u32>), parts.next()) {
-                if numbers.is_empty() && !head.is_empty() {
-                    return (head, Some(line), column.and_then(|column| column.trim().parse().ok()));
-                }
-            }
+    if let Some((head, tail)) = rest.rsplit_once('(')
+        && let Some(inner) = tail.strip_suffix(')')
+    {
+        let mut parts = inner.split(',');
+        if let (Some(Ok(line)), column) = (parts.next().map(str::parse::<u32>), parts.next())
+            && numbers.is_empty()
+            && !head.is_empty()
+        {
+            return (head, Some(line), column.and_then(|column| column.trim().parse().ok()));
         }
     }
     numbers.reverse();
@@ -126,11 +127,7 @@ pub fn find(line: &str, column: usize, directory: Option<&Path>, home: Option<&P
         return None;
     }
     let metadata = std::fs::metadata(&path).ok()?;
-    let target = if metadata.is_dir() {
-        Target::Folder(path)
-    } else {
-        Target::File { path, line: line_number, column: column_number }
-    };
+    let target = if metadata.is_dir() { Target::Folder(path) } else { Target::File { path, line: line_number, column: column_number } };
     Some(Found { target, start, end })
 }
 

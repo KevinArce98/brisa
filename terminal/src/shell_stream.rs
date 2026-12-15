@@ -63,12 +63,13 @@ fn percent_decode(text: &str) -> String {
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let Some(value) = text.get(index + 1..index + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
-                decoded.push(value);
-                index += 3;
-                continue;
-            }
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let Some(value) = text.get(index + 1..index + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        {
+            decoded.push(value);
+            index += 3;
+            continue;
         }
         decoded.push(bytes[index]);
         index += 1;
@@ -100,9 +101,7 @@ fn base_name(host: &str) -> String {
 pub(crate) fn local_host(host: &str) -> bool {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     let host = base_name(host);
-    host.is_empty()
-        || host == "localhost"
-        || NAME.get_or_init(machine_name).as_deref().map(base_name).is_some_and(|name| name == host)
+    host.is_empty() || host == "localhost" || NAME.get_or_init(machine_name).as_deref().map(base_name).is_some_and(|name| name == host)
 }
 
 fn directory_from_url(url: &str) -> Option<PathBuf> {
@@ -142,10 +141,7 @@ pub fn parse_block_uri(uri: &str) -> Option<u64> {
 }
 
 fn visible_text(text: &str, limit: usize) -> String {
-    text.chars()
-        .filter(|character| !is_hidden(*character))
-        .take(limit)
-        .collect()
+    text.chars().filter(|character| !is_hidden(*character)).take(limit).collect()
 }
 
 pub fn is_hidden(character: char) -> bool {
@@ -205,7 +201,9 @@ impl KeyboardDepth {
 
 fn pop_count(params: &[u8]) -> usize {
     let first = params.split(|&byte| byte == b';' || byte == b':').next().unwrap_or_default();
-    let count = first.iter().try_fold(0usize, |total, byte| byte.is_ascii_digit().then(|| total.saturating_mul(10).saturating_add((byte - b'0') as usize)));
+    let count = first
+        .iter()
+        .try_fold(0usize, |total, byte| byte.is_ascii_digit().then(|| total.saturating_mul(10).saturating_add((byte - b'0') as usize)));
     match count {
         Some(0) | None => 1,
         Some(count) => count,
@@ -551,10 +549,7 @@ impl ShellFilter {
                 let mut fields = rest.split(';');
                 let token = fields.next().unwrap_or_default();
                 if !token.is_empty() && token.len() <= 8 && token.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                    self.events.push(ShellEvent::Menu {
-                        token: token.to_string(),
-                        items: fields.map(str::to_string).collect(),
-                    });
+                    self.events.push(ShellEvent::Menu { token: token.to_string(), items: fields.map(str::to_string).collect() });
                 }
             }
             "command" => {
@@ -586,11 +581,7 @@ impl ShellFilter {
                 if directory.chars().any(is_hidden) || command.chars().any(is_hidden) {
                     return;
                 }
-                self.events.push(ShellEvent::Request(Request {
-                    action: visible_text(fields[1], 32),
-                    directory,
-                    command,
-                }));
+                self.events.push(ShellEvent::Request(Request { action: visible_text(fields[1], 32), directory, command }));
             }
             _ => {}
         }
@@ -688,7 +679,8 @@ mod tests {
     fn later_prompt_lines_rejoin_the_current_block() {
         let mut filter = filter("t");
         let link = b"\x1b]8;id=brisa-block-1;brisa:block/1\x07";
-        let output = run(&mut filter, &[b"\x1b]133;P\x07out\x1b]133;A\x07top\r\n\x1b]133;P\x07> \x1b]133;B\x07ls\r\x1b]133;P\x07> \x1b]133;B\x07"]);
+        let output =
+            run(&mut filter, &[b"\x1b]133;P\x07out\x1b]133;A\x07top\r\n\x1b]133;P\x07> \x1b]133;B\x07ls\r\x1b]133;P\x07> \x1b]133;B\x07"]);
         let expected = [b"out".as_slice(), link, b"top\r\n", link, b"> \x1b]8;;\x07ls\r", link, b"> \x1b]8;;\x07"].concat();
         assert_eq!(output, expected);
         let output = run(&mut filter, &[b"\x1b]133;C\x07\x1b]133;P\x07x"]);
@@ -804,7 +796,10 @@ mod tests {
     #[test]
     fn only_the_session_can_announce_its_line_editor() {
         let mut filter = filter("secret");
-        run(&mut filter, &[b"\x1b]7770;editor;forged;powershell;suggest;\x07\x1b]7770;editor;forged;bash;suggest;\x07\x1b]7770;editor;secret;fish\x07"]);
+        run(
+            &mut filter,
+            &[b"\x1b]7770;editor;forged;powershell;suggest;\x07\x1b]7770;editor;forged;bash;suggest;\x07\x1b]7770;editor;secret;fish\x07"],
+        );
         assert!(filter.take_events().is_empty());
         run(&mut filter, &[b"\x1b]7770;editor;secret;powershell;suggest;C:\\Users\\me\\h%3Bistory.txt\x07"]);
         assert_eq!(
@@ -820,7 +815,11 @@ mod tests {
             filter.take_events(),
             vec![
                 ShellEvent::Editor { editor: LineEditor::PowerShell, draw_suggestions: false, history_file: None },
-                ShellEvent::Editor { editor: LineEditor::Bash, draw_suggestions: true, history_file: Some(PathBuf::from("/home/me/.bash_history")) },
+                ShellEvent::Editor {
+                    editor: LineEditor::Bash,
+                    draw_suggestions: true,
+                    history_file: Some(PathBuf::from("/home/me/.bash_history"))
+                },
             ]
         );
     }
@@ -831,11 +830,7 @@ mod tests {
         run(&mut filter, &[b"\x1b]7770;request;secret;run;L3RtcA==;bHMgLWxh\x07"]);
         assert_eq!(
             filter.take_events(),
-            vec![ShellEvent::Request(Request {
-                action: "run".into(),
-                directory: "/tmp".into(),
-                command: "ls -la".into(),
-            })]
+            vec![ShellEvent::Request(Request { action: "run".into(), directory: "/tmp".into(), command: "ls -la".into() })]
         );
     }
 

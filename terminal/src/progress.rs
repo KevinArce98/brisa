@@ -43,10 +43,10 @@ pub fn taskbar(window: &winit::window::Window, progress: Option<Progress>) {
         if slot.is_none() {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-                if let Ok(list) = CoCreateInstance::<_, ITaskbarList3>(&TaskbarList, None, CLSCTX_INPROC_SERVER) {
-                    if list.HrInit().is_ok() {
-                        *slot = Some(list);
-                    }
+                if let Ok(list) = CoCreateInstance::<_, ITaskbarList3>(&TaskbarList, None, CLSCTX_INPROC_SERVER)
+                    && list.HrInit().is_ok()
+                {
+                    *slot = Some(list);
                 }
             }
         }

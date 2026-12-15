@@ -17,7 +17,7 @@ else
 fi
 binaries=()
 for target in $targets; do
-  cargo build --release --target $target
+  cargo build --release --locked --target $target
   binaries+=($root/target/$target/release/brisa)
 done
 
