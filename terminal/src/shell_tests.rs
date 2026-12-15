@@ -142,7 +142,7 @@ impl Harness {
             let startup = format!(
                 "{prompt}\nHISTFILE=/dev/null\nHISTSIZE=100\n\
                  orig-harness-report-state() {{\n  print -rn -- \"$REGION_ACTIVE\"$'\\0'\"$MARK\"$'\\0'\"$CURSOR\"$'\\0'\"$POSTDISPLAY\"$'\\0'\"$BUFFER\" >| {}\n}}\n\
-                 zle -N orig-harness-report-state\nbindkey '^[[7799~' orig-harness-report-state\n{}\n",
+                 zle -N orig-harness-report-state\nfor keymap in emacs viins vicmd; do bindkey -M $keymap '^[[7799~' orig-harness-report-state; done\n{}\n",
                 state_file.display(),
                 setup.zshrc
             );
