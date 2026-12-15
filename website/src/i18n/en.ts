@@ -3,9 +3,6 @@ import type { Dictionary } from './es';
 export const en: Dictionary = {
   lang: 'en',
   path: '/en/',
-  otherPath: '/',
-  otherLabel: 'ES',
-  otherName: 'Español',
   meta: {
     title: 'Brisa · Free, open-source terminal for macOS, Windows and Linux',
     description:
@@ -23,7 +20,7 @@ export const en: Dictionary = {
     speed: 'Performance',
     install: 'Install',
     palette: 'Open the command palette',
-    language: 'Leer este sitio en español',
+    language: 'Choose a language',
     github: 'Brisa source code on GitHub',
   },
   opening: {
@@ -223,7 +220,7 @@ export const en: Dictionary = {
     goto: 'Go to',
     theme: 'Theme',
     download: 'Download Brisa',
-    language: 'Cambiar a español',
+    language: 'Language',
     source: 'View the code on GitHub',
     splitRight: 'Split right',
     splitDown: 'Split down',
@@ -233,5 +230,9 @@ export const en: Dictionary = {
     title: 'zsh: page not found',
     text: 'This path does not exist.',
     back: 'Back to the start',
+  },
+  keys: {
+    spoken: { cmd: 'Command', shift: 'Shift', opt: 'Option', ctrl: 'Control', return: 'Return', left: 'Left arrow', right: 'Right arrow', up: 'Up arrow', down: 'Down arrow', space: 'Space', click: 'click' },
+    shown: { space: 'space', click: 'click' },
   },
 };

@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Astro (chosen by the owner), static output. Site lives in `website/`. Bilingual: Spanish (default) and English, using Astro i18n routing. Hosted on Cloudflare (Workers static assets) at https://brisa.kevinarias.dev; the build stays plain static output.
+Astro (chosen by the owner), static output. Site lives in `website/`. Nine languages: Spanish (default), English, Brazilian Portuguese, French, German, Italian, Japanese, Simplified Chinese and Korean, using Astro i18n routing. Hosted on Cloudflare (Workers static assets) at https://brisa.kevinarias.dev; the build stays plain static output.
 
 ## Users
 

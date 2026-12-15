@@ -1,9 +1,6 @@
 export const es = {
   lang: 'es',
   path: '/',
-  otherPath: '/en/',
-  otherLabel: 'EN',
-  otherName: 'English',
   meta: {
     title: 'Brisa · Terminal gratis y de código abierto para macOS, Windows y Linux',
     description:
@@ -21,7 +18,7 @@ export const es = {
     speed: 'Rendimiento',
     install: 'Instalar',
     palette: 'Abrir la paleta de comandos',
-    language: 'Read this site in English',
+    language: 'Elegir idioma',
     github: 'Código de Brisa en GitHub',
   },
   opening: {
@@ -221,7 +218,7 @@ export const es = {
     goto: 'Ir a',
     theme: 'Tema',
     download: 'Descargar Brisa',
-    language: 'Switch to English',
+    language: 'Idioma',
     source: 'Ver el código en GitHub',
     splitRight: 'Dividir a la derecha',
     splitDown: 'Dividir abajo',
@@ -231,6 +228,10 @@ export const es = {
     title: 'zsh: page not found',
     text: 'Esta ruta no existe.',
     back: 'Volver al inicio',
+  },
+  keys: {
+    spoken: { cmd: 'Comando', shift: 'Mayúsculas', opt: 'Opción', ctrl: 'Control', return: 'Retorno', left: 'Flecha izquierda', right: 'Flecha derecha', up: 'Flecha arriba', down: 'Flecha abajo', space: 'Espacio', click: 'clic' },
+    shown: { space: 'espacio', click: 'clic' },
   },
 };
 

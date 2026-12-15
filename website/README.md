@@ -1,6 +1,6 @@
 # Brisa website
 
-Static site built with Astro. Spanish at `/`, English at `/en/`.
+Static site built with Astro. Spanish at `/`; English, Brazilian Portuguese, French, German, Italian, Japanese, Simplified Chinese and Korean at `/en/`, `/pt-br/`, `/fr/`, `/de/`, `/it/`, `/ja/`, `/zh-hans/` and `/ko/`. Each language's text lives in `src/i18n/`, and `locales` in `src/i18n/index.ts` lists them.
 
 ```bash
 npm install

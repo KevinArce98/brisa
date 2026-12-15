@@ -1,9 +1,10 @@
 ---
+import Flag from './Flag.astro';
 import Glyph from './Glyph.astro';
 import GithubMark from './GithubMark.astro';
 import Logo from './Logo.astro';
 import { app } from '../config';
-import type { Dictionary } from '../i18n';
+import { locales, type Dictionary } from '../i18n';
 
 interface Props {
   t: Dictionary;
@@ -21,10 +22,6 @@ const project = [
   { label: f.source, href: app.repoUrl, github: true },
   { label: f.releases, href: `${app.repoUrl}/releases` },
   { label: t.install.license.replace('{l}', app.license), href: app.licenseUrl },
-];
-const languages = [
-  { code: 'es', name: 'Español', href: '/' },
-  { code: 'en', name: 'English', href: '/en/' },
 ];
 ---
 
@@ -74,9 +71,10 @@ const languages = [
       <h2 id="foot-language">{f.language}</h2>
       <ul>
         {
-          languages.map((language) => (
+          locales.map((language) => (
             <li>
-              <a href={language.href} lang={language.code} hreflang={language.code} aria-current={language.code === t.lang ? 'page' : undefined}>
+              <a href={language.path} lang={language.code} hreflang={language.code} aria-current={language.code === t.lang ? 'page' : undefined}>
+                <Flag code={language.code} />
                 {language.name}
               </a>
             </li>
