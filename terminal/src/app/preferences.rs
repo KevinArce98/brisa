@@ -407,6 +407,9 @@ impl App {
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(settings) = self.settings.as_mut() {
                     settings.cursor = (position.x as f32, position.y as f32);
+                    let (x, y) = settings.cursor;
+                    let on_text_field = settings.popup.is_none() && matches!(form::hit(&settings.hits, x, y), Some(form::Hit::Text(_)));
+                    settings.window.set_cursor(if on_text_field { CursorIcon::Text } else { CursorIcon::Default });
                     settings.window.request_redraw();
                 }
             }

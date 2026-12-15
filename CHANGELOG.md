@@ -4,6 +4,10 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- The pointer is an arrow over the update banner and its buttons, the command palette, the completion menu and the dialogs, instead of the text cursor. It is the text cursor over the palette's search field, the tab name while you rename a tab, and the text fields in Settings. A click on the update banner outside its buttons no longer selects text in the pane under it.
+
 ### Security
 
 - On Windows and Linux, Brisa installs an update only if it is signed with Brisa's own update key (minisign, with post-quantum SLH-DSA or Ed25519 keys), in addition to matching the SHA-256 that GitHub publishes. The signature also names the file, so a signed archive cannot be passed off as another version. A release without a valid signature is offered only as a link to its page.
@@ -201,6 +205,7 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
+[Unreleased]: https://github.com/KevinArce98/brisa/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0
 [1.0.0-beta.3]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.2

@@ -121,11 +121,12 @@ impl App {
                 return;
             }
         }
-        if pressed && button == WinitButton::Left {
-            if let Some(hit) = window.banner_buttons.iter().find(|(area, _)| area.contains(x, y)).map(|(_, hit)| *hit) {
+        if pressed && let Some(banner) = window.banner_geometry.as_ref().filter(|banner| banner.rect.contains(x, y)) {
+            let hit = banner.buttons.iter().find(|(area, _)| area.contains(x, y)).map(|(_, hit)| *hit);
+            if let Some(hit) = hit.filter(|_| button == WinitButton::Left) {
                 self.banner_click(event_loop, hit);
-                return;
             }
+            return;
         }
         let chord = Chord::from_modifiers(&window.modifiers);
 
@@ -390,18 +391,8 @@ impl App {
             window.window.request_redraw();
             return;
         }
-        let bar = window.tab_bar();
-        let in_bar = bar.as_ref().is_some_and(|bar| bar.rect.contains(x, y));
-        let on_handle =
-            window.tabs_on_side && bar.as_ref().is_some_and(|bar| tabbar::sidebar_handle(bar, window.scale()).contains(x, y));
-        let icon = match window.divider_at(x, y) {
-            _ if on_handle => CursorIcon::ColResize,
-            Some(divider) if divider.axis == Axis::Horizontal => CursorIcon::ColResize,
-            Some(_) => CursorIcon::RowResize,
-            None if window.link.is_some() => CursorIcon::Pointer,
-            None => Self::resting_cursor(window, x, y),
-        };
-        window.window.set_cursor(icon);
+        let in_bar = window.tab_bar().is_some_and(|bar| bar.rect.contains(x, y));
+        window.window.set_cursor(Self::pointer_icon(window, x, y));
         if in_bar || was_in_bar {
             window.window.request_redraw();
         }
@@ -522,20 +513,49 @@ impl App {
         Some(LinkHover { pane: pane_id, cells, target: found.target })
     }
 
-    fn resting_cursor(window: &BrisaWindow, x: f32, y: f32) -> CursorIcon {
-        let over_chrome = y < window.titlebar || window.tab_bar().is_some_and(|bar| bar.rect.contains(x, y));
-        if over_chrome { CursorIcon::Default } else { CursorIcon::Text }
+    fn pointer_icon(window: &BrisaWindow, x: f32, y: f32) -> CursorIcon {
+        if window.popup.is_some() || window.dialog.is_some() {
+            return CursorIcon::Default;
+        }
+        if let Some(palette) = window.palette_geometry.as_ref().filter(|_| window.palette.is_some()) {
+            let on_query = palette.rect.contains(x, y) && y < palette.first_row_y;
+            return if on_query { CursorIcon::Text } else { CursorIcon::Default };
+        }
+        if Self::over_overlay(window, x, y) {
+            return CursorIcon::Default;
+        }
+        let bar = window.tab_bar();
+        if window.tabs_on_side && bar.as_ref().is_some_and(|bar| tabbar::sidebar_handle(bar, window.scale()).contains(x, y)) {
+            return CursorIcon::ColResize;
+        }
+        if let Some(divider) = window.divider_at(x, y) {
+            return if divider.axis == Axis::Horizontal { CursorIcon::ColResize } else { CursorIcon::RowResize };
+        }
+        if window.link.is_some() {
+            return CursorIcon::Pointer;
+        }
+        if let Some(bar) = bar.filter(|bar| bar.rect.contains(x, y)) {
+            let on_rename_field = window.renaming.as_ref().and_then(|rename| bar.tabs.get(rename.index)).is_some_and(|slot| slot.rect.contains(x, y));
+            return if on_rename_field { CursorIcon::Text } else { CursorIcon::Default };
+        }
+        if y < window.titlebar { CursorIcon::Default } else { CursorIcon::Text }
+    }
+
+    fn over_overlay(window: &BrisaWindow, x: f32, y: f32) -> bool {
+        let on_banner = window.banner_geometry.as_ref().is_some_and(|banner| banner.rect.contains(x, y));
+        let on_menu = window.menu_geometry.as_ref().is_some_and(|menu| menu.rect.contains(x, y));
+        on_banner || on_menu
     }
 
     pub(super) fn update_link_hover(&mut self, id: WindowId) {
         let Some(window) = self.windows.get_mut(&id) else { return };
         let chord = Chord::from_modifiers(&window.modifiers);
         let (x, y) = (window.cursor.x as f32, window.cursor.y as f32);
-        let blocked = window.popup.is_some() || window.dialog.is_some() || window.palette.is_some();
+        let blocked = window.popup.is_some() || window.dialog.is_some() || window.palette.is_some() || Self::over_overlay(window, x, y);
         let link = if Self::link_chord(chord) && !blocked { Self::link_at(window, x, y) } else { None };
         if link != window.link {
-            window.window.set_cursor(if link.is_some() { CursorIcon::Pointer } else { Self::resting_cursor(window, x, y) });
             window.link = link;
+            window.window.set_cursor(Self::pointer_icon(window, x, y));
             window.window.request_redraw();
         }
     }

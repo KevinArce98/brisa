@@ -164,7 +164,7 @@ impl App {
             let offset = window.panes.get(&link.pane).map_or(0, |pane| pane.session.term.lock().display_offset() as i32);
             window::link_underline(window, &link, frame, offset, &mut overlay);
         }
-        window.banner_buttons = banner.as_ref().map(|banner| window::banner(window, banner, &mut overlay)).unwrap_or_default();
+        window.banner_geometry = banner.as_ref().map(|banner| window::banner(window, banner, &mut overlay));
         window.palette_geometry =
             window.palette.as_ref().map(|palette| window::palette_overlay(window, palette, &mut overlay));
         let size = window.window.inner_size();
