@@ -54,7 +54,15 @@ pub fn file_url_path(url: &str) -> Option<PathBuf> {
 
 pub fn is_network_path(path: &str) -> bool {
     let mut characters = path.chars();
-    matches!((characters.next(), characters.next()), (Some('/' | '\\'), Some('/' | '\\')))
+    if !matches!((characters.next(), characters.next()), (Some('/' | '\\'), Some('/' | '\\'))) {
+        return false;
+    }
+    let rest = &path[2..];
+    let Some(local) = rest.strip_prefix(['?', '.']).and_then(|rest| rest.strip_prefix(['/', '\\'])) else {
+        return true;
+    };
+    let drive = local.as_bytes();
+    !(drive.len() >= 2 && drive[0].is_ascii_alphabetic() && drive[1] == b':')
 }
 
 pub fn opens_as_document(path: &Path) -> bool {
@@ -285,6 +293,10 @@ mod tests {
         assert!(is_network_path("\\\\server\\share"));
         assert!(is_network_path("//server/share"));
         assert!(!is_network_path("/tmp/x"));
+        assert!(!is_network_path(r"\\?\C:\Users\me\notes.md"));
+        assert!(!is_network_path(r"\\.\D:\x"));
+        assert!(is_network_path(r"\\?\UNC\server\share"));
+        assert!(is_network_path(r"\\.\pipe\x"));
     }
 
     #[test]

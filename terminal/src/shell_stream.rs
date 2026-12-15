@@ -114,7 +114,7 @@ fn directory_from_url(url: &str) -> Option<PathBuf> {
     let path = &rest[slash..];
     let decoded = percent_decode(path);
     if cfg!(windows) {
-        let trimmed = decoded.trim_start_matches('/');
+        let trimmed = decoded.strip_prefix('/').unwrap_or(&decoded);
         if trimmed.starts_with(['/', '\\']) {
             return None;
         }

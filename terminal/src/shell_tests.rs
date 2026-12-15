@@ -121,7 +121,7 @@ impl Harness {
             let startup = format!(
                 "{prompt}\nHISTSIZE=100\nbind 'set enable-bracketed-paste on' 2>/dev/null\n\
                  _harness_state() {{\n  printf '%s\\0%s\\0%s\\0%s\\0%s' 0 \"${{READLINE_MARK:-0}}\" \"$READLINE_POINT\" '' \"$READLINE_LINE\" > '{}'\n}}\n\
-                 (( BASH_VERSINFO[0] < 4 )) || bind -x '\"\\e[7799~\": _harness_state'\n{profile}\n",
+                 (( BASH_VERSINFO[0] < 4 )) || for keymap in emacs vi-insert vi-command; do bind -m $keymap -x '\"\\e[7799~\": _harness_state'; done\n{profile}\n",
                 state_file.display(),
             );
             std::fs::write(home.join(".bash_profile"), startup).ok()?;
