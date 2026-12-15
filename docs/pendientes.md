@@ -46,7 +46,7 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 
 Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0.17, Windows Terminal 1.25, foot, Rio y Wave.
 
-- [ ] **Búsqueda con regex** y opción de mayúsculas/minúsculas. Ya hay motor de regex en el proyecto. (S)
+- [x] **Búsqueda con regex y opción de mayúsculas/minúsculas.** Hecho: botones `.*` y `Aa` en la barra de búsqueda, y Alt+R y Alt+C mientras se escribe. Un patrón inválido muestra "inválida" en lugar del conteo, y la siguiente búsqueda empieza con las mismas opciones.
 - [x] **Notificación de cambio claro/oscuro, modo 2031 y `CSI ?996n`.** Hecho: el tema cuenta como oscuro según el brillo de su fondo, y el aviso llega a todos los paneles de la ventana cuando cambia el tema.
 - [ ] **Salida sincronizada, modo 2026:** diferir el dibujo mientras el modo está activo, con un tiempo máximo. Hoy DECRQM responde 2 (no soportado). (S–M)
 - [ ] **Barra de desplazamiento con marcas** de comandos fallidos y de prompts. (S)

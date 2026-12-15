@@ -14,6 +14,7 @@ use crate::palette::Palette;
 use crate::pane::{self, Pane};
 use crate::popup::{Entry, Popup};
 use crate::render::{Label, Layer, WindowRenderer};
+use crate::search::Toggle;
 use crate::tabbar::{self, TabBar};
 
 pub struct Tab {
@@ -745,9 +746,20 @@ pub fn menu_overlay(window: &BrisaWindow, pane: &Pane, menu: &Menu, frame: &Fram
 
 pub fn search_bar_rect(window: &BrisaWindow, pane: &Pane) -> Rect {
     let inset = (6.0 * window.scale()).round();
-    let width = (320.0 * window.scale()).min(pane.rect.width - inset * 4.0).max(window.cell.width * 12.0);
+    let width = (360.0 * window.scale()).min(pane.rect.width - inset * 4.0).max(window.cell.width * 18.0);
     let height = window.cell.height + inset * 2.0;
     Rect::new(pane.rect.right() - width - inset * 2.0, pane.rect.y + inset, width, height)
+}
+
+pub fn search_toggles(window: &BrisaWindow, pane: &Pane) -> [(Rect, Toggle); 2] {
+    let bar = search_bar_rect(window, pane);
+    let inset = (6.0 * window.scale()).round();
+    let width = window.cell.width * 2.0 + inset;
+    let height = window.cell.height + inset;
+    let y = bar.y + (bar.height - height) / 2.0;
+    let regex = Rect::new(bar.x + bar.width - inset / 2.0 - width, y, width, height);
+    let match_case = Rect::new(regex.x - width - inset / 2.0, y, width, height);
+    [(match_case, Toggle::MatchCase), (regex, Toggle::Regex)]
 }
 
 pub fn search_bar(window: &BrisaWindow, pane: &Pane, focused: bool, layer: &mut Layer) {
@@ -766,10 +778,36 @@ pub fn search_bar(window: &BrisaWindow, pane: &Pane, focused: bool, layer: &mut 
         (8.0 * scale).round() + border,
     ));
     layer.rects.push(rounded(Rect::new(x, y, width, height), shade(theme, 0.08), 1.0, (8.0 * scale).round()));
-    let count = if search.query.is_empty() { String::new() } else { search.count_label() };
+    let toggles = search_toggles(window, pane);
+    for (area, toggle) in toggles {
+        let (text, on) = match toggle {
+            Toggle::MatchCase => ("Aa", search.options.match_case),
+            Toggle::Regex => (".*", search.options.regex),
+        };
+        if on {
+            layer.rects.push(rounded(area, shade(theme, 0.28), 1.0, (5.0 * scale).round()));
+        }
+        let text_width = frame::text_width(text, cell);
+        layer.labels.push(Label {
+            x: area.x + (area.width - text_width) / 2.0,
+            y: area.y + (area.height - cell.height) / 2.0,
+            width: text_width + cell.width,
+            text: text.to_string(),
+            color: if on { theme.foreground } else { theme.foreground.mix(theme.background, 0.5) },
+            bold: on,
+        });
+    }
+    let toggles_left = toggles[0].0.x;
+    let count = if search.invalid() {
+        window.language.tr("Search|invalid").to_string()
+    } else if search.query.is_empty() {
+        String::new()
+    } else {
+        search.count_label()
+    };
     let count_width = frame::text_width(&count, cell);
     let text_x = x + inset * 1.5;
-    let text_width = (width - inset * 4.0 - count_width - cell.width).max(cell.width);
+    let text_width = (toggles_left - text_x - inset * 2.0 - count_width - cell.width).max(cell.width);
     let (text, color) = if search.query.is_empty() {
         (window.language.tr("Find").to_string(), theme.foreground.mix(theme.background, 0.55))
     } else {
@@ -784,7 +822,7 @@ pub fn search_bar(window: &BrisaWindow, pane: &Pane, focused: bool, layer: &mut 
     if !count.is_empty() {
         let missing = search.total == 0;
         layer.labels.push(Label {
-            x: x + width - inset * 1.5 - count_width,
+            x: toggles_left - inset - count_width,
             y: y + inset,
             width: count_width + cell.width,
             text: count,

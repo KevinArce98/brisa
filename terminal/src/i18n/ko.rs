@@ -307,4 +307,5 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Image not shown: damaged, too large or in an unsupported format",
         "이미지를 표시할 수 없습니다: 손상되었거나 너무 크거나 지원되지 않는 형식입니다",
     ),
+    ("Search|invalid", "잘못됨"),
 ];

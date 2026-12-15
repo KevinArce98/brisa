@@ -310,4 +310,5 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Image not shown: damaged, too large or in an unsupported format",
         "Bild nicht angezeigt: beschädigt, zu groß oder in einem nicht unterstützten Format",
     ),
+    ("Search|invalid", "ungültig"),
 ];

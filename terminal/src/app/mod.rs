@@ -44,7 +44,7 @@ use crate::pane::{self, Pane};
 use crate::popup::{Entry, Popup, PopupKey, PopupOutcome};
 use crate::quick;
 use crate::render::{Fonts, Gpu, Layer, PaneDraw, Scene, WindowRenderer};
-use crate::search::Search;
+use crate::search::{self, Search};
 use crate::session::{self, LayoutNode, Restored, SessionWindow};
 use crate::settings::{self, SettingsWindow};
 use crate::shell::EditorRequest;
@@ -179,6 +179,7 @@ pub struct App {
     session_due: Option<Instant>,
     session_memory: crate::session::SessionMemory,
     held_keys: HashMap<(WindowId, winit::keyboard::PhysicalKey), Vec<PaneId>>,
+    search_options: crate::search::Options,
     suggestion_history: Option<(Option<PathBuf>, Vec<String>)>,
     keymap: Keymap,
     started: Instant,
@@ -231,6 +232,7 @@ impl App {
             session_due: None,
             session_memory: crate::session::SessionMemory::default(),
             held_keys: HashMap::new(),
+            search_options: crate::search::Options::default(),
             suggestion_history: None,
             keymap: Keymap::from_json(config_keys.as_ref()).0,
             secure_input: crate::secure::SecureInput::default(),

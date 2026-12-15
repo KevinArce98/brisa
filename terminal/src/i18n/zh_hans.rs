@@ -292,4 +292,5 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("Could not save the settings", "无法保存设置"),
     ("Image not shown: damaged, too large or in an unsupported format", "无法显示图像：文件已损坏、过大或格式不受支持"),
+    ("Search|invalid", "无效"),
 ];

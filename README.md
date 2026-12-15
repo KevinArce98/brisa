@@ -88,7 +88,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 ### Find and open
 
 - Command palette (Cmd+Shift+P) with fuzzy search over actions, themes, settings, snippets, profiles, tab colors, tabs, folders, SSH hosts from `~/.ssh/config` and your shell history.
-- On-screen search (Cmd+F).
+- On-screen search (Cmd+F), with regular expressions (`.*`, Alt+R) and match case (`Aa`, Alt+C).
 - Cmd+click (Ctrl+click on Windows and Linux) opens links and paths; holding the key underlines them. A `file:line:column` path opens in VS Code, Cursor, Zed, Sublime Text or Xcode at that line.
 - Drag files onto a pane to paste their escaped paths. Inline images with `imgcat`.
 

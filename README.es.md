@@ -86,7 +86,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 ### Buscar y abrir
 
 - Paleta de comandos (Cmd+Shift+P) con búsqueda aproximada en acciones, temas, ajustes, snippets, perfiles, colores de pestaña, pestañas, carpetas, hosts SSH de `~/.ssh/config` y tu historial.
-- Búsqueda en pantalla (Cmd+F).
+- Búsqueda en pantalla (Cmd+F), con expresiones regulares (`.*`, Alt+R) y distinción de mayúsculas (`Aa`, Alt+C).
 - Cmd+clic (Ctrl+clic en Windows y Linux) abre enlaces y rutas; al mantener la tecla se subrayan. Una ruta `archivo:línea:columna` se abre en VS Code, Cursor, Zed, Sublime Text o Xcode en esa línea.
 - Arrastra archivos a un panel para pegar sus rutas escapadas. Imágenes en línea con `imgcat`.
 

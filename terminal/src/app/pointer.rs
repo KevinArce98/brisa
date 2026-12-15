@@ -195,8 +195,24 @@ impl App {
                 .get(&pane_id)
                 .filter(|pane| pane.search.is_some())
                 .is_some_and(|pane| window::search_bar_rect(window, pane).contains(x, y));
-            if let Some(search) = window.panes.get_mut(&pane_id).and_then(|pane| pane.search.as_mut()) {
+            let toggle = window
+                .panes
+                .get(&pane_id)
+                .filter(|_| on_search_bar)
+                .and_then(|pane| window::search_toggles(window, pane).into_iter().find(|(area, _)| area.contains(x, y)))
+                .map(|(_, toggle)| toggle);
+            if let Some(pane) = window.panes.get_mut(&pane_id)
+                && let Some(search) = pane.search.as_mut()
+            {
                 search.editing = on_search_bar;
+                if let Some(toggle) = toggle {
+                    let mut term = pane.session.term.lock();
+                    search.toggle(&term, toggle);
+                    self.search_options = search.options;
+                    if let Some(found) = search.current.clone() {
+                        term.scroll_to(*found.start());
+                    }
+                }
             }
             if on_search_bar {
                 self.focus_pane(id, pane_id);
