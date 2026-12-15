@@ -1,4 +1,7 @@
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
@@ -15,7 +18,61 @@ pub enum Outcome {
     Ignored,
 }
 
-const ACTIONS: [&str; 5] = ["new-tab", "new-window", "split-right", "split-down", "run"];
+pub const ACTIONS: [&str; 5] = ["new-tab", "new-window", "split-right", "split-down", "run"];
+const EXTERNAL_BURST: usize = 3;
+const EXTERNAL_WINDOW: Duration = Duration::from_secs(2);
+
+static EXTERNAL_REQUESTS: Mutex<Limiter> = Mutex::new(Limiter::new(EXTERNAL_BURST, EXTERNAL_WINDOW));
+
+pub struct Limiter {
+    recent: VecDeque<Instant>,
+    burst: usize,
+    window: Duration,
+}
+
+impl Limiter {
+    pub const fn new(burst: usize, window: Duration) -> Self {
+        Self { recent: VecDeque::new(), burst, window }
+    }
+
+    pub fn allow(&mut self, now: Instant) -> bool {
+        while self.recent.front().is_some_and(|earlier| now.saturating_duration_since(*earlier) >= self.window) {
+            self.recent.pop_front();
+        }
+        if self.recent.len() >= self.burst {
+            return false;
+        }
+        self.recent.push_back(now);
+        true
+    }
+}
+
+pub fn allow_external_request() -> bool {
+    EXTERNAL_REQUESTS.lock().is_ok_and(|mut limiter| limiter.allow(Instant::now()))
+}
+
+pub fn has_hidden_characters(text: &str) -> bool {
+    text.chars().any(crate::shell_stream::is_hidden)
+}
+
+pub fn wrap_columns(text: &str, columns: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    let mut used = 0.0;
+    for character in text.chars() {
+        let width = if character.is_ascii() { 1.0 } else { 2.0 };
+        if !line.is_empty() && used + width > columns {
+            lines.push(std::mem::take(&mut line));
+            used = 0.0;
+        }
+        line.push(character);
+        used += width;
+    }
+    if !line.is_empty() || lines.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
 
 fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -114,10 +171,8 @@ pub fn existing_directory(raw: Option<&str>) -> Option<PathBuf> {
 }
 
 fn request(action: &str, directory: Option<&str>, command: Option<String>, trusted: bool) -> Outcome {
-    if let Some(text) = command.as_deref() {
-        if text.chars().any(|character| (character as u32) < 0x20 || character == '\u{7f}') || text.chars().count() > 2000 {
-            return Outcome::Rejected;
-        }
+    if command.as_deref().is_some_and(|text| has_hidden_characters(text) || text.chars().count() > 2000) {
+        return Outcome::Rejected;
     }
     if !ACTIONS.contains(&action) {
         return Outcome::Ignored;
@@ -229,6 +284,27 @@ mod tests {
         assert_eq!(from_url("brisa://delete-everything", &temp), Outcome::Ignored);
         assert_eq!(from_url("brisa://run?cmd=echo%0Aboom", &temp), Outcome::Rejected);
         assert_eq!(from_url(&format!("brisa://run?cmd={}", "x".repeat(2001)), &temp), Outcome::Rejected);
+        for hidden in ["%E2%80%AE", "%E2%81%A6", "%E2%80%8F", "%D8%9C", "%C2%85", "%09"] {
+            assert_eq!(from_url(&format!("brisa://run?cmd=ls{hidden}x"), &temp), Outcome::Rejected, "{hidden}");
+        }
+    }
+
+    #[test]
+    fn external_requests_are_rate_limited() {
+        let start = Instant::now();
+        let mut limiter = Limiter::new(3, Duration::from_secs(2));
+        assert!((0..3).all(|_| limiter.allow(start)));
+        assert!(!limiter.allow(start + Duration::from_millis(500)));
+        assert!(limiter.allow(start + Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn long_text_wraps_by_display_width() {
+        assert_eq!(wrap_columns("abcdefg", 3.0), vec!["abc", "def", "g"]);
+        assert_eq!(wrap_columns("", 3.0), vec![""]);
+        assert_eq!(wrap_columns("漢漢漢", 4.0), vec!["漢漢", "漢"]);
+        assert_eq!(wrap_columns("aéb", 2.0), vec!["a", "é", "b"]);
+        assert_eq!(wrap_columns(&"x".repeat(100), 10.0).concat(), "x".repeat(100));
     }
 
     #[test]

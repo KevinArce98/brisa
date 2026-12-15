@@ -54,6 +54,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Show or hide the quick terminal", "Schnellterminal ein- oder ausblenden"),
     ("Run this command?", "Diesen Befehl ausführen?"),
     ("A link opened outside Brisa wants to run:", "Ein außerhalb von Brisa geöffneter Link möchte Folgendes ausführen:"),
+    ("A program in this terminal wants to run:", "Ein Programm in diesem Terminal möchte Folgendes ausführen:"),
+    ("This command is too long to show in full, so Brisa will not run it.", "Dieser Befehl ist zu lang, um vollständig angezeigt zu werden, daher führt Brisa ihn nicht aus."),
+    ("This link is too long to show in full, so Brisa will not open it.", "Dieser Link ist zu lang, um vollständig angezeigt zu werden, daher öffnet Brisa ihn nicht."),
+    ("Let programs write to the clipboard (OSC 52)", "Programme dürfen in die Zwischenablage schreiben (OSC 52)"),
     ("Run", "Ausführen"),
     ("Paste this text?", "Diesen Text einsetzen?"),
     ("Version", "Version"),
@@ -276,4 +280,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Snippets", "Snippets"),
     ("OK", "OK"),
     ("Terminal", "Terminal"),
+    ("config.json has an error, so the change was not saved. Fix the file and try again.", "config.json enthält einen Fehler, daher wurde die Änderung nicht gespeichert. Korrigiere die Datei und versuche es erneut."),
+    ("Could not save the settings", "Die Einstellungen konnten nicht gespeichert werden"),
 ];

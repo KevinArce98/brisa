@@ -385,7 +385,7 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
         let last_line = lines as i32 - 1 - offset as i32;
         let gutter = (input.scale * 2.0).round().max(1.0);
         let x = input.origin.0 + (input.padding - (input.scale * 5.0).round()).max(1.0);
-        for (line, kind) in blocks::classify(term, first_line, last_line) {
+        for (line, kind) in blocks::classify_for(term, input.shell, first_line, last_line) {
             if let RowKind::Output(block) = kind {
                 if input.shell.failed(block) {
                     let y = top + (line + offset as i32) as f32 * cell.height;

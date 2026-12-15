@@ -185,6 +185,7 @@ pub struct Config {
     pub option_as_meta: OptionAsMeta,
     pub copy_on_select: bool,
     pub clipboard_read: bool,
+    pub clipboard_write: bool,
     pub notify_after_seconds: u64,
     pub program_notifications: bool,
     pub completion_menu: bool,
@@ -233,6 +234,7 @@ impl Default for Config {
             option_as_meta: OptionAsMeta::Off,
             copy_on_select: false,
             clipboard_read: false,
+            clipboard_write: true,
             notify_after_seconds: 10,
             program_notifications: true,
             completion_menu: true,
@@ -287,9 +289,32 @@ fn bare_name_in_path(name: &str) -> bool {
 
 pub fn expand_home(raw: &str, home: Option<&std::path::Path>) -> String {
     match (raw.strip_prefix('~'), home) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home.to_string_lossy()),
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(['/', '\\']) => format!("{}{rest}", home.to_string_lossy()),
         _ => raw.to_string(),
     }
+}
+
+fn comparable_path(raw: &str, ignore_case: bool) -> String {
+    let without_prefix = match raw.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => raw.strip_prefix(r"\\?\").unwrap_or(raw).to_string(),
+    };
+    let slashes = if ignore_case { without_prefix.replace('\\', "/") } else { without_prefix };
+    let trimmed = match slashes.trim_end_matches('/') {
+        "" if slashes.starts_with('/') => "/",
+        trimmed => trimmed,
+    };
+    if ignore_case { trimmed.to_lowercase() } else { trimmed.to_string() }
+}
+
+fn directory_is_within(directory: &str, root: &str, windows_paths: bool) -> bool {
+    let directory = comparable_path(directory, windows_paths);
+    let root = comparable_path(root, windows_paths);
+    if directory == root {
+        return true;
+    }
+    let prefix = if root.ends_with('/') { root } else { format!("{root}/") };
+    directory.starts_with(&prefix)
 }
 
 pub fn config_path() -> Option<PathBuf> {
@@ -301,6 +326,25 @@ pub fn config_path() -> Option<PathBuf> {
     } else {
         dirs::home_dir().map(|home| home.join(".config").join("brisa").join("config.json"))
     }
+}
+
+fn resolve_links(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let mut current = path.to_path_buf();
+    for _ in 0..32 {
+        match std::fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                let target = std::fs::read_link(&current)?;
+                current = match current.parent() {
+                    Some(parent) if target.is_relative() => parent.join(target),
+                    _ => target,
+                };
+            }
+            Ok(_) => return Ok(std::fs::canonicalize(&current).unwrap_or(current)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(current),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::other("too many symbolic links in the config path"))
 }
 
 impl Config {
@@ -353,10 +397,11 @@ impl Config {
                 problems.push(language.tr_with("{key} must be one of: {list}.", &[("key", &key), ("list", &list)]));
             }
         }
-        if let Some(shell) = text("shell").filter(|shell| !shell.is_empty()) {
-            if !is_executable(std::path::Path::new(shell)) && !(cfg!(windows) && bare_name_in_path(shell)) {
-                problems.push(language.tr_with("shell is not an executable: {shell}", &[("shell", &shell)]));
-            }
+        if let Some(shell) = text("shell").filter(|shell| !shell.is_empty())
+            && !is_executable(std::path::Path::new(shell))
+            && !(cfg!(windows) && bare_name_in_path(shell))
+        {
+            problems.push(language.tr_with("shell is not an executable: {shell}", &[("shell", &shell)]));
         }
         problems
     }
@@ -520,6 +565,9 @@ impl Config {
         if let Some(value) = flag("clipboard_read") {
             config.clipboard_read = value;
         }
+        if let Some(value) = flag("clipboard_write") {
+            config.clipboard_write = value;
+        }
         if let Some(value) = flag("confirm_risky_paste") {
             config.confirm_risky_paste = value;
         }
@@ -538,10 +586,10 @@ impl Config {
         if let Some(value) = text("quick_terminal_hotkey").filter(|value| !value.trim().is_empty()) {
             config.quick_terminal_hotkey = value;
         }
-        if let Some(value) = text("quick_terminal_position") {
-            if let Some(position) = QuickPosition::ALL.into_iter().find(|position| position.key() == value) {
-                config.quick_terminal_position = position;
-            }
+        if let Some(value) = text("quick_terminal_position")
+            && let Some(position) = QuickPosition::ALL.into_iter().find(|position| position.key() == value)
+        {
+            config.quick_terminal_position = position;
         }
         if let Some(value) = number("quick_terminal_size").filter(|value| (0.2..=1.0).contains(value)) {
             config.quick_terminal_size = value as f32;
@@ -616,13 +664,16 @@ impl Config {
 
     pub fn save(update: impl FnOnce(&mut serde_json::Map<String, Value>)) -> std::io::Result<()> {
         let path = config_path().ok_or_else(|| std::io::Error::other("no config path"))?;
+        Self::save_to(&path, update)
+    }
+
+    pub fn save_to(path: &std::path::Path, update: impl FnOnce(&mut serde_json::Map<String, Value>)) -> std::io::Result<()> {
+        let path = resolve_links(path)?;
         let mut root = match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Value>(&text) {
                 Ok(Value::Object(map)) => map,
-                _ => {
-                    std::fs::copy(&path, path.with_extension("json.bak"))?;
-                    serde_json::Map::new()
-                }
+                Ok(_) => return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "config.json is not a JSON object")),
+                Err(error) => return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string())),
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
             Err(error) => return Err(error),
@@ -632,7 +683,9 @@ impl Config {
             std::fs::create_dir_all(parent)?;
         }
         let text = serde_json::to_string_pretty(&Value::Object(root)).map_err(std::io::Error::other)?;
-        let temporary = path.with_extension("json.tmp");
+        let mut temporary_name = path.file_name().map(std::ffi::OsStr::to_os_string).unwrap_or_default();
+        temporary_name.push(".tmp");
+        let temporary = path.with_file_name(temporary_name);
         std::fs::write(&temporary, text + "\n")?;
         std::fs::rename(&temporary, &path)
     }
@@ -661,8 +714,7 @@ impl Config {
             .filter_map(|profile| {
                 let raw = profile.match_directory.as_deref().filter(|raw| !raw.is_empty())?;
                 let root = expand_home(raw, home.as_deref());
-                let prefix = if root.ends_with('/') { root.clone() } else { format!("{root}/") };
-                (directory == root || directory.starts_with(&prefix)).then_some((raw.len(), profile))
+                directory_is_within(&directory, &root, cfg!(windows)).then_some((raw.len(), profile))
             })
             .max_by_key(|(length, _)| *length)
             .map(|(_, profile)| profile)
@@ -794,5 +846,56 @@ mod tests {
         assert_eq!(Rgb::parse("#12345"), None);
         assert_eq!(Rgb::parse("zzzzzz"), None);
         assert_eq!(Rgb::parse("#8fd0ea"), Some(Rgb::new(0x8f, 0xd0, 0xea)));
+    }
+
+    #[test]
+    fn match_directory_understands_windows_paths() {
+        assert!(directory_is_within(r"C:\Users\Me\Work\api", r"c:\users\me\work", true));
+        assert!(directory_is_within(r"\\?\C:\Users\Me\Work", "C:/Users/Me/Work/", true));
+        assert!(directory_is_within(r"\\?\UNC\server\share\code", r"\\server\share", true));
+        assert!(!directory_is_within(r"C:\Users\Me\Workshop", r"C:\Users\Me\Work", true));
+        assert!(directory_is_within("/", "/", false));
+        assert!(directory_is_within("/srv/work/a", "/srv/work/", false));
+        assert!(!directory_is_within("/srv/Work", "/srv/work", false));
+        assert_eq!(expand_home(r"~\code", Some(std::path::Path::new(r"C:\Users\Me"))), r"C:\Users\Me\code");
+    }
+
+    #[test]
+    fn saving_keeps_an_unreadable_file_and_follows_links() {
+        let directory = std::env::temp_dir().join(format!("brisa-config-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let broken = directory.join("broken.json");
+        std::fs::write(&broken, "{\"font\": ").unwrap();
+        let error = Config::save_to(&broken, |root| {
+            root.insert("bell".to_string(), "none".into());
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(std::fs::read_to_string(&broken).unwrap(), "{\"font\": ");
+        #[cfg(unix)]
+        {
+            let target = directory.join("real.json");
+            std::fs::write(&target, "{\"bell\": \"sound\"}").unwrap();
+            let link = directory.join("config.json");
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            Config::save_to(&link, |root| {
+                root.insert("bell".to_string(), "none".into());
+            })
+            .unwrap();
+            assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+            let saved: Value = serde_json::from_str(&std::fs::read_to_string(&target).unwrap()).unwrap();
+            assert_eq!(saved["bell"], "none");
+            let dangling = directory.join("dangling.json");
+            std::os::unix::fs::symlink("dotfiles/missing.json", &dangling).unwrap();
+            Config::save_to(&dangling, |root| {
+                root.insert("bell".to_string(), "none".into());
+            })
+            .unwrap();
+            assert!(std::fs::symlink_metadata(&dangling).unwrap().file_type().is_symlink());
+            let saved: Value = serde_json::from_str(&std::fs::read_to_string(directory.join("dotfiles/missing.json")).unwrap()).unwrap();
+            assert_eq!(saved["bell"], "none");
+        }
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }

@@ -79,6 +79,7 @@ fn geometry(size: GridSize, scale: f32) -> Geometry {
 }
 
 impl Session {
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn(
         config: &Config,
         size: GridSize,
@@ -184,7 +185,7 @@ mod tests {
         term.feed(b"\x1b[?u");
         assert_eq!(replies.lock().unwrap().as_slice(), ["\x1b[?0u"]);
         term.feed(b"\x1b[>5u");
-        assert_eq!(term.lock().mode().kitty_flags, Mode::KITTY_DISAMBIGUATE | Mode::KITTY_ALTERNATE_KEYS);
+        assert_eq!(term.lock().mode().kitty_flags, Mode::KITTY_DISAMBIGUATE);
         term.feed(b"\x1b[>1u\x1b[<99u");
         assert_eq!(term.lock().mode().kitty_flags, 0);
     }

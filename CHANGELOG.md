@@ -10,6 +10,7 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ### Changed
 
+- zsh keeps your own prompt when `.zshrc` sets one or loads starship, Powerlevel10k, oh-my-posh, pure, spaceship or an oh-my-zsh theme. Brisa's prompt replaces only the default one, as in bash (`BRISA_PROMPT=1` always uses it, `BRISA_PROMPT=0` never). bash also keeps starship and oh-my-posh prompts.
 - Panes run on Brisa's own terminal engine instead of alacritty_terminal. Through a shell it reads 30 MB of plain output in 0.09 s instead of 0.22 s, keeps a full pane with 10 000 lines of scrollback in 16.6 MB instead of 51 MB, and redraws only the lines that changed. Selection, search, scrollback, links, images and the shell integration work as before.
 - Brisa starts the shell with its own pseudoterminal code, adapted from alacritty_terminal, on macOS, Linux and Windows (ConPTY). alacritty_terminal is no longer part of the app, which is about 200 KB smaller.
 - Drawing a pane takes about half the time, because Brisa no longer creates a string for every cell of every frame.

@@ -1,15 +1,38 @@
 use super::*;
 
+use std::cell::RefCell;
+
 use crate::i18n::Language;
+use crate::session::{RestoreLimits, SessionMemory};
+
+thread_local! {
+    static MEMORY: RefCell<SessionMemory> = RefCell::default();
+}
 
 impl App {
+    pub(super) fn keep_session_before_closing(&mut self, window_id: WindowId) {
+        let Some(closing) = self.windows.get(&window_id) else { return };
+        if closing.quick {
+            return;
+        }
+        let last = self.windows.iter().all(|(id, window)| *id == window_id || window.quick);
+        if !last {
+            return;
+        }
+        let closed_by_hand = !closing.tabs.is_empty();
+        if closed_by_hand {
+            self.save_session(true);
+        }
+        MEMORY.with_borrow_mut(|memory| memory.last_window_closing(closed_by_hand));
+    }
+
     pub(super) fn session_changed(&mut self) {
         if self.session_due.is_none() {
             self.session_due = Some(Instant::now() + SESSION_DELAY);
         }
     }
 
-    pub(super) fn session_window(&self, window: &BrisaWindow, with_text: bool) -> SessionWindow {
+    fn session_window(&self, window: &BrisaWindow, with_text: bool, memory: &mut SessionMemory) -> SessionWindow {
         let scale = window.window.scale_factor();
         let size = window.window.inner_size().to_logical::<f64>(scale);
         let position = window.window.outer_position().map(|position| position.to_logical::<f64>(scale)).unwrap_or_default();
@@ -30,12 +53,21 @@ impl App {
             .map(|tab| {
                 session::save_node(&tab.root, &mut |id| {
                     let pane = window.panes.get(&id);
-                    let scrollback = pane.filter(|_| with_text).and_then(|pane| {
-                        let screen = crate::saved_screen::capture(&pane.session.term.lock(), &pane.shell.blocks)?;
-                        let id = hex_id();
-                        session::write_scrollback(&id, &screen);
-                        Some(id)
-                    });
+                    if with_text {
+                        let screen = pane.and_then(|pane| crate::saved_screen::capture(&pane.session.term.lock(), &pane.shell.blocks));
+                        match screen {
+                            Some(screen) => {
+                                let file = hex_id();
+                                if session::write_scrollback(&file, &screen) {
+                                    memory.scrollback.insert(id, file);
+                                }
+                            }
+                            None => {
+                                memory.scrollback.remove(&id);
+                            }
+                        }
+                    }
+                    let scrollback = pane.and_then(|_| memory.scrollback.get(&id).cloned());
                     LayoutNode::Pane {
                         directory: pane.and_then(|pane| pane.directory.as_ref()).map(|directory| directory.to_string_lossy().into_owned()),
                         font_size: pane.map(|pane| pane.font_size as f64),
@@ -61,26 +93,36 @@ impl App {
             return;
         }
         let with_text = with_text && self.config.restore_scrollback;
-        if with_text {
-            session::clear_scrollback();
-        }
-        let windows = self
-            .windows
-            .values()
-            .filter(|window| !window.tabs.is_empty() && !window.quick)
-            .map(|window| self.session_window(window, with_text))
-            .collect();
-        if let Err(error) = session::store(&session::Session { windows }) {
-            eprintln!("brisa: cannot save the session: {error}");
-        }
+        MEMORY.with_borrow_mut(|memory| {
+            if !self.config.restore_scrollback {
+                memory.scrollback.clear();
+            }
+            let saved: Vec<&BrisaWindow> = self.windows.values().filter(|window| !window.tabs.is_empty() && !window.quick).collect();
+            if !memory.should_store(saved.len()) {
+                return;
+            }
+            let windows = saved.into_iter().map(|window| self.session_window(window, with_text, memory)).collect();
+            let stored = session::Session { windows };
+            if let Err(error) = session::store(&stored) {
+                eprintln!("brisa: cannot save the session: {error}");
+                return;
+            }
+            let referenced = session::referenced_scrollback(&stored);
+            memory.scrollback.retain(|_, file| referenced.contains(file));
+            session::remove_unreferenced_scrollback(&referenced);
+        });
     }
 
     pub(super) fn restore_tree(&mut self, window_id: WindowId, tree: Restored, language: Language) -> Option<crate::layout::Node> {
         match tree {
-            Restored::Pane { directory, text, font_size } => {
+            Restored::Pane { directory, text, scrollback, font_size } => {
                 let replay = text.filter(|_| self.config.restore_scrollback).map(|text| text.replay(language));
                 let font_override = font_size.filter(|size| *size != self.config.font_size);
-                self.spawn_pane_with(window_id, directory, None, replay, font_override).map(crate::layout::Node::Leaf)
+                let pane = self.spawn_pane_with(window_id, directory, None, replay, font_override)?;
+                if let Some(file) = scrollback.filter(|_| self.config.restore_scrollback) {
+                    MEMORY.with_borrow_mut(|memory| memory.scrollback.insert(pane, file));
+                }
+                Some(crate::layout::Node::Leaf(pane))
             }
             Restored::Split { axis, ratio, first, second } => {
                 let first = self.restore_tree(window_id, *first, language);
@@ -112,7 +154,11 @@ impl App {
             .primary_monitor()
             .map(|monitor| monitor.size().to_logical::<f64>(monitor.scale_factor()).height);
         let mut restored = false;
-        for saved_window in saved.windows.iter().filter(|window| !window.tabs.is_empty()) {
+        let mut panes_left = session::RESTORED_PANE_LIMIT;
+        for saved_window in saved.windows.iter().filter(|window| !window.tabs.is_empty()).take(session::RESTORED_WINDOW_LIMIT) {
+            if panes_left == 0 {
+                break;
+            }
             let geometry = session::parse_frame(&saved_window.frame).map(|frame| {
                 let size = LogicalSize::new(frame.width.max(320.0), frame.height.max(200.0));
                 let position = screen_height.map(|height| LogicalPosition::new(frame.x, height - frame.y - frame.height)).filter(
@@ -129,8 +175,16 @@ impl App {
             let pick = |list: &Option<Vec<Option<String>>>, index: usize| {
                 list.as_ref().and_then(|list| list.get(index).cloned().flatten()).filter(|value| !value.is_empty())
             };
+            let mut limits = RestoreLimits {
+                panes: session::WINDOW_PANE_LIMIT.min(panes_left),
+                read_text: self.config.restore_scrollback,
+            };
+            let window_budget = limits.panes;
             for (index, node) in saved_window.tabs.iter().enumerate() {
-                let Some(tree) = session::restore_node(node) else { continue };
+                if limits.panes == 0 {
+                    break;
+                }
+                let Some(tree) = session::restore_node(node, &mut limits) else { continue };
                 if let Some(root) = self.restore_tree(id, tree, language) {
                     let focused = root.panes()[0];
                     if let Some(window) = self.windows.get_mut(&id) {
@@ -142,6 +196,7 @@ impl App {
                     }
                 }
             }
+            panes_left -= window_budget - limits.panes;
             match self.windows.get(&id).map(|window| window.tabs.len()) {
                 Some(0) | None => {
                     self.windows.remove(&id);
@@ -152,7 +207,6 @@ impl App {
                 }
             }
         }
-        session::clear_scrollback();
         restored
     }
 }

@@ -50,6 +50,7 @@ impl App {
                             | Action::ToggleSecureInput
                             | Action::Quit
                             | Action::NewWindow
+                            | Action::NewTab
                             | Action::ToggleQuickTerminal
                             | Action::ImportTheme
                     );
@@ -68,6 +69,8 @@ impl App {
                             Action::NewWindow | Action::NewTab => self.open_window(event_loop, None, None),
                             Action::Settings => self.open_settings(event_loop),
                             Action::ToggleQuickTerminal => self.toggle_quick_terminal(event_loop),
+                            Action::CheckForUpdates => self.start_update_check(true),
+                            Action::ReloadConfig => self.reload_config(event_loop, true),
                             Action::Quit => event_loop.exit(),
                             _ => {}
                         },

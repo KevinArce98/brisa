@@ -1,7 +1,18 @@
 use super::*;
 
 impl App {
+    fn update_in_progress(&self) -> bool {
+        matches!(self.update, UpdateStatus::Downloading(..) | UpdateStatus::Ready(..))
+    }
+
     pub(super) fn start_update_check(&mut self, manual: bool) {
+        if self.update_in_progress() {
+            if manual {
+                self.banner_hidden = false;
+                self.redraw_all();
+            }
+            return;
+        }
         if manual {
             self.update = UpdateStatus::Checking;
             self.banner_hidden = false;
@@ -41,8 +52,17 @@ impl App {
         match event {
             UpdateEvent::Checked { result, manual } => {
                 if !manual {
-                    self.memory.checked();
+                    if result.is_ok() {
+                        self.memory.checked();
+                    } else {
+                        self.memory.failed();
+                        self.update_retry = Some(Instant::now() + update::RETRY_INTERVAL);
+                    }
                     self.memory.store();
+                }
+                if self.update_in_progress() {
+                    self.redraw_all();
+                    return;
                 }
                 match result {
                     Ok(release) if update::is_newer(&release.version, current) => {
@@ -97,8 +117,7 @@ impl App {
             UpdateStatus::Idle => return None,
             UpdateStatus::Checking => Banner { text: tr("Checking for updates…"), buttons: vec![close] },
             UpdateStatus::Available(release) => {
-                let install = release.asset.is_some() && update::can_install_in_place();
-                let action = if install {
+                let action = if release.installable {
                     (BannerButton::Install, tr("Install"))
                 } else {
                     (BannerButton::Download, tr("Download"))

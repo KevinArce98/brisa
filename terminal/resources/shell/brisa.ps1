@@ -318,7 +318,7 @@ function global:__brisaGitSummary {
     if (-not $global:__brisaGit -or $PWD.Provider.Name -ne 'FileSystem') { return '' }
     $saved = $env:GIT_OPTIONAL_LOCKS
     $env:GIT_OPTIONAL_LOCKS = '0'
-    try { $lines = @(& git status --porcelain=v1 --branch 2>$null) } catch { $lines = @() } finally { $env:GIT_OPTIONAL_LOCKS = $saved }
+    try { $lines = @(& git -c core.fsmonitor=false status --porcelain=v1 --branch 2>$null) } catch { $lines = @() } finally { $env:GIT_OPTIONAL_LOCKS = $saved }
     if ($lines.Count -eq 0 -or -not $lines[0].StartsWith('## ')) { return '' }
     $escape = [char]27
     $header = $lines[0].Substring(3)
@@ -381,7 +381,7 @@ function global:prompt {
         $status = if ($succeeded) { 0 } elseif ($code -is [int] -and $code -ne 0) { $code } else { 1 }
         $seconds = [int]((Get-Date) - $global:__brisaStarted).TotalSeconds
         $global:__brisaSeconds = $seconds
-        $marks = (__brisaOsc "133;D;$status") + (__brisaOsc "7770;end;$status;$seconds")
+        $marks = (__brisaOsc "133;D;$status") + (__brisaOsc "7770;end;$env:BRISA_TOKEN;$status;$seconds")
         $global:__brisaStarted = $null
     }
     __brisaRecordDirectory
@@ -399,7 +399,7 @@ function global:prompt {
         $history = try { __brisaPercentEncodeUtf8 (Get-PSReadLineOption).HistorySavePath } catch { '' }
         $editor = __brisaOsc "7770;editor;$env:BRISA_TOKEN;powershell;$suggest;$history"
     }
-    $marks + (__brisaDirectory) + $editor + (__brisaOsc '133;A') + ($text -join '') + (__brisaOsc '133;B') + (__brisaOsc '7770;prompt')
+    $marks + (__brisaDirectory) + $editor + (__brisaOsc '133;A') + ($text -join '') + (__brisaOsc '133;B') + (__brisaOsc ('7770;prompt' + $(if ($env:BRISA_TOKEN) { ";$env:BRISA_TOKEN" } else { '' })))
 }
 
 $global:__brisaEditor = $false

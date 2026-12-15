@@ -70,9 +70,6 @@ impl App {
             window.window.request_redraw();
         }
         if choice == dialog.cancel {
-            if let DialogPurpose::RunRequest(request) = &purpose {
-                self.confirming.retain(|command| Some(command) != request.command.as_ref());
-            }
             return;
         }
         match purpose {
@@ -83,12 +80,25 @@ impl App {
                 }
                 self.paste_now(id, text);
             }
-            DialogPurpose::OpenLink(url) => opener::open_url(&url),
+            DialogPurpose::OpenLink(url) => {
+                if self.dialog_text_lines(id, &url, 0).as_deref() != Some(&dialog.message[..]) {
+                    self.refuse_hidden_text(id, "Open link from terminal output?", "This link is too long to show in full, so Brisa will not open it.");
+                    return;
+                }
+                opener::open_link(&url);
+            }
             DialogPurpose::Notice => {}
             DialogPurpose::Close(closing) => self.close_now(event_loop, id, closing),
-            DialogPurpose::RunRequest(request) => {
-                self.confirming.retain(|command| Some(command) != request.command.as_ref());
-                self.perform_request(event_loop, request);
+            DialogPurpose::RunRequest(request, origin) => {
+                let command = request.command.clone().unwrap_or_default();
+                if self.dialog_text_lines(id, &command, 2).as_deref() != dialog.message.get(2..) {
+                    self.refuse_hidden_text(id, "Run this command?", "This command is too long to show in full, so Brisa will not run it.");
+                    return;
+                }
+                match origin.filter(|origin| self.windows.contains_key(origin)) {
+                    Some(origin) => self.dispatch_request(event_loop, origin, &request.action, request.directory, request.command),
+                    None => self.perform_request(event_loop, request),
+                }
             }
         }
     }

@@ -106,7 +106,8 @@ fn push_escaped_argument(line: &mut String, argument: &str) {
 }
 
 fn command_line(command: &Command) -> String {
-    let mut line = command.program.clone();
+    let mut line = String::new();
+    push_escaped_argument(&mut line, &command.program);
     for argument in &command.args {
         line.push(' ');
         push_escaped_argument(&mut line, argument);
@@ -144,5 +145,16 @@ mod tests {
             push_escaped_argument(&mut line, argument);
             assert_eq!(line, expected, "argument {argument:?}");
         }
+    }
+
+    #[test]
+    fn a_program_path_with_spaces_is_quoted() {
+        let command = Command {
+            program: "C:\\Program Files\\PowerShell\\7\\pwsh.exe".into(),
+            args: vec!["-NoLogo".into()],
+            working_directory: None,
+            env: Default::default(),
+        };
+        assert_eq!(command_line(&command), "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo");
     }
 }

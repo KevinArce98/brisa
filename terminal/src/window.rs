@@ -182,7 +182,7 @@ pub enum DialogPurpose {
     OpenLink(String),
     Notice,
     Close(Closing),
-    RunRequest(crate::requests::OpenRequest),
+    RunRequest(crate::requests::OpenRequest, Option<winit::window::WindowId>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

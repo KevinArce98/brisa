@@ -158,6 +158,7 @@ impl Hasher for StyleHasher {
 }
 
 const MAX_TRANSITIONS: usize = 1 << 14;
+const MAX_ZEROWIDTH_PER_CELL: usize = 16;
 
 fn hash_style(style: &Style) -> u64 {
     let mut hasher = StyleHasher::default();
@@ -360,7 +361,8 @@ impl Row {
         self.cells[column].insert(Cell::ZEROWIDTH);
         let combining = self.zerowidth.get_or_insert_with(Box::default);
         match combining.iter_mut().find(|(at, _)| *at == column) {
-            Some((_, characters)) => characters.push(character),
+            Some((_, characters)) if characters.len() < MAX_ZEROWIDTH_PER_CELL => characters.push(character),
+            Some(_) => {}
             None => combining.push((column, vec![character])),
         }
     }
@@ -387,6 +389,20 @@ impl Row {
             } else if *at == second {
                 *at = first;
             }
+        }
+    }
+
+    pub fn repair_wide_boundary(&mut self, column: usize) {
+        let columns = self.cells.len();
+        if column < columns && self.cells[column].has(Cell::SPACER) && (column == 0 || !self.cells[column - 1].has(Cell::WIDE)) {
+            self.cells[column].remove(Cell::SPACER);
+        }
+        if column > 0
+            && column <= columns
+            && self.cells[column - 1].has(Cell::WIDE)
+            && (column == columns || !self.cells[column].has(Cell::SPACER))
+        {
+            self.clear_wide(column - 1);
         }
     }
 

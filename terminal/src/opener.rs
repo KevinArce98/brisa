@@ -1,13 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const UNSAFE_EXTENSIONS: &[&str] = &[
-    "app", "command", "terminal", "tool", "workflow", "action", "pkg", "mpkg", "dmg", "scpt", "scptd", "applescript", "sh",
-    "zsh", "bash", "fish", "py", "rb", "pl", "php", "js", "jar", "prefpane", "inetloc", "webloc", "url", "fileloc", "service",
-    "qlgenerator", "saver", "osax", "bundle", "plugin", "kext", "dylib", "shortcut", "mobileconfig", "configprofile", "exe",
-    "bat", "cmd", "ps1", "lnk", "msi", "vbs", "desktop", "appimage", "com", "scr", "cpl", "hta", "pif", "msc", "msp", "mst",
-    "msu", "jse", "vbe", "wsf", "wsh", "ws", "wsc", "sct", "scf", "reg", "inf", "chm", "gadget", "application", "appref-ms",
-    "psm1", "psd1", "ps1xml", "ps2", "ps2xml", "psc1", "psc2", "xbap", "xll", "diagcab", "settingcontent-ms", "library-ms",
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "txt", "text", "md", "markdown", "rst", "log", "csv", "tsv", "json", "yaml", "yml", "toml", "pdf", "png", "jpg", "jpeg",
+    "gif", "webp", "bmp", "tif", "tiff", "heic", "avif", "mp3", "wav", "flac", "m4a", "aac", "ogg", "mp4", "m4v", "mov",
+    "webm", "mkv", "avi",
 ];
 
 pub const EDITORS: [(&str, &str); 6] =
@@ -25,7 +22,11 @@ pub fn opens_directly(url: &str) -> bool {
 
 pub fn file_url_path(url: &str) -> Option<PathBuf> {
     let rest = url.strip_prefix("file://")?;
-    let path = &rest[rest.find('/')?..];
+    let slash = rest.find('/')?;
+    if !crate::shell_stream::local_host(&rest[..slash]) {
+        return None;
+    }
+    let path = &rest[slash..];
     let mut bytes = Vec::with_capacity(path.len());
     let raw = path.as_bytes();
     let mut index = 0;
@@ -43,30 +44,66 @@ pub fn file_url_path(url: &str) -> Option<PathBuf> {
         index += 1;
     }
     let path = String::from_utf8(bytes).ok()?;
+    if is_network_path(&path) || (cfg!(windows) && is_network_path(path.trim_start_matches('/'))) {
+        return None;
+    }
     let drive = path.as_bytes();
     let starts_with_drive = drive.len() >= 3 && drive[0] == b'/' && drive[1].is_ascii_alphabetic() && drive[2] == b':';
     Some(PathBuf::from(if cfg!(windows) && starts_with_drive { &path[1..] } else { &path[..] }))
 }
 
-pub fn is_risky(path: &Path) -> bool {
+fn is_bundle(path: &Path) -> bool {
+    const BUNDLE_EXTENSIONS: &[&str] =
+        &["app", "bundle", "framework", "plugin", "kext", "pkg", "mpkg", "appex", "xpc", "prefpane", "qlgenerator", "mdimporter", "saver", "workflow", "action"];
     let extension = path.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    if UNSAFE_EXTENSIONS.contains(&extension.as_str()) {
+    BUNDLE_EXTENSIONS.contains(&extension.as_str())
+}
+
+pub fn is_network_path(path: &str) -> bool {
+    let mut characters = path.chars();
+    if !matches!((characters.next(), characters.next()), (Some('/' | '\\'), Some('/' | '\\'))) {
+        return false;
+    }
+    let rest = &path[2..];
+    let Some(local) = rest.strip_prefix(['?', '.']).and_then(|rest| rest.strip_prefix(['/', '\\'])) else {
         return true;
+    };
+    let drive = local.as_bytes();
+    !(drive.len() >= 2 && drive[0].is_ascii_alphabetic() && drive[1] == b':')
+}
+
+pub fn opens_as_document(path: &Path) -> bool {
+    let extension = path.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if !DOCUMENT_EXTENSIONS.contains(&extension.as_str()) {
+        return false;
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if let Ok(metadata) = std::fs::metadata(path) {
-            if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 {
-                return true;
-            }
+        if std::fs::metadata(path).is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0) {
+            return false;
         }
     }
-    false
+    true
+}
+
+pub fn openable_link(url: &str) -> bool {
+    let Some((scheme, _)) = url.split_once(':') else { return false };
+    let mut characters = scheme.chars();
+    let well_formed = scheme.len() >= 2
+        && characters.next().is_some_and(|first| first.is_ascii_alphabetic())
+        && characters.all(|character| character.is_ascii_alphanumeric() || "+.-".contains(character));
+    well_formed && !scheme.eq_ignore_ascii_case("file") && !crate::requests::has_hidden_characters(url) && !url.contains(char::is_whitespace)
 }
 
 pub fn open_url(url: &str) {
     crate::update::open_url(url);
+}
+
+pub fn open_link(url: &str) {
+    if openable_link(url) {
+        open_url(url);
+    }
 }
 
 pub fn reveal(path: &Path) {
@@ -182,17 +219,30 @@ fn launch_editor(editor: &str, path: &Path, line: u32, column: Option<u32>) -> b
 
 pub fn open_path(path: PathBuf, line: Option<u32>, column: Option<u32>, editor: String) {
     std::thread::spawn(move || {
+        if is_network_path(&path.to_string_lossy()) {
+            return;
+        }
         let path = path.canonicalize().unwrap_or(path);
         let Ok(metadata) = std::fs::metadata(&path) else { return };
-        if let (Some(line), false) = (line, metadata.is_dir()) {
+        if metadata.is_dir() {
+            if is_bundle(&path) {
+                reveal(&path);
+            } else {
+                open_url(&path.to_string_lossy());
+            }
+            return;
+        }
+        let document = opens_as_document(&path);
+        if line.is_some() || !document {
+            let line = line.unwrap_or(1);
             if editor_order(&editor).into_iter().any(|editor| launch_editor(editor, &path, line, column)) {
                 return;
             }
         }
-        if is_risky(&path) {
-            reveal(&path);
-        } else {
+        if document {
             open_url(&path.to_string_lossy());
+        } else {
+            reveal(&path);
         }
     });
 }
@@ -213,25 +263,53 @@ mod tests {
     #[test]
     fn file_urls_decode_to_paths() {
         assert_eq!(file_url_path("file:///Users/me/my%20file.txt"), Some(PathBuf::from("/Users/me/my file.txt")));
-        assert_eq!(file_url_path("file://host/tmp/a"), Some(PathBuf::from("/tmp/a")));
+        assert_eq!(file_url_path("file://localhost/tmp/a"), Some(PathBuf::from("/tmp/a")));
+        assert_eq!(file_url_path("file://server/share/a"), None);
+        assert_eq!(file_url_path("file:////server/share/a"), None);
+        assert_eq!(file_url_path("file:///%5C%5Cserver%5Cshare"), None);
         assert_eq!(file_url_path("https://x"), None);
         assert_eq!(file_url_path("file:///tmp/%€"), Some(PathBuf::from("/tmp/%€")));
         assert_eq!(file_url_path("file:///tmp/%e2%82%ac"), Some(PathBuf::from("/tmp/€")));
+        if let Some(name) = crate::shell_stream::machine_name() {
+            assert_eq!(file_url_path(&format!("file://{name}/tmp/a")), Some(PathBuf::from("/tmp/a")), "{name}");
+        }
+        assert!(is_bundle(Path::new("/Applications/Safari.app")));
+        assert!(!is_bundle(Path::new("/Users/me/go/src/github.com")));
+        assert!(!is_bundle(Path::new("/Users/me/brisa.github.io")));
         if cfg!(windows) {
             assert_eq!(file_url_path("file:///C:/Users/me/my%20file.txt"), Some(PathBuf::from("C:/Users/me/my file.txt")));
         }
     }
 
     #[test]
-    fn scripts_and_executables_are_risky() {
-        assert!(is_risky(Path::new("/tmp/install.sh")));
-        assert!(is_risky(Path::new("C:/setup.EXE")));
-        for name in ["C:/run.com", "C:/saver.scr", "C:/panel.cpl", "C:/page.HTA", "/Applications/Brisa.app"] {
-            assert!(is_risky(Path::new(name)), "{name}");
+    fn only_plain_documents_open_directly() {
+        for name in [
+            "/tmp/install.sh", "C:/setup.EXE", "C:/run.com", "C:/page.HTA", "/Applications/Brisa.app", "/tmp/a.pyw", "/tmp/a.jnlp",
+            "/tmp/a.msix", "/tmp/disk.iso", "/tmp/page.html", "/tmp/image.svg", "/tmp/macro.docm", "/tmp/link.lnk", "/tmp/x.terminal",
+            "/tmp/x.command", "/tmp/x.jar", "/tmp/x.desktop", "/tmp/x.AppImage", "/tmp/x.deb", "/tmp/Makefile", "/tmp/a.settingcontent-ms",
+        ] {
+            assert!(!opens_as_document(Path::new(name)), "{name}");
         }
-        assert!(!is_risky(Path::new("/tmp/notes.md")));
-        #[cfg(unix)]
-        assert!(is_risky(Path::new("/bin/ls")));
+        for name in ["/tmp/notes.md", "/tmp/photo.JPG", "/tmp/report.pdf"] {
+            assert!(opens_as_document(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn links_need_a_real_scheme_and_no_network_paths() {
+        for url in ["ssh://host", "vscode://file/x", "news:comp.lang"] {
+            assert!(openable_link(url), "{url}");
+        }
+        for url in ["-a Calculator", "C:/Windows/calc.exe", "\\\\server\\share", "//server/share", "file:///etc/passwd", "file://server/x", "", "x", "https://a\u{202e}b", "https://a b"] {
+            assert!(!openable_link(url), "{url}");
+        }
+        assert!(is_network_path("\\\\server\\share"));
+        assert!(is_network_path("//server/share"));
+        assert!(!is_network_path("/tmp/x"));
+        assert!(!is_network_path(r"\\?\C:\Users\me\notes.md"));
+        assert!(!is_network_path(r"\\.\D:\x"));
+        assert!(is_network_path(r"\\?\UNC\server\share"));
+        assert!(is_network_path(r"\\.\pipe\x"));
     }
 
     #[test]

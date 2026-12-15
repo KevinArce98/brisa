@@ -69,7 +69,12 @@ const ACCESS_INTERVAL: Duration = Duration::from_millis(500);
 
 fn hex_id() -> String {
     let mut bytes = [0u8; 16];
-    let _ = getrandom::fill(&mut bytes);
+    if getrandom::fill(&mut bytes).is_err() {
+        static FALLBACK_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos() as u64);
+        let count = FALLBACK_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return format!("{nanos:016x}{:08x}{count:08x}", std::process::id());
+    }
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -102,28 +107,49 @@ fn random_text(length: usize) -> String {
     bytes.iter().map(|byte| ALPHABET[*byte as usize % ALPHABET.len()] as char).collect()
 }
 
-fn shell_escape(path: &str) -> String {
-    if path.chars().all(|character| character.is_ascii_alphanumeric() || "/._-+,:@%".contains(character)) {
-        return path.to_string();
+fn shell_escape(path: &str, kind: crate::shell::ShellKind) -> Option<String> {
+    use crate::shell::ShellKind;
+    let plain = |allowed: &str| path.chars().all(|character| character.is_ascii_alphanumeric() || allowed.contains(character));
+    match kind {
+        ShellKind::PowerShell if plain("/\\._-:") => Some(path.to_string()),
+        ShellKind::PowerShell => {
+            let mut quoted = String::from("'");
+            for character in path.chars() {
+                if matches!(character, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+                    quoted.push(character);
+                }
+                quoted.push(character);
+            }
+            quoted.push('\'');
+            Some(quoted)
+        }
+        ShellKind::Cmd | ShellKind::Other if cfg!(windows) || kind == ShellKind::Cmd => {
+            if path.contains(['%', '"']) {
+                None
+            } else if plain("/\\._-:") {
+                Some(path.to_string())
+            } else {
+                Some(format!("\"{path}\""))
+            }
+        }
+        _ if plain("/._-+,:@%") => Some(path.to_string()),
+        ShellKind::Fish => Some(format!("'{}'", path.replace('\\', "\\\\").replace('\'', "\\'"))),
+        _ => Some(format!("'{}'", path.replace('\'', "'\\''"))),
     }
-    if cfg!(windows) {
-        return format!("\"{path}\"");
-    }
-    format!("'{}'", path.replace('\'', "'\\''"))
 }
 
 fn report_without_button(report: &[u8], mode: Mode) -> Vec<u8> {
     if mode.sgr_mouse {
         let text = String::from_utf8_lossy(report);
-        if let Some(rest) = text.strip_prefix("\x1b[<") {
-            if let Some((_, tail)) = rest.split_once(';') {
-                return format!("\x1b[<35;{tail}").into_bytes();
-            }
+        if let Some(rest) = text.strip_prefix("\x1b[<")
+            && let Some((_, tail)) = rest.split_once(';')
+        {
+            return format!("\x1b[<35;{tail}").into_bytes();
         }
         report.to_vec()
     } else {
         let mut bytes = report.to_vec();
-        if bytes.len() == 6 {
+        if bytes.len() >= 6 && bytes.starts_with(b"\x1b[M") {
             bytes[3] = 32 + 35;
         }
         bytes
@@ -139,12 +165,15 @@ pub struct App {
     owners: HashMap<PaneId, WindowId>,
     clipboard: Option<arboard::Clipboard>,
     next_blink: Instant,
-    token: String,
     next_pane: PaneId,
     notifications_ready: bool,
     last_notification: Option<Instant>,
     update: UpdateStatus,
     banner_hidden: bool,
+    update_retry: Option<Instant>,
+    ime_preedit: Option<(WindowId, String)>,
+    ime_area: Option<(WindowId, [i32; 4])>,
+    reported_config_problems: Vec<String>,
     relaunch: bool,
     memory: update::Memory,
     session_due: Option<Instant>,
@@ -169,7 +198,6 @@ pub struct App {
     #[cfg(target_os = "macos")]
     previous_app: Option<i32>,
     pending_opens: Vec<String>,
-    confirming: Vec<String>,
     dock_shown: Option<crate::shell_stream::Progress>,
     dock_owner: Option<WindowId>,
 }
@@ -187,12 +215,15 @@ impl App {
             owners: HashMap::new(),
             clipboard: arboard::Clipboard::new().ok(),
             next_blink: Instant::now() + BLINK_INTERVAL,
-            token: random_text(32),
             next_pane: 1,
             notifications_ready: false,
             last_notification: None,
             update: UpdateStatus::Idle,
             banner_hidden: false,
+            update_retry: None,
+            ime_preedit: None,
+            ime_area: None,
+            reported_config_problems: Vec::new(),
             relaunch: false,
             memory: update::Memory::load(),
             session_due: None,
@@ -217,7 +248,6 @@ impl App {
             #[cfg(target_os = "macos")]
             previous_app: None,
             pending_opens: Vec::new(),
-            confirming: Vec::new(),
             dock_shown: None,
             dock_owner: None,
         }
@@ -256,6 +286,8 @@ impl ApplicationHandler<UserEvent> for App {
         }
         if self.config.check_for_updates && self.memory.due() {
             self.start_update_check(false);
+        } else if let Some(delay) = self.memory.retry_delay() {
+            self.update_retry = Some(Instant::now() + delay);
         }
         self.register_hotkey();
         self.update_secure_input();
@@ -438,6 +470,12 @@ impl ApplicationHandler<UserEvent> for App {
                 let text = {
                     let Some(window) = self.windows.get_mut(&id) else { return };
                     window.wake_cursor();
+                    window.window.request_redraw();
+                    match &ime {
+                        Ime::Preedit(text, _) if !text.is_empty() => self.ime_preedit = Some((id, text.clone())),
+                        _ if self.ime_preedit.as_ref().is_some_and(|(owner, _)| *owner == id) => self.ime_preedit = None,
+                        _ => {}
+                    }
                     match ime {
                         Ime::Preedit(text, _) => {
                             window.ime_composing = !text.is_empty();
@@ -472,8 +510,11 @@ impl ApplicationHandler<UserEvent> for App {
                 if let Some(pane) = target {
                     self.focus_pane(id, pane);
                 }
-                let text = format!("{} ", shell_escape(&path.to_string_lossy()));
-                self.paste(id, Some(text));
+                let kind = self.windows.get(&id).and_then(BrisaWindow::focused_pane).map_or(crate::shell::ShellKind::Other, |pane| pane.session.kind);
+                match shell_escape(&path.to_string_lossy(), kind) {
+                    Some(escaped) => self.paste(id, Some(format!("{escaped} "))),
+                    None => crate::secure::beep(),
+                }
             }
             _ => {}
         }
@@ -488,14 +529,27 @@ impl ApplicationHandler<UserEvent> for App {
             Some(due) => wake = Some(due),
             None => {}
         }
+        match self.update_retry {
+            Some(due) if due <= now => {
+                self.update_retry = None;
+                if self.config.check_for_updates {
+                    self.start_update_check(false);
+                }
+            }
+            Some(due) => wake = Some(wake.map_or(due, |soonest| soonest.min(due))),
+            None => {}
+        }
         let mut progress_expired = false;
-        let badge_labels: Vec<String> = (1..=9)
-            .map(|number| self.keymap.chords_for(&format!("tab_{number}")).first().map(|chord| keymap::label(chord)).unwrap_or_default())
-            .collect();
+        let mut badge_labels: Option<Vec<String>> = None;
         for window in self.windows.values_mut() {
             match window.badge_due {
                 Some(due) if due <= now => {
                     window.badge_due = None;
+                    let badge_labels = badge_labels.get_or_insert_with(|| {
+                        (1..=9)
+                            .map(|number| self.keymap.chords_for(&format!("tab_{number}")).first().map(|chord| keymap::label(chord)).unwrap_or_default())
+                            .collect()
+                    });
                     let count = window.tabs.len();
                     window.badges = (0..count)
                         .map(|index| match index {
@@ -589,11 +643,26 @@ mod tests {
 
     #[test]
     fn escapes_dropped_paths() {
-        assert_eq!(shell_escape("/tmp/file.txt"), "/tmp/file.txt");
-        if !cfg!(windows) {
-            assert_eq!(shell_escape("/tmp/my file"), "'/tmp/my file'");
-            assert_eq!(shell_escape("/tmp/it's"), "'/tmp/it'\\''s'");
-        }
+        use crate::shell::ShellKind;
+        assert_eq!(shell_escape("/tmp/file.txt", ShellKind::Zsh).as_deref(), Some("/tmp/file.txt"));
+        assert_eq!(shell_escape("/tmp/my file", ShellKind::Bash).as_deref(), Some("'/tmp/my file'"));
+        assert_eq!(shell_escape("/tmp/it's", ShellKind::Zsh).as_deref(), Some("'/tmp/it'\\''s'"));
+        assert_eq!(shell_escape("/tmp/it's a\\", ShellKind::Fish).as_deref(), Some("'/tmp/it\\'s a\\\\'"));
+        assert_eq!(shell_escape(r"C:\Users\me\$(calc) it's.txt", ShellKind::PowerShell).as_deref(), Some(r"'C:\Users\me\$(calc) it''s.txt'"));
+        assert_eq!(shell_escape("C:\\x\u{2019}y", ShellKind::PowerShell).as_deref(), Some("'C:\\x\u{2019}\u{2019}y'"));
+        assert_eq!(shell_escape(r"C:\Users\me\notes.txt", ShellKind::PowerShell).as_deref(), Some(r"C:\Users\me\notes.txt"));
+        assert_eq!(shell_escape(r"C:\My Files\a&b.txt", ShellKind::Cmd).as_deref(), Some(r#""C:\My Files\a&b.txt""#));
+        assert_eq!(shell_escape(r"C:\%PATH%\a.txt", ShellKind::Cmd), None);
+    }
+
+    #[test]
+    fn utf8_mouse_motion_without_a_button_is_reported_as_no_button() {
+        let mode = Mode::default();
+        let short = report_without_button(b"\x1b[M@!!", mode);
+        assert_eq!(short, b"\x1b[MC!!");
+        let wide = report_without_button("\x1b[M@\u{84}!".as_bytes(), mode);
+        assert_eq!(wide[3], b'C');
+        assert_eq!(&wide[4..], "\u{84}!".as_bytes());
     }
 
     #[test]

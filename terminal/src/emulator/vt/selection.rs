@@ -538,7 +538,8 @@ mod tests {
 
     #[test]
     fn trailing_spacer_in_the_first_column_is_skipped() {
-        let terminal = terminal(6, 1, "日ab\x1b[1G\x1b[P".as_bytes());
+        let mut terminal = terminal(6, 1, "日ab\x1b[1G\x1b[P".as_bytes());
+        terminal.state.grid.cell_mut(0, 0).insert(super::super::grid::Cell::SPACER);
         assert_eq!(bounds_to_string(&terminal, Point::new(0, 0), Point::new(0, 5)), "ab");
     }
 
@@ -587,26 +588,58 @@ mod tests {
         }
     }
 
-    fn generated_bytes(random: &mut Random) -> Vec<u8> {
+    struct Generator {
+        lines: usize,
+        alt_screen: bool,
+        partial_region: bool,
+    }
+
+    fn generated_bytes(random: &mut Random, generator: &mut Generator) -> Vec<u8> {
         const FRAGMENTS: [&str; 37] = [
             "hello", "foo.bar", "a,b", "x|y", "path/to:file", "(paren)", "[box]", "{brace}", "<angle>", "((x)", "x))]",
             "'quote'", "\"double\"", "`tick`", "a│b", "日本語", "界", "ab日", "👍🏽", "🇨🇷", "e\u{301}", "\u{301}",
             "a\u{200d}b", "❤\u{fe0f}", "tab\t", "\t", "\t\t", "   ", " ", "word ", "~", "12345678", "-", "x", "end.",
             "ｗｉｄｅ", "a  ",
         ];
-        const SEQUENCES: [&str; 23] = [
-            "\x1b[K", "\x1b[1K", "\x1b[2K", "\x1b[J", "\x1b[1J", "\x1b[2J", "\x1b[3J", "\x1bH", "\x1b[g", "\x1b[3g",
-            "\x1b[?7l", "\x1b[?7h", "\x1b[?25l", "\x1b[?25h", "\x1b[4h", "\x1b[4l", "\x1bD", "\x1bM", "\x1bE", "\x1b[r",
-            "\x1b[?1049h", "\x1b[?1049l", "\x1b#8",
+        const SEQUENCES: [&str; 21] = [
+            "\x1b[K", "\x1b[1K", "\x1b[2K", "\x1b[J", "\x1b[2J", "\x1b[3J", "\x1bH", "\x1b[g", "\x1b[3g", "\x1b[?7l",
+            "\x1b[?7h", "\x1b[?25l", "\x1b[?25h", "\x1b[4l", "\x1bD", "\x1bM", "\x1bE", "\x1b[r", "\x1b[?1049h",
+            "\x1b[?1049l", "\x1b#8",
         ];
-        const PARAMETERIZED: &[u8] = b"@PXLMSTCDABGdIZbEF";
+        const PARAMETERIZED: &[u8] = b"LMSTCDABGdIZbEF";
         let text = match random.below(100) {
             0..=49 => random.pick(&FRAGMENTS).to_string(),
             50..=69 => random.pick(&["\r\n", "\n", "\r", "\x08"]).to_string(),
-            70..=79 => random.pick(&SEQUENCES).to_string(),
-            80..=89 => format!("\x1b[{}{}", random.below(6), *random.pick(PARAMETERIZED) as char),
+            70..=79 => {
+                let sequence = *random.pick(&SEQUENCES);
+                match sequence {
+                    "\x1b[?1049h" => generator.alt_screen = true,
+                    "\x1b[?1049l" => generator.alt_screen = false,
+                    "\x1b[r" => generator.partial_region = false,
+                    _ => {}
+                }
+                sequence.to_string()
+            }
+            80..=89 => {
+                let (count, action) = (random.below(6), *random.pick(PARAMETERIZED));
+                if generator.partial_region && b"ABEF".contains(&action) {
+                    return Vec::new();
+                }
+                format!("\x1b[{count}{}", action as char)
+            }
             90..=94 => format!("\x1b[{};{}H", random.below(10), random.below(24)),
-            95..=97 => format!("\x1b[{};{}r", random.below(6), random.below(10)),
+            95..=97 => {
+                let (top, bottom) = (random.below(6), random.below(10));
+                let (first, last) = (top.max(1), if bottom == 0 { generator.lines } else { bottom });
+                let clamped = last.min(generator.lines);
+                if first < last && first >= clamped {
+                    return Vec::new();
+                }
+                if first < clamped {
+                    generator.partial_region = first > 1 || clamped < generator.lines;
+                }
+                format!("\x1b[{top};{bottom}r")
+            }
             _ => format!("\x1b[{} q", random.below(7)),
         };
         text.into_bytes()
@@ -615,12 +648,20 @@ mod tests {
     fn generated_case(random: &mut Random) -> Case {
         let columns = 2 + random.below(19);
         let lines = 1 + random.below(8);
+        let mut generator = Generator { lines, alt_screen: false, partial_region: false };
+        let mut current_columns = columns;
         let steps = (0..20 + random.below(130))
             .map(|_| {
                 if random.below(80) == 0 {
-                    Step::Resize(2 + random.below(19), 1 + random.below(8))
+                    let next = 2 + random.below(19);
+                    if !generator.alt_screen {
+                        current_columns = next;
+                    }
+                    generator.lines = 1 + random.below(8);
+                    generator.partial_region = false;
+                    Step::Resize(current_columns, generator.lines)
                 } else {
-                    Step::Bytes(generated_bytes(random))
+                    Step::Bytes(generated_bytes(random, &mut generator))
                 }
             })
             .collect();

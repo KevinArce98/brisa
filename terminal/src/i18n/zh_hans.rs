@@ -54,6 +54,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Show or hide the quick terminal", "显示或隐藏快速终端"),
     ("Run this command?", "要运行此命令吗？"),
     ("A link opened outside Brisa wants to run:", "在 Brisa 外部打开的链接请求运行："),
+    ("A program in this terminal wants to run:", "此终端中的程序请求运行："),
+    ("This command is too long to show in full, so Brisa will not run it.", "此命令过长，无法完整显示，因此 Brisa 不会运行它。"),
+    ("This link is too long to show in full, so Brisa will not open it.", "此链接过长，无法完整显示，因此 Brisa 不会打开它。"),
+    ("Let programs write to the clipboard (OSC 52)", "允许程序写入剪贴板（OSC 52）"),
     ("Run", "运行"),
     ("Paste this text?", "要粘贴此文本吗？"),
     ("Version", "版本"),
@@ -276,4 +280,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Snippets", "代码片段"),
     ("OK", "好"),
     ("Terminal", "终端"),
+    ("config.json has an error, so the change was not saved. Fix the file and try again.", "config.json 有错误，因此更改未保存。请修正文件后重试。"),
+    ("Could not save the settings", "无法保存设置"),
 ];

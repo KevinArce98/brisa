@@ -54,6 +54,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Show or hide the quick terminal", "빠른 터미널 보기 또는 가리기"),
     ("Run this command?", "이 명령을 실행하겠습니까?"),
     ("A link opened outside Brisa wants to run:", "Brisa 외부에서 연 링크가 다음을 실행하려고 합니다:"),
+    ("A program in this terminal wants to run:", "이 터미널의 프로그램이 다음을 실행하려고 합니다:"),
+    ("This command is too long to show in full, so Brisa will not run it.", "이 명령은 너무 길어 전체를 표시할 수 없으므로 Brisa가 실행하지 않습니다."),
+    ("This link is too long to show in full, so Brisa will not open it.", "이 링크는 너무 길어 전체를 표시할 수 없으므로 Brisa가 열지 않습니다."),
+    ("Let programs write to the clipboard (OSC 52)", "프로그램의 클립보드 쓰기 허용(OSC 52)"),
     ("Run", "실행"),
     ("Paste this text?", "이 텍스트를 붙여넣겠습니까?"),
     ("Version", "버전"),
@@ -276,4 +280,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Snippets", "스니펫"),
     ("OK", "확인"),
     ("Terminal", "터미널"),
+    ("config.json has an error, so the change was not saved. Fix the file and try again.", "config.json에 오류가 있어 변경 사항을 저장하지 않았습니다. 파일을 고친 뒤 다시 시도하세요."),
+    ("Could not save the settings", "설정을 저장할 수 없습니다"),
 ];

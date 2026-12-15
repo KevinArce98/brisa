@@ -128,22 +128,26 @@ fn last_column(terminal: &Terminal) -> usize {
     terminal.columns() - 1
 }
 
+fn is_leading_spacer(terminal: &Terminal, point: Point) -> bool {
+    point.column == last_column(terminal) && terminal.cell(point).is_leading_spacer()
+}
+
 fn expand_wide(terminal: &Terminal, mut point: Point, direction: Direction) -> Point {
     let cell = terminal.cell(point);
     match direction {
-        Direction::Right if cell.is_leading_spacer() => {
+        Direction::Right if is_leading_spacer(terminal, point) && point.line < terminal.bottommost_line() => {
             point.column = 1;
             point.line += 1;
         }
         Direction::Right if cell.is_wide() => {
             point.column = (point.column + 1).min(last_column(terminal));
         }
-        Direction::Left if cell.is_wide() || cell.is_trailing_spacer() => {
+        Direction::Left if cell.is_wide() || (cell.is_trailing_spacer() && point.column > 0) => {
             if cell.is_trailing_spacer() {
                 point.column -= 1;
             }
             let previous = previous_point_in_grid(terminal, point);
-            if terminal.cell(previous).is_leading_spacer() {
+            if is_leading_spacer(terminal, previous) {
                 point = previous;
             }
         }
@@ -291,18 +295,18 @@ fn skip_wide(terminal: &Terminal, position: &mut Point, character_point: &mut Po
         Direction::Right if cell.is_wide() && position.column < last_column(terminal) => {
             step(terminal, position, direction);
         }
-        Direction::Right if cell.is_leading_spacer() => {
+        Direction::Right if is_leading_spacer(terminal, *character_point) => {
             if step(terminal, position, direction) {
                 *character_point = *position;
             }
             step(terminal, position, direction);
         }
-        Direction::Left if cell.is_trailing_spacer() => {
+        Direction::Left if cell.is_trailing_spacer() && character_point.column > 0 => {
             if step(terminal, position, direction) {
                 *character_point = *position;
             }
             let previous = previous_point_in_grid(terminal, *position);
-            if terminal.cell(previous).is_leading_spacer() {
+            if is_leading_spacer(terminal, previous) {
                 step(terminal, position, direction);
             }
         }
@@ -335,6 +339,7 @@ fn walk(
     let mut consumed_bytes = 0;
     let mut regex_match = None;
     let mut done = false;
+    let mut remaining_cells = total_lines(terminal) * terminal.columns();
 
     'outer: loop {
         let mut buffer = [0; 4];
@@ -361,7 +366,7 @@ fn walk(
             }
         }
 
-        if point == end || done {
+        if point == end || done || remaining_cells == 0 {
             state = dfa.next_eoi_state(cache, state)?;
             if state.is_match() {
                 regex_match = Some(point);
@@ -371,6 +376,7 @@ fn walk(
             break;
         }
 
+        remaining_cells -= 1;
         if !step(terminal, &mut position, direction) {
             position = Point::new(topmost_line - point.line + screen_lines - 1, last_column - point.column);
         }
@@ -978,6 +984,28 @@ mod tests {
         let mut regex = RegexSearch::new("..").unwrap();
         let found = native_search(&terminal, &mut regex, Point::new(0, 1), true);
         assert_eq!(found, Some(Point::new(1, 2)..=Point::new(1, 3)));
+    }
+
+    #[test]
+    fn search_ends_on_leading_spacers_away_from_the_last_column() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut terminal = native_terminal(4, 3, "abc🙂d\x1b[1;1H\x1b[P".as_bytes());
+            terminal.state.grid.cell_mut(0, 2).insert(super::super::grid::Cell::LEADING_SPACER);
+            let mut results = Vec::new();
+            for pattern in ["d", "zz", ".", "c.", "b", "🙂", "\\w+"] {
+                let mut regex = RegexSearch::new(pattern).unwrap();
+                for line in 0..3 {
+                    for column in 0..4 {
+                        for upward in [false, true] {
+                            results.push(native_search(&terminal, &mut regex, Point::new(line, column), upward));
+                        }
+                    }
+                }
+            }
+            let _ = sender.send(results.len());
+        });
+        assert_eq!(receiver.recv_timeout(Duration::from_secs(20)), Ok(7 * 3 * 4 * 2));
     }
 
     #[test]

@@ -54,6 +54,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Show or hide the quick terminal", "クイックターミナルを表示/非表示"),
     ("Run this command?", "このコマンドを実行しますか？"),
     ("A link opened outside Brisa wants to run:", "Brisaの外部で開かれたリンクが、次のコマンドを実行しようとしています："),
+    ("A program in this terminal wants to run:", "このターミナル内のプログラムが、次のコマンドを実行しようとしています："),
+    ("This command is too long to show in full, so Brisa will not run it.", "このコマンドは長すぎて全体を表示できないため、Brisaは実行しません。"),
+    ("This link is too long to show in full, so Brisa will not open it.", "このリンクは長すぎて全体を表示できないため、Brisaは開きません。"),
+    ("Let programs write to the clipboard (OSC 52)", "プログラムによるクリップボードへの書き込みを許可（OSC 52）"),
     ("Run", "実行"),
     ("Paste this text?", "このテキストをペーストしますか？"),
     ("Version", "バージョン"),
@@ -276,4 +280,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Snippets", "スニペット"),
     ("OK", "OK"),
     ("Terminal", "ターミナル"),
+    ("config.json has an error, so the change was not saved. Fix the file and try again.", "config.json にエラーがあるため、変更は保存されませんでした。ファイルを修正してもう一度お試しください。"),
+    ("Could not save the settings", "設定を保存できませんでした"),
 ];

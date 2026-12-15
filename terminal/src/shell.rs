@@ -30,13 +30,14 @@ impl ShellKind {
     }
 
     /// Keys that empty the shell's input line before Brisa types a command.
-    /// Only readline-style shells understand Ctrl+E/Ctrl+U; PSReadLine on Windows
-    /// would insert them as literal ^E^U, so PowerShell gets Escape (RevertLine)
-    /// and shells Brisa does not know get nothing.
+    /// zsh and bash get a private key that Brisa's integration binds in the emacs
+    /// and vi keymaps; fish understands Ctrl+E/Ctrl+U. PSReadLine on Windows
+    /// would insert them as literal ^E^U, so PowerShell gets nothing, like the
+    /// shells Brisa does not know.
     pub fn clear_line(self) -> &'static str {
         match self {
-            Self::Bash => "\x01\x0b",
-            Self::Zsh | Self::Fish => "\x05\x15",
+            Self::Bash | Self::Zsh => "\x1b[7777~",
+            Self::Fish => "\x05\x15",
             Self::PowerShell | Self::Cmd | Self::Other => "",
         }
     }
@@ -163,7 +164,7 @@ fn wsl_has_distribution() -> bool {
     false
 }
 
-pub(crate) const POWERSHELL_INTEGRATION: &str = "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch {}";
+pub(crate) const POWERSHELL_INTEGRATION: &str = "try { . ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BRISA_POWERSHELL))) } catch { Write-Warning ('Brisa: ' + $_) }";
 
 pub fn resources_directory() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("BRISA_RESOURCES") {
@@ -187,10 +188,10 @@ fn default_shell() -> String {
     if cfg!(windows) {
         return if executable_in_path("pwsh.exe") { "pwsh.exe" } else { "powershell.exe" }.to_string();
     }
-    if let Ok(shell) = std::env::var("SHELL") {
-        if Path::new(&shell).is_file() {
-            return shell;
-        }
+    if let Ok(shell) = std::env::var("SHELL")
+        && Path::new(&shell).is_file()
+    {
+        return shell;
     }
     for fallback in ["/bin/zsh", "/usr/bin/zsh", "/bin/bash", "/bin/sh"] {
         if Path::new(fallback).is_file() {

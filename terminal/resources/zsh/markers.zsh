@@ -14,10 +14,10 @@ _brisa_marker_precmd() {
   local exit_status=$?
   emulate -L zsh
   if [[ -n $_brisa_marker_started ]]; then
-    builtin printf '\e]133;D;%d\a\e]7770;end;%d;%d\a' $exit_status $exit_status $(( EPOCHSECONDS - _brisa_marker_started ))
+    builtin printf '\e]133;D;%d\a\e]7770;end;%s;%d;%d\a' $exit_status "${BRISA_TOKEN-}" $exit_status $(( EPOCHSECONDS - _brisa_marker_started ))
     _brisa_marker_started=
   fi
-  [[ $PROMPT == *$'\e]133;A'* ]] || PROMPT=$'%{\e]133;A\a%}'$PROMPT$'%{\e]133;B\a\e]7770;prompt\a%}'
+  [[ $PROMPT == *$'\e]133;A'* ]] || PROMPT=$'%{\e]133;A\a%}'$PROMPT$'%{\e]133;B\a\e]7770;prompt'${BRISA_TOKEN:+;$BRISA_TOKEN}$'\a%}'
 }
 
 preexec_functions+=(_brisa_marker_preexec)

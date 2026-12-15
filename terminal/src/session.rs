@@ -1,13 +1,20 @@
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::Language;
 use crate::emulator::{Point, Screen};
 use crate::layout::{Axis, Node, PaneId};
-use crate::saved_screen::{FORMAT_VERSION, Replay, SavedScreen};
+use crate::saved_screen::{FORMAT_VERSION, Replay, SavedScreen, restored_note};
 
 pub const SAVED_LINES: usize = 3000;
+pub const RESTORED_WINDOW_LIMIT: usize = 32;
+pub const WINDOW_PANE_LIMIT: usize = 64;
+pub const RESTORED_PANE_LIMIT: usize = 256;
+const SPLIT_DEPTH_LIMIT: usize = WINDOW_PANE_LIMIT;
+const OLDEST_FORMAT_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -96,39 +103,121 @@ pub fn load() -> Option<Session> {
     serde_json::from_str(&text).ok()
 }
 
+fn create_private_directory(directory: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(directory)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn write_private_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut temporary_name = path.file_name().ok_or_else(|| std::io::Error::other("no file name"))?.to_os_string();
+    temporary_name.push(".tmp");
+    let temporary = path.with_file_name(temporary_name);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options.open(&temporary).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    if let Err(error) = written.and_then(|_| std::fs::rename(&temporary, path)) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
 pub fn store(session: &Session) -> std::io::Result<()> {
     let path = session_path().ok_or_else(|| std::io::Error::other("no data folder"))?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+        create_private_directory(parent)?;
     }
     let text = serde_json::to_string(session).map_err(std::io::Error::other)?;
-    let temporary = path.with_extension("json.tmp");
-    std::fs::write(&temporary, text)?;
-    std::fs::rename(temporary, path)
+    write_private_atomically(&path, text.as_bytes())
 }
 
 pub fn valid_scrollback_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|character| character.is_ascii_hexdigit() || character == '-')
 }
 
-pub fn clear_scrollback() {
-    if let Some(directory) = scrollback_directory() {
-        let _ = std::fs::remove_dir_all(directory);
+pub fn referenced_scrollback(session: &Session) -> HashSet<String> {
+    fn collect(node: &LayoutNode, ids: &mut HashSet<String>) {
+        match node {
+            LayoutNode::Pane { scrollback, .. } => ids.extend(scrollback.iter().cloned()),
+            LayoutNode::Split { children, .. } => children.iter().for_each(|child| collect(child, ids)),
+        }
+    }
+    let mut ids = HashSet::new();
+    session.windows.iter().flat_map(|window| &window.tabs).for_each(|tab| collect(tab, &mut ids));
+    ids
+}
+
+pub fn remove_unreferenced_scrollback(referenced: &HashSet<String>) {
+    let Some(directory) = scrollback_directory() else { return };
+    remove_unreferenced_in(&directory, referenced);
+}
+
+fn remove_unreferenced_in(directory: &Path, referenced: &HashSet<String>) {
+    let Ok(entries) = std::fs::read_dir(directory) else { return };
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            continue;
+        }
+        let name = entry.file_name();
+        let kept = name.to_str().is_some_and(|name| {
+            [".json", ".txt"].iter().any(|extension| name.strip_suffix(extension).is_some_and(|id| referenced.contains(id)))
+        });
+        if !kept {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
-pub fn write_scrollback(id: &str, screen: &SavedScreen) {
-    let Some(directory) = scrollback_directory() else { return };
-    if !valid_scrollback_id(id) || std::fs::create_dir_all(&directory).is_err() {
-        return;
+pub fn write_scrollback(id: &str, screen: &SavedScreen) -> bool {
+    let Some(directory) = scrollback_directory() else { return false };
+    write_scrollback_in(&directory, id, screen)
+}
+
+fn write_scrollback_in(directory: &Path, id: &str, screen: &SavedScreen) -> bool {
+    if !valid_scrollback_id(id) || create_private_directory(directory).is_err() {
+        return false;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700));
+    let Ok(json) = serde_json::to_vec(screen) else { return false };
+    write_private_atomically(&directory.join(format!("{id}.json")), &json).is_ok()
+}
+
+#[derive(Debug, Default)]
+pub struct SessionMemory {
+    pub scrollback: HashMap<PaneId, String>,
+    kept_when_last_window_closed: bool,
+}
+
+impl SessionMemory {
+    pub fn last_window_closing(&mut self, closed_by_hand: bool) {
+        self.kept_when_last_window_closed = closed_by_hand;
     }
-    if let Ok(json) = serde_json::to_vec(screen) {
-        let _ = std::fs::write(directory.join(format!("{id}.json")), json);
+
+    pub fn should_store(&mut self, window_count: usize) -> bool {
+        if window_count > 0 {
+            self.kept_when_last_window_closed = false;
+            return true;
+        }
+        !self.kept_when_last_window_closed
     }
 }
 
@@ -147,10 +236,13 @@ impl SavedText {
 }
 
 pub fn read_scrollback(id: &str) -> Option<SavedText> {
+    read_scrollback_in(&scrollback_directory()?, id)
+}
+
+fn read_scrollback_in(directory: &Path, id: &str) -> Option<SavedText> {
     if !valid_scrollback_id(id) {
         return None;
     }
-    let directory = scrollback_directory()?;
     if let Ok(json) = std::fs::read(directory.join(format!("{id}.json"))) {
         return parse_saved_screen(&json).map(SavedText::Screen);
     }
@@ -158,8 +250,17 @@ pub fn read_scrollback(id: &str) -> Option<SavedText> {
     (!text.is_empty()).then_some(SavedText::Plain(text))
 }
 
+#[derive(Deserialize)]
+struct FormatVersion {
+    version: u32,
+}
+
 fn parse_saved_screen(json: &[u8]) -> Option<SavedScreen> {
-    serde_json::from_slice::<SavedScreen>(json).ok().filter(|screen| screen.version == FORMAT_VERSION && !screen.lines.is_empty())
+    let FormatVersion { version } = serde_json::from_slice(json).ok()?;
+    if !(OLDEST_FORMAT_VERSION..=FORMAT_VERSION).contains(&version) {
+        return None;
+    }
+    serde_json::from_slice::<SavedScreen>(json).ok().filter(|screen| !screen.lines.is_empty())
 }
 
 pub fn restored_text(saved: &str, language: Language) -> String {
@@ -167,8 +268,7 @@ pub fn restored_text(saved: &str, language: Language) -> String {
         .chars()
         .filter(|character| *character == '\n' || (!character.is_control() && !('\u{80}'..='\u{9f}').contains(character)))
         .collect();
-    let note = language.tr("session restored");
-    format!("{}\r\n\x1b[2m── {note} ──\x1b[0m\r\n", safe.replace('\n', "\r\n"))
+    format!("{}\r\n{}", safe.replace('\n', "\r\n"), restored_note(language.tr("session restored")))
 }
 
 pub fn screen_text(term: &Screen) -> Option<String> {
@@ -187,51 +287,77 @@ pub fn screen_text(term: &Screen) -> Option<String> {
 }
 
 pub enum Restored {
-    Pane { directory: Option<PathBuf>, text: Option<SavedText>, font_size: Option<f32> },
+    Pane { directory: Option<PathBuf>, text: Option<SavedText>, scrollback: Option<String>, font_size: Option<f32> },
     Split { axis: Axis, ratio: f32, first: Box<Restored>, second: Box<Restored> },
 }
 
-pub fn restore_node(node: &LayoutNode) -> Option<Restored> {
+pub struct RestoreLimits {
+    pub panes: usize,
+    pub read_text: bool,
+}
+
+pub fn restore_node(node: &LayoutNode, limits: &mut RestoreLimits) -> Option<Restored> {
+    restore_at_depth(node, 0, limits)
+}
+
+fn restore_at_depth(node: &LayoutNode, depth: usize, limits: &mut RestoreLimits) -> Option<Restored> {
     match node {
-        LayoutNode::Pane { directory, scrollback, font_size } => Some(Restored::Pane {
-            directory: directory.as_ref().map(PathBuf::from).filter(|directory| directory.is_dir()),
-            text: scrollback.as_deref().and_then(read_scrollback),
-            font_size: font_size.map(|size| size as f32).filter(|size| (6.0..=72.0).contains(size)),
-        }),
+        LayoutNode::Pane { directory, scrollback, font_size } => {
+            limits.panes = limits.panes.checked_sub(1)?;
+            let scrollback = scrollback.as_ref().filter(|_| limits.read_text);
+            let text = scrollback.map(String::as_str).and_then(read_scrollback);
+            Some(Restored::Pane {
+                directory: directory.as_ref().map(PathBuf::from).filter(|directory| directory.is_dir()),
+                scrollback: scrollback.filter(|_| text.is_some()).cloned(),
+                text,
+                font_size: font_size.map(|size| size as f32).filter(|size| (6.0..=72.0).contains(size)),
+            })
+        }
         LayoutNode::Split { side_by_side, children, ratios } => {
+            if depth >= SPLIT_DEPTH_LIMIT {
+                return None;
+            }
             let axis = if *side_by_side { Axis::Horizontal } else { Axis::Vertical };
-            let weights: Vec<f64> = match ratios {
-                Some(ratios) if ratios.len() == children.len() && ratios.iter().all(|ratio| *ratio > 0.0) => ratios.clone(),
-                _ => vec![1.0; children.len()],
-            };
-            fold(axis, children, &weights)
+            let usable_ratios = ratios
+                .as_ref()
+                .filter(|ratios| ratios.len() == children.len() && ratios.iter().all(|ratio| ratio.is_finite() && *ratio > 0.0));
+            let mut restored: Vec<(Restored, f64)> = Vec::new();
+            for (index, child) in children.iter().enumerate() {
+                if limits.panes == 0 {
+                    break;
+                }
+                let weight = usable_ratios.map_or(1.0, |ratios| ratios[index]);
+                if let Some(child) = restore_at_depth(child, depth + 1, limits) {
+                    restored.push((child, weight));
+                }
+            }
+            join_children(axis, restored)
         }
     }
 }
 
-fn fold(axis: Axis, children: &[LayoutNode], weights: &[f64]) -> Option<Restored> {
-    match children {
-        [] => None,
-        [only] => restore_node(only),
-        [first, rest @ ..] => {
-            let total: f64 = weights.iter().sum();
-            let ratio = (weights[0] / total) as f32;
-            let first = restore_node(first);
-            let second = fold(axis, rest, &weights[1..]);
-            match (first, second) {
-                (Some(first), Some(second)) => Some(Restored::Split { axis, ratio, first: Box::new(first), second: Box::new(second) }),
-                (Some(only), None) | (None, Some(only)) => Some(only),
-                (None, None) => None,
-            }
-        }
+fn join_children(axis: Axis, children: Vec<(Restored, f64)>) -> Option<Restored> {
+    let mut from_last = children.into_iter().rev();
+    let (mut joined, mut joined_weight) = from_last.next()?;
+    for (child, weight) in from_last {
+        let total = weight + joined_weight;
+        joined = Restored::Split { axis, ratio: (weight / total) as f32, first: Box::new(child), second: Box::new(joined) };
+        joined_weight = total;
     }
+    Some(joined)
 }
 
 pub fn first_font_size(node: &LayoutNode) -> Option<f64> {
-    match node {
-        LayoutNode::Pane { font_size, .. } => *font_size,
-        LayoutNode::Split { children, .. } => children.iter().find_map(first_font_size),
+    fn search(node: &LayoutNode, depth: usize) -> Option<f64> {
+        match node {
+            LayoutNode::Pane { font_size, .. } => *font_size,
+            LayoutNode::Split { children, .. } if depth < SPLIT_DEPTH_LIMIT => {
+                children.iter().find_map(|child| search(child, depth + 1))
+            }
+            LayoutNode::Split { .. } => None,
+        }
     }
+    search(node, 0)
 }
 
 pub fn save_node(node: &Node, pane: &mut dyn FnMut(PaneId) -> LayoutNode) -> LayoutNode {
@@ -249,6 +375,115 @@ pub fn save_node(node: &Node, pane: &mut dyn FnMut(PaneId) -> LayoutNode) -> Lay
 mod tests {
     use super::*;
 
+    fn no_text() -> RestoreLimits {
+        RestoreLimits { panes: WINDOW_PANE_LIMIT, read_text: false }
+    }
+
+    fn empty_pane() -> LayoutNode {
+        LayoutNode::Pane { directory: None, font_size: None, scrollback: None }
+    }
+
+    fn count_panes(restored: &Restored) -> usize {
+        match restored {
+            Restored::Pane { .. } => 1,
+            Restored::Split { first, second, .. } => count_panes(first) + count_panes(second),
+        }
+    }
+
+    fn test_directory(name: &str) -> PathBuf {
+        let directory = std::env::temp_dir().join(format!("brisa-session-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        directory
+    }
+
+    fn one_line_screen(text: &str) -> SavedScreen {
+        SavedScreen {
+            version: FORMAT_VERSION,
+            lines: vec![crate::saved_screen::SavedLine { runs: vec![(0, text.into())], wraps: false }],
+            ..SavedScreen::default()
+        }
+    }
+
+    #[test]
+    fn scrollback_files_round_trip_privately_and_unreferenced_ones_are_removed() {
+        let directory = test_directory("files").join("scrollback");
+        assert!(write_scrollback_in(&directory, "aa11", &one_line_screen("kept")));
+        assert!(write_scrollback_in(&directory, "bb22", &one_line_screen("dropped")));
+        assert!(!write_scrollback_in(&directory, "../escape", &one_line_screen("no")));
+        std::fs::write(directory.join("cc33.txt"), "legacy text").unwrap();
+        std::fs::write(directory.join("aa11.json.tmp"), "half written").unwrap();
+        let Some(SavedText::Screen(screen)) = read_scrollback_in(&directory, "aa11") else { panic!() };
+        assert_eq!(screen, one_line_screen("kept"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&directory), 0o700);
+            assert_eq!(mode(&directory.join("aa11.json")), 0o600);
+        }
+        let referenced: HashSet<String> = ["aa11".to_string(), "cc33".to_string()].into();
+        remove_unreferenced_in(&directory, &referenced);
+        let mut left: Vec<String> =
+            std::fs::read_dir(&directory).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["aa11.json", "cc33.txt"]);
+        assert!(matches!(read_scrollback_in(&directory, "cc33"), Some(SavedText::Plain(text)) if text == "legacy text"));
+        let _ = std::fs::remove_dir_all(directory.parent().unwrap());
+    }
+
+    #[test]
+    fn referenced_scrollback_lists_every_pane_file() {
+        let pane = |id: &str| LayoutNode::Pane { directory: None, font_size: None, scrollback: Some(id.into()) };
+        let tab = LayoutNode::Split { side_by_side: true, children: vec![pane("a1"), empty_pane(), pane("b2")], ratios: None };
+        let window = SessionWindow {
+            frame: String::new(),
+            tabs: vec![tab, pane("c3")],
+            selected_tab: 0,
+            tab_names: None,
+            tab_colors: None,
+            tab_profiles: None,
+        };
+        let ids = referenced_scrollback(&Session { windows: vec![window] });
+        assert_eq!(ids, ["a1", "b2", "c3"].map(String::from).into());
+    }
+
+    #[test]
+    fn closing_the_last_window_by_hand_keeps_the_session() {
+        let mut memory = SessionMemory::default();
+        assert!(memory.should_store(1));
+        memory.last_window_closing(true);
+        assert!(!memory.should_store(0));
+        assert!(!memory.should_store(0));
+        assert!(memory.should_store(1));
+        assert!(memory.should_store(0));
+    }
+
+    #[test]
+    fn a_window_whose_shells_all_exited_is_not_restored() {
+        let mut memory = SessionMemory::default();
+        memory.last_window_closing(true);
+        memory.last_window_closing(false);
+        assert!(memory.should_store(0));
+    }
+
+    #[test]
+    fn hostile_layouts_restore_a_bounded_number_of_panes() {
+        let wide = LayoutNode::Split { side_by_side: true, children: vec![empty_pane(); 100_000], ratios: None };
+        let mut limits = no_text();
+        let restored = restore_node(&wide, &mut limits).unwrap();
+        assert_eq!(count_panes(&restored), WINDOW_PANE_LIMIT);
+        assert_eq!(limits.panes, 0);
+        assert!(restore_node(&empty_pane(), &mut limits).is_none());
+
+        let mut deep = empty_pane();
+        for _ in 0..1000 {
+            deep = LayoutNode::Split { side_by_side: false, children: vec![empty_pane(), deep], ratios: Some(vec![f64::INFINITY, 1.0]) };
+        }
+        let restored = restore_node(&deep, &mut RestoreLimits { panes: 1000, read_text: false }).unwrap();
+        assert_eq!(count_panes(&restored), SPLIT_DEPTH_LIMIT);
+        assert_eq!(first_font_size(&deep), None);
+    }
+
     const SWIFT_SESSION: &str = r#"{"windows":[{"frame":"{{296, 293}, {920, 580}}","tabNames":[null],"selectedTab":1,"tabColors":[null],"tabProfiles":[null],"tabs":[{"pane":{"directory":"/tmp"}},{"split":{"sideBySide":true,"children":[{"pane":{"directory":"/","fontSize":15}},{"pane":{}},{"pane":{"scrollback":"zz/../x"}}],"ratios":[2,1,1]}}]}]}"#;
 
     #[test]
@@ -258,7 +493,7 @@ mod tests {
         assert_eq!(window.selected_tab, 1);
         assert_eq!(parse_frame(&window.frame), Some(Frame { x: 296.0, y: 293.0, width: 920.0, height: 580.0 }));
         assert_eq!(first_font_size(&window.tabs[1]), Some(15.0));
-        let Some(Restored::Split { axis, ratio, second, .. }) = restore_node(&window.tabs[1]) else { panic!() };
+        let Some(Restored::Split { axis, ratio, second, .. }) = restore_node(&window.tabs[1], &mut no_text()) else { panic!() };
         assert_eq!(axis, Axis::Horizontal);
         assert!((ratio - 0.5).abs() < 1e-6);
         let Restored::Split { ratio, .. } = *second else { panic!() };
@@ -285,8 +520,8 @@ mod tests {
     #[test]
     fn panes_keep_their_own_text_size() {
         let pane = |size: f64| LayoutNode::Pane { directory: None, font_size: Some(size), scrollback: None };
-        assert!(matches!(restore_node(&pane(15.0)), Some(Restored::Pane { font_size: Some(15.0), .. })));
-        assert!(matches!(restore_node(&pane(200.0)), Some(Restored::Pane { font_size: None, .. })));
+        assert!(matches!(restore_node(&pane(15.0), &mut no_text()), Some(Restored::Pane { font_size: Some(15.0), .. })));
+        assert!(matches!(restore_node(&pane(200.0), &mut no_text()), Some(Restored::Pane { font_size: None, .. })));
     }
 
     #[test]
@@ -300,8 +535,12 @@ mod tests {
     fn saved_screens_from_another_version_are_ignored() {
         assert!(parse_saved_screen(br#"{"version":1,"lines":[{"runs":[[0,"hi"]]}]}"#).is_some());
         assert!(parse_saved_screen(br#"{"version":2,"lines":[{"runs":[[0,"hi"]]}]}"#).is_none());
+        assert!(parse_saved_screen(br#"{"version":99,"lines":"a different shape"}"#).is_none());
+        assert!(parse_saved_screen(br#"{"version":0,"lines":[{"runs":[[0,"hi"]]}]}"#).is_none());
+        assert!(parse_saved_screen(br#"{"lines":[{"runs":[[0,"hi"]]}]}"#).is_none());
         assert!(parse_saved_screen(br#"{"version":1,"lines":[]}"#).is_none());
         assert!(parse_saved_screen(b"plain text").is_none());
+        assert!(parse_saved_screen(br#"{"version":1,"styles":[{"block":3}],"lines":[{"runs":[[0,"hi"]]}],"blocks":[{"id":3}]}"#).is_some());
     }
 
     #[test]

@@ -121,7 +121,7 @@ impl Harness {
             let startup = format!(
                 "{prompt}\nHISTSIZE=100\nbind 'set enable-bracketed-paste on' 2>/dev/null\n\
                  _harness_state() {{\n  printf '%s\\0%s\\0%s\\0%s\\0%s' 0 \"${{READLINE_MARK:-0}}\" \"$READLINE_POINT\" '' \"$READLINE_LINE\" > '{}'\n}}\n\
-                 (( BASH_VERSINFO[0] < 4 )) || bind -x '\"\\e[7799~\": _harness_state'\n{profile}\n",
+                 (( BASH_VERSINFO[0] < 4 )) || for keymap in emacs vi-insert vi-command; do bind -m $keymap -x '\"\\e[7799~\": _harness_state'; done\n{profile}\n",
                 state_file.display(),
             );
             std::fs::write(home.join(".bash_profile"), startup).ok()?;
@@ -176,7 +176,7 @@ impl Harness {
 
     fn wait_for_prompt(&self) -> bool {
         let ready = wait_until(Duration::from_secs(20), || {
-            self.events.lock().unwrap().iter().any(|event| *event == ShellEvent::AtPrompt)
+            self.events.lock().unwrap().contains(&ShellEvent::AtPrompt)
         });
         ready && (!self.reports_state || self.state().is_some())
     }
@@ -306,11 +306,11 @@ impl Harness {
         wait_until(Duration::from_secs(5), || {
             let mut events = self.events.lock().unwrap();
             let position = events.iter().position(|event| matches!(event, ShellEvent::Menu { token: seen, .. } if seen == token));
-            if let Some(position) = position {
-                if let ShellEvent::Menu { items, .. } = events.remove(position) {
-                    let fields: Vec<&str> = items.iter().map(String::as_str).collect();
-                    found = Some(menu::parse(&fields));
-                }
+            if let Some(position) = position
+                && let ShellEvent::Menu { items, .. } = events.remove(position)
+            {
+                let fields: Vec<&str> = items.iter().map(String::as_str).collect();
+                found = Some(menu::parse(&fields));
             }
             found.is_some()
         });
@@ -653,7 +653,8 @@ mod completion_menu {
     use super::*;
 
     const FRUIT: &str = "_harness_fruit() {\n  local -a fruits=('apple:red fruit' 'apricot:orange fruit' 'banana:yellow fruit')\n  _describe fruit fruits\n}\n\
-_harness_register() {\n  compdef _harness_fruit fruit\n  precmd_functions=(${precmd_functions:#_harness_register})\n}\n\
+_harness_bytes() {\n  compadd -- $'caf\\xe9' cafe2\n}\n\
+_harness_register() {\n  compdef _harness_fruit fruit\n  compdef _harness_bytes bytes\n  precmd_functions=(${precmd_functions:#_harness_register})\n}\n\
 precmd_functions+=(_harness_register)";
 
     struct Project {
@@ -766,6 +767,34 @@ precmd_functions+=(_harness_register)";
         assert_eq!(candidates.iter().map(|candidate| candidate.detail.as_str()).collect::<Vec<_>>(), ["red fruit", "orange fruit"]);
         shell.answer(&Menu::new(candidates).handle(MenuKey::Enter));
         assert!(shell.buffer("fruit apple "));
+    }
+
+    #[test]
+    fn candidates_that_are_not_utf8_still_open_the_menu() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("bytes caf");
+        assert!(shell.buffer("bytes caf"));
+        shell.tab("bytes");
+        let candidates = shell.menu("bytes").expect("menu");
+        let mut names = texts(&candidates);
+        names.sort();
+        assert_eq!(names, ["cafe2", "caf\u{fffd}"]);
+        shell.answer(&Menu::new(candidates).handle(MenuKey::Escape));
+        shell.write("x");
+        assert!(shell.buffer("bytes cafx"));
+    }
+
+    #[test]
+    fn keys_typed_while_no_menu_answers_reach_the_shell() {
+        let project = project!();
+        let shell = &project.shell;
+        shell.write("cat ");
+        assert!(shell.buffer("cat "));
+        shell.tab("lost");
+        assert!(shell.menu("lost").is_some());
+        shell.write("ab");
+        assert!(shell.buffer("cat ab"));
     }
 
     #[test]
@@ -1036,7 +1065,7 @@ printf 'marked:%s\n' "$PS1"
         assert!(shell.finished(3));
         shell.write("echo again\r");
         assert!(shell.finished(4));
-        assert_eq!(shell.command_texts(), ["echo shown", "echo again"]);
+        assert_eq!(shell.command_texts(), ["echo shown", "echo shown", "echo again"]);
     }
 
     #[test]
@@ -1293,5 +1322,212 @@ harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\
         assert!(shell.wait_state(|state| state.cursor == 8).is_some());
         shell.click((4, row));
         assert!(shell.wait_state(|state| state.cursor == 0).is_some());
+    }
+}
+
+mod line_editing {
+    use super::*;
+    use crate::shell::ShellKind;
+
+    fn zsh_with(zshrc: &str, brisa_prompt: bool) -> Option<Harness> {
+        Harness::start(Setup { zshrc, brisa_prompt, ..Setup::default() })
+    }
+
+    fn clear_and_run(shell: &Harness, kind: ShellKind, command: &str) {
+        shell.write(&format!("{}{command}\r", kind.clear_line()));
+    }
+
+    #[test]
+    fn zsh_clears_the_line_in_emacs_and_vi_keymaps() {
+        for zshrc in ["", "bindkey -v"] {
+            let Some(shell) = zsh_with(zshrc, false) else { return };
+            shell.write("echo junk");
+            assert!(shell.buffer("echo junk"));
+            clear_and_run(&shell, ShellKind::Zsh, "echo first");
+            assert!(shell.finished(1));
+            if zshrc.is_empty() {
+                continue;
+            }
+            shell.write("echo junk\x1b");
+            shell.settle(0.6);
+            clear_and_run(&shell, ShellKind::Zsh, "echo second");
+            assert!(shell.finished(2), "{zshrc:?}:\n{}", shell.screen());
+            assert_eq!(shell.command_texts(), ["echo first", "echo second"], "{zshrc:?}");
+        }
+    }
+
+    #[test]
+    fn zsh_restores_the_clear_line_binding_a_plugin_removed() {
+        let wipe = "_harness_wipe() { local keymap; for keymap in emacs viins vicmd; do bindkey -M $keymap -r '^[[7777~'; done }\nprecmd_functions+=(_harness_wipe)";
+        for mode in ["", "bindkey -v"] {
+            let zshrc = format!("{mode}\n{wipe}");
+            let Some(shell) = zsh_with(&zshrc, false) else { return };
+            shell.write("echo junk");
+            assert!(shell.buffer("echo junk"));
+            clear_and_run(&shell, ShellKind::Zsh, "echo first");
+            assert!(shell.finished(1), "{mode:?}:\n{}", shell.screen());
+            shell.write("echo junk");
+            assert!(shell.buffer("echo junk"));
+            if !mode.is_empty() {
+                shell.write("\x1b");
+                shell.settle(0.6);
+            }
+            clear_and_run(&shell, ShellKind::Zsh, "echo second");
+            assert!(shell.finished(2), "{mode:?}:\n{}", shell.screen());
+            assert_eq!(shell.command_texts(), ["echo first", "echo second"], "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn bash_clears_the_line_in_emacs_and_vi_modes() {
+        for (program, _) in bash_programs() {
+            for profile in ["", "set -o vi"] {
+                let shell = Harness::start(Setup { bash: Some((program, profile)), ..Setup::default() }).expect("prompt");
+                shell.write("echo junk");
+                shell.settle(0.3);
+                clear_and_run(&shell, ShellKind::Bash, "echo first");
+                assert!(shell.finished(1));
+                if profile.is_empty() {
+                    continue;
+                }
+                shell.write("echo junk\x1b");
+                shell.settle(0.8);
+                clear_and_run(&shell, ShellKind::Bash, "echo second");
+                assert!(shell.finished(2), "{} {profile:?}:\n{}", program.display(), shell.screen());
+                assert_eq!(shell.command_texts(), ["echo first", "echo second"], "{} {profile:?}", program.display());
+            }
+        }
+    }
+
+    #[test]
+    fn bash_prompt_commands_see_the_exit_status() {
+        for (program, _) in bash_programs() {
+            let shell = Harness::start(Setup { bash: Some((program, "PROMPT_COMMAND='seen=$?'")), ..Setup::default() }).expect("prompt");
+            shell.write("sh -c 'exit 3'\r");
+            assert!(shell.finished(1), "{}:\n{}\n{:?}", program.display(), shell.screen(), shell.events.lock().unwrap());
+            shell.write("echo \"seen:$seen\"\r");
+            assert!(shell.finished(2));
+            assert!(shell.screen().contains("seen:3"), "{}:\n{}", program.display(), shell.screen());
+            let events = shell.events.lock().unwrap();
+            assert!(events.iter().any(|event| matches!(event, ShellEvent::CommandFinished { status: 3, .. })), "{events:?}");
+        }
+        for (program, _) in bash_programs() {
+            let profile = "set -E\nerrors=0\ntrap 'errors=$((errors + 1))' ERR\nPROMPT_COMMAND='seen=$?'";
+            let shell = Harness::start(Setup { bash: Some((program, profile)), ..Setup::default() }).expect("prompt");
+            shell.write("before=$errors\r");
+            assert!(shell.finished(1), "{}:\n{}", program.display(), shell.screen());
+            shell.write("sh -c 'exit 4'\r");
+            assert!(shell.finished(2), "{}:\n{}", program.display(), shell.screen());
+            shell.write("echo \"seen:$seen errors:$((errors - before))\"\r");
+            assert!(shell.finished(3));
+            assert!(shell.screen().contains("seen:4 errors:1"), "{}:\n{}", program.display(), shell.screen());
+        }
+    }
+
+    #[test]
+    fn every_bash_keeps_no_text_for_commands_it_does_not_remember() {
+        for (program, _) in bash_programs() {
+            for control in ["ignorespace", "ignoreboth"] {
+                let profile = format!("HISTCONTROL={control}");
+                let shell = Harness::start(Setup { bash: Some((program, &profile)), ..Setup::default() }).expect("prompt");
+                shell.write("echo shown\r");
+                assert!(shell.finished(1));
+                shell.write(" echo secret\r");
+                assert!(shell.finished(2));
+                shell.write("echo again\r");
+                assert!(shell.finished(3));
+                assert_eq!(shell.command_texts(), ["echo shown", "echo again"], "{} {control}", program.display());
+            }
+        }
+    }
+
+    #[test]
+    fn every_bash_keeps_the_text_of_repeated_commands() {
+        for (program, _) in bash_programs() {
+            for control in ["ignoredups", "ignoreboth", "erasedups"] {
+                let profile = format!("HISTCONTROL={control}");
+                let shell = Harness::start(Setup { bash: Some((program, &profile)), ..Setup::default() }).expect("prompt");
+                for (count, command) in ["echo twice", "echo twice", "true; echo pair", "true; echo pair"].into_iter().enumerate() {
+                    shell.write(&format!("{command}\r"));
+                    assert!(shell.finished(count + 1), "{} {control}:\n{}", program.display(), shell.screen());
+                }
+                assert_eq!(
+                    shell.command_texts(),
+                    ["echo twice", "echo twice", "true; echo pair", "true; echo pair"],
+                    "{} {control}",
+                    program.display()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn custom_zsh_prompts_and_prompt_frameworks_are_kept() {
+        let frameworks = [
+            "PROMPT='custom> '",
+            "starship_precmd() { :; }",
+            "prompt_starship_precmd() { :; }\nprecmd_functions+=(prompt_starship_precmd)",
+            "_omp_precmd() { :; }",
+        ];
+        for zshrc in frameworks {
+            let Some(shell) = zsh_with(zshrc, true) else { return };
+            shell.write("echo ready\r");
+            assert!(shell.finished(1));
+            assert!(!shell.screen().contains('❯'), "{zshrc:?}:\n{}", shell.screen());
+        }
+        for zshrc in ["", "export STARSHIP_SHELL=zsh POSH_THEME=x POSH_PID=1 ZSH_THEME=x"] {
+            let Some(shell) = zsh_with(zshrc, true) else { return };
+            assert!(shell.screen().contains('❯'), "{zshrc:?}:\n{}", shell.screen());
+        }
+        let Some(shell) = zsh_with("PROMPT='custom> '\nBRISA_PROMPT=1", true) else { return };
+        assert!(shell.screen().contains('❯'), "{}", shell.screen());
+    }
+
+    #[test]
+    fn bash_keeps_prompt_frameworks() {
+        for (program, _) in bash_programs() {
+            for profile in ["starship_precmd() { :; }", "_omp_hook() { :; }", "PROMPT_COMMAND='_omp_hook() { :; }'"] {
+                let shell = Harness::start(Setup { bash: Some((program, profile)), brisa_prompt: true, ..Setup::default() }).expect("prompt");
+                shell.write("echo ready\r");
+                assert!(shell.finished(1));
+                assert!(!shell.screen().contains('❯'), "{} {profile:?}:\n{}", program.display(), shell.screen());
+            }
+            let profile = "export STARSHIP_SHELL=bash POSH_THEME=x POSH_PID=1";
+            let shell = Harness::start(Setup { bash: Some((program, profile)), brisa_prompt: true, ..Setup::default() }).expect("prompt");
+            shell.write("echo ready\r");
+            assert!(shell.finished(1));
+            assert!(shell.screen().contains('❯'), "{} {profile:?}:\n{}", program.display(), shell.screen());
+        }
+    }
+
+    #[test]
+    fn exec_zsh_keeps_the_integration() {
+        let Some(shell) = zsh_with("", false) else { return };
+        shell.write("exec zsh\r");
+        assert!(wait_until(Duration::from_secs(20), || {
+            shell.events.lock().unwrap().iter().filter(|event| **event == ShellEvent::AtPrompt).count() >= 2
+        }));
+        shell.write("echo after\r");
+        assert!(shell.finished(1), "{}", shell.screen());
+        assert!(shell.command_texts().contains(&"echo after".to_string()));
+    }
+
+    #[test]
+    fn tab_in_history_search_puts_the_match_on_the_line() {
+        let Some(shell) = zsh_with("", false) else { return };
+        shell.write("echo remembered\r");
+        assert!(shell.finished(1));
+        shell.write("\x12remem");
+        shell.settle(0.3);
+        shell.write("\x1b[7774~token;");
+        assert!(shell.buffer("echo remembered"));
+    }
+
+    #[test]
+    fn a_custom_ctrl_r_binding_is_kept() {
+        let zshrc = "my-search() { BUFFER=custom-search }\nzle -N my-search\nbindkey '^R' my-search";
+        let Some(shell) = zsh_with(zshrc, false) else { return };
+        shell.write("\x12");
+        assert!(shell.buffer("custom-search"));
     }
 }

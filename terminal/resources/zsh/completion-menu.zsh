@@ -88,6 +88,16 @@ _brisa_menu_encode() {
   emulate -L zsh
   setopt extended_glob
   REPLY=${1//(#m)[%;[:cntrl:]]/%${(l:2::0:)$(( [##16] #MATCH ))}}
+  [[ $REPLY == *[^[:print:]]* ]] || return 0
+  local readable=$REPLY character
+  REPLY=
+  for character in "${(@s::)readable}"; do
+    if [[ $character == [^[:print:]] ]] && (( #character < 256 )); then
+      REPLY+=%${(l:2::0:)$(( [##16] #character ))}
+    else
+      REPLY+=$character
+    fi
+  done
 }
 
 _brisa_menu_publish() {
@@ -102,11 +112,19 @@ _brisa_menu_publish() {
 }
 
 _brisa_menu_await() {
-  local key reply=
+  emulate -L zsh
+  setopt extended_glob
+  local key reply= prefix=$'\e[7775~'
   while read -k 1 -t 600 key; do
     [[ $key == ';' ]] && break
     reply+=$key
-    (( $#reply < 24 )) || return 1
+    if (( $#reply <= $#prefix )) && [[ $prefix == "$reply"* ]]; then
+      continue
+    fi
+    if [[ $reply != "$prefix"(x|d|)[0-9]# || $#reply -ge 24 ]]; then
+      zle -U -- "$reply"
+      return 1
+    fi
   done
   local answer=${reply##*\~}
   [[ $reply == *$'\e[7775~'* && $answer == (d|)<-> ]] || return 1

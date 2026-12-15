@@ -7,7 +7,7 @@ use crate::images::{self, Geometry, ImageStore};
 use crate::shell::LineEditor;
 
 pub const BLOCK_URI: &str = "brisa:block/";
-const PREFIXES: [&[u8]; 6] = [b"133;", b"7770;", b"1337;", b"7;", b"9;", b"777;"];
+const PREFIXES: [&[u8]; 7] = [b"133;", b"7770;", b"1337;", b"7;", b"8;", b"9;", b"777;"];
 const SMALL_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 64 * 1024 * 1024;
 const INTERRUPTED: [i32; 4] = [130, 146, 147, 148];
@@ -77,7 +77,7 @@ fn percent_decode(text: &str) -> String {
 }
 
 #[cfg(unix)]
-fn machine_name() -> Option<String> {
+pub(crate) fn machine_name() -> Option<String> {
     let mut buffer = [0u8; 256];
     let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
     if result != 0 {
@@ -88,7 +88,7 @@ fn machine_name() -> Option<String> {
 }
 
 #[cfg(windows)]
-fn machine_name() -> Option<String> {
+pub(crate) fn machine_name() -> Option<String> {
     std::env::var("COMPUTERNAME").ok()
 }
 
@@ -97,7 +97,7 @@ fn base_name(host: &str) -> String {
     lower.strip_suffix(".local").unwrap_or(&lower).to_string()
 }
 
-fn local_host(host: &str) -> bool {
+pub(crate) fn local_host(host: &str) -> bool {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     let host = base_name(host);
     host.is_empty()
@@ -114,7 +114,10 @@ fn directory_from_url(url: &str) -> Option<PathBuf> {
     let path = &rest[slash..];
     let decoded = percent_decode(path);
     if cfg!(windows) {
-        let trimmed = decoded.trim_start_matches('/');
+        let trimmed = decoded.strip_prefix('/').unwrap_or(&decoded);
+        if trimmed.starts_with(['/', '\\']) {
+            return None;
+        }
         return Some(PathBuf::from(trimmed.replace('/', "\\")));
     }
     Some(PathBuf::from(decoded))
@@ -122,6 +125,16 @@ fn directory_from_url(url: &str) -> Option<PathBuf> {
 
 pub fn is_failure(status: i32) -> bool {
     status != 0 && !INTERRUPTED.contains(&status)
+}
+
+fn ignored_in_osc(byte: u8) -> bool {
+    matches!(byte, 0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1c..=0x1f)
+}
+
+fn is_internal_link(link: &[u8]) -> bool {
+    let uri = link.splitn(2, |&byte| byte == b';').nth(1).unwrap_or_default();
+    let uri = uri.trim_ascii_start();
+    uri.len() >= 6 && uri[..6].eq_ignore_ascii_case(b"brisa:")
 }
 
 pub fn parse_block_uri(uri: &str) -> Option<u64> {
@@ -135,13 +148,16 @@ fn visible_text(text: &str, limit: usize) -> String {
         .collect()
 }
 
-fn is_hidden(character: char) -> bool {
+pub fn is_hidden(character: char) -> bool {
     let value = character as u32;
     value < 0x20
         || value == 0x7f
+        || value == 0x061c
+        || value == 0xfeff
         || (0x80..=0x9f).contains(&value)
-        || (0x202a..=0x202e).contains(&value)
-        || (0x2066..=0x2069).contains(&value)
+        || (0x200b..=0x200f).contains(&value)
+        || (0x2028..=0x202e).contains(&value)
+        || (0x2060..=0x2069).contains(&value)
 }
 
 fn base64_text(text: &str) -> Option<String> {
@@ -212,6 +228,7 @@ pub struct ShellFilter {
     overflow: bool,
     block: u64,
     prompt_open: bool,
+    integrated_block: Option<u64>,
     token: String,
     geometry: Arc<Mutex<Geometry>>,
     images: Arc<Mutex<ImageStore>>,
@@ -229,6 +246,7 @@ impl ShellFilter {
             overflow: false,
             block: 0,
             prompt_open: false,
+            integrated_block: None,
             token,
             geometry,
             images,
@@ -379,6 +397,7 @@ impl ShellFilter {
                     self.body.push(byte);
                 }
             }
+            Decision::Pending if ignored_in_osc(byte) => {}
             Decision::Pending => {
                 self.body.push(byte);
                 self.decide(output);
@@ -419,13 +438,22 @@ impl ShellFilter {
             Decision::Ours => {
                 let body = std::mem::take(&mut self.body);
                 if !self.overflow {
-                    self.handle(&body, output);
+                    self.handle(&body, terminator, output);
                 }
             }
         }
     }
 
-    fn handle(&mut self, body: &[u8], output: &mut Vec<u8>) {
+    fn handle(&mut self, body: &[u8], terminator: &[u8], output: &mut Vec<u8>) {
+        if body.starts_with(b"8;") {
+            let visible: Vec<u8> = body.iter().copied().filter(|&byte| !ignored_in_osc(byte)).collect();
+            if !is_internal_link(&visible[2..]) {
+                output.extend_from_slice(b"\x1b]");
+                output.extend_from_slice(&visible);
+                output.extend_from_slice(terminator);
+            }
+            return;
+        }
         if let Some(image) = body.strip_prefix(b"1337;") {
             let geometry = *self.geometry.lock().expect("geometry");
             let mut store = self.images.lock().expect("images");
@@ -479,6 +507,9 @@ impl ShellFilter {
                 output.extend_from_slice(b"\x1b]8;;\x07");
                 output.extend_from_slice(RESET_KEYBOARD_MODES);
                 self.keyboard.pop(usize::MAX);
+                if self.integrated_block == Some(self.block) {
+                    return;
+                }
                 if let Some(status) = fields.next().and_then(|status| status.parse().ok()) {
                     self.events.push(ShellEvent::CommandFinished { block: self.block, status, seconds: None });
                 }
@@ -495,7 +526,12 @@ impl ShellFilter {
     fn shell_integration(&mut self, message: &str) {
         let (kind, rest) = message.split_once(';').unwrap_or((message, ""));
         match kind {
-            "prompt" => self.events.push(ShellEvent::AtPrompt),
+            "prompt" => {
+                if self.authentic(rest) {
+                    self.integrated_block = Some(self.block);
+                    self.events.push(ShellEvent::AtPrompt);
+                }
+            }
             "region" => self.events.push(ShellEvent::Region(rest == "1")),
             "editor" => {
                 let mut fields = rest.split(';');
@@ -529,10 +565,14 @@ impl ShellFilter {
             }
             "end" => {
                 let mut fields = rest.split(';');
+                if !self.authentic(fields.next().unwrap_or_default()) {
+                    return;
+                }
+                let block = *self.integrated_block.get_or_insert(self.block);
                 let status = fields.next().and_then(|status| status.parse().ok());
                 let seconds = fields.next().and_then(|seconds| seconds.parse().ok());
                 if let Some(status) = status {
-                    self.events.push(ShellEvent::CommandFinished { block: self.block, status, seconds });
+                    self.events.push(ShellEvent::CommandFinished { block, status, seconds });
                 }
             }
             "request" => {
@@ -674,7 +714,7 @@ mod tests {
         let mut filter = filter("secret");
         run(
             &mut filter,
-            &[b"\x1b]133;A\x07\x1b]133;B\x07\x1b]7770;prompt\x07\x1b]7770;command;secret;make test\x07\x1b]133;C\x07out\x1b]133;D;2\x07\x1b]7770;end;2;14\x07"],
+            &[b"\x1b]133;A\x07\x1b]133;B\x07\x1b]7770;prompt;secret\x07\x1b]7770;command;secret;make test\x07\x1b]133;C\x07out\x1b]133;D;2\x07\x1b]7770;end;secret;2;14\x07"],
         );
         assert_eq!(
             filter.take_events(),
@@ -682,10 +722,65 @@ mod tests {
                 ShellEvent::AtPrompt,
                 ShellEvent::CommandText { block: 1, text: "make test".into() },
                 ShellEvent::CommandStarted { block: 1 },
-                ShellEvent::CommandFinished { block: 1, status: 2, seconds: None },
                 ShellEvent::CommandFinished { block: 1, status: 2, seconds: Some(14) },
             ]
         );
+    }
+
+    #[test]
+    fn foreign_shells_finish_commands_with_standard_markers_only() {
+        let mut filter = filter("secret");
+        run(&mut filter, &[b"\x1b]133;A\x07\x1b]133;C\x07out\x1b]133;D;1\x07"]);
+        assert_eq!(
+            filter.take_events(),
+            vec![ShellEvent::CommandStarted { block: 1 }, ShellEvent::CommandFinished { block: 1, status: 1, seconds: None }]
+        );
+    }
+
+    #[test]
+    fn program_output_cannot_fake_the_prompt_or_a_finished_command() {
+        let mut filter = filter("secret");
+        run(&mut filter, &[b"\x1b]7770;prompt\x07\x1b]7770;prompt;guess\x07\x1b]7770;end;0;99\x07\x1b]7770;end;guess;0;99\x07"]);
+        assert!(filter.take_events().is_empty());
+        run(&mut filter, &[b"\x1b]7770;prompt;secret\x07\x1b]133;D;0\x07"]);
+        assert_eq!(filter.take_events(), vec![ShellEvent::AtPrompt]);
+    }
+
+    #[test]
+    fn nested_shells_finish_their_own_blocks_while_the_outer_command_runs() {
+        let mut filter = filter("secret");
+        run(&mut filter, &[b"\x1b]133;A\x07\x1b]7770;prompt;secret\x07\x1b]133;C\x07"]);
+        run(&mut filter, &[b"\x1b]133;A\x07\x1b]133;C\x07remote\x1b]133;D;2\x07"]);
+        run(&mut filter, &[b"\x1b]7770;end;secret;0;5\x07"]);
+        let events = filter.take_events();
+        assert_eq!(
+            events,
+            vec![
+                ShellEvent::AtPrompt,
+                ShellEvent::CommandStarted { block: 1 },
+                ShellEvent::CommandStarted { block: 2 },
+                ShellEvent::CommandFinished { block: 2, status: 2, seconds: None },
+                ShellEvent::CommandFinished { block: 1, status: 0, seconds: Some(5) },
+            ]
+        );
+        let mut state = crate::blocks::ShellState::default();
+        for (index, event) in events.into_iter().enumerate() {
+            state.apply(event);
+            assert_eq!(state.running, (1..4).contains(&index), "after event {index}");
+        }
+        assert!(state.failed(2));
+    }
+
+    #[test]
+    fn program_output_cannot_create_internal_links() {
+        let mut filter = filter("t");
+        let output = run(&mut filter, &[b"a\x1b]8;id=x;brisa:block/1\x07b\x1b]8;;BRISA:image/1/0\x1b\\c\x1b]8;; brisa:block/2\x07d"]);
+        assert_eq!(output, b"abcd");
+        let link: &[u8] = b"\x1b]8;id=1;https://example.com/brisa:x\x07t\x1b]8;;\x07";
+        assert_eq!(run(&mut filter, &[link]), link);
+        let output = run(&mut filter, &[b"e\x1b]8;;bri\x01sa:restored\x07f\x1b]\x008;;brisa:block/3\x07g"]);
+        assert_eq!(output, b"efg");
+        assert_eq!(run(&mut filter, &[b"\x1b]8\x02;;brisa:restored\x07x"]), b"x");
     }
 
     #[test]
@@ -789,6 +884,10 @@ mod tests {
         assert_eq!(directory_from_url("file:///tmp"), Some(PathBuf::from(if cfg!(windows) { "tmp" } else { "/tmp" })));
         assert!(directory_from_url("file://localhost/tmp").is_some());
         assert!(directory_from_url("file://remote-server.example/tmp").is_none());
+        if cfg!(windows) {
+            assert!(directory_from_url("file:////server/share").is_none());
+            assert!(directory_from_url("file:///%5C%5Cserver%5Cshare").is_none());
+        }
         if let Some(name) = machine_name() {
             assert!(directory_from_url(&format!("file://{name}/tmp")).is_some(), "{name}");
             assert!(directory_from_url(&format!("file://{}.local/tmp", base_name(&name))).is_some());

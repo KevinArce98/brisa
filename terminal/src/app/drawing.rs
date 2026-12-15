@@ -109,7 +109,15 @@ impl App {
             window::menu_overlay(window, pane, pane.menu.as_ref()?, frame, &mut overlay)
         });
         window.menu_geometry = menu_geometry;
-        let suggestion = focused_id.and_then(|focused| {
+        let preedit = self.ime_preedit.as_ref().filter(|(window_id, _)| *window_id == id).map(|(_, text)| text.clone());
+        let cursor_cell = focused_id.and_then(|focused| {
+            let (_, _, frame) = frames.iter().find(|(pane_id, _, _)| *pane_id == focused)?;
+            let (line, column) = frame.cursor?;
+            let metrics = window.panes.get(&focused)?.cell;
+            let (left, top) = frame.text_origin;
+            Some((left + column as f32 * metrics.width, top + line as f32 * metrics.height, metrics))
+        });
+        let suggestion = focused_id.filter(|_| preedit.is_none()).and_then(|focused| {
             let pane = window.panes.get(&focused).filter(|pane| pane.draws_suggestions())?;
             let file = pane.shell.history_file.clone();
             if self.suggestion_history.as_ref().is_none_or(|(loaded, _)| *loaded != file) {
@@ -131,16 +139,30 @@ impl App {
                 bold: false,
             });
         }
+        if let (Some((x, y, metrics)), Some(text)) = (cursor_cell, preedit) {
+            let width = unicode_width::UnicodeWidthStr::width(text.as_str()).max(1) as f32 * metrics.width;
+            let thickness = scale.max(1.0).round();
+            overlay.rects.push(frame::Rect { x, y, width, height: metrics.height, color: theme.background, alpha: 1.0, radius: 0.0 });
+            overlay.rects.push(frame::Rect { x, y: y + metrics.height - thickness, width, height: thickness, color: theme.foreground, alpha: 1.0, radius: 0.0 });
+            overlay.labels.push(crate::render::Label { x, y, width: width + metrics.width, text, color: theme.foreground, bold: false });
+        }
+        if window_focused && let Some((x, y, metrics)) = cursor_cell {
+            let area = [x.round() as i32, y.round() as i32, metrics.width.ceil() as i32, metrics.height.ceil() as i32];
+            if self.ime_area != Some((id, area)) {
+                self.ime_area = Some((id, area));
+                window.window.set_ime_cursor_area(PhysicalPosition::new(area[0], area[1]), winit::dpi::PhysicalSize::new(area[2] as u32, area[3] as u32));
+            }
+        }
         for (pane_id, _) in &placements {
             if let Some(pane) = window.panes.get(pane_id) {
                 window::search_bar(window, pane, Some(*pane_id) == focused_id, &mut overlay);
             }
         }
-        if let Some(link) = window.link.clone() {
-            if let Some((_, _, frame)) = frames.iter().find(|(pane_id, _, _)| *pane_id == link.pane) {
-                let offset = window.panes.get(&link.pane).map_or(0, |pane| pane.session.term.lock().display_offset() as i32);
-                window::link_underline(window, &link, frame, offset, &mut overlay);
-            }
+        if let Some(link) = window.link.clone()
+            && let Some((_, _, frame)) = frames.iter().find(|(pane_id, _, _)| *pane_id == link.pane)
+        {
+            let offset = window.panes.get(&link.pane).map_or(0, |pane| pane.session.term.lock().display_offset() as i32);
+            window::link_underline(window, &link, frame, offset, &mut overlay);
         }
         window.banner_buttons = banner.as_ref().map(|banner| window::banner(window, banner, &mut overlay)).unwrap_or_default();
         window.palette_geometry =

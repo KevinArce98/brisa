@@ -17,7 +17,10 @@ use self::selection::Selection;
 use crate::emulator::{Color, CursorShape, Event, GridSize, Mode, Point, Reply, Rgb, Scroll, Settings};
 
 const PALETTE_SIZE: usize = 269;
-const TITLE_STACK_MAX_DEPTH: usize = 4096;
+const TITLE_STACK_MAX_DEPTH: usize = 64;
+const MAX_TITLE_LENGTH: usize = 4096;
+const KEYBOARD_STACK_MAX_DEPTH: usize = 16;
+const SUPPORTED_KEYBOARD_FLAGS: u8 = Mode::KITTY_DISAMBIGUATE;
 const TAB_INTERVAL: usize = 8;
 const FOREGROUND_INDEX: usize = 256;
 const CURSOR_INDEX: usize = 258;
@@ -88,6 +91,7 @@ struct State {
     mode: Modes,
     keyboard_flags: u8,
     keyboard_stack: Vec<u8>,
+    inactive_keyboard_flags: u8,
     inactive_keyboard_stack: Vec<u8>,
     region_start: i32,
     region_end: i32,
@@ -120,6 +124,7 @@ impl Terminal {
             mode: Modes::DEFAULT,
             keyboard_flags: 0,
             keyboard_stack: Vec::new(),
+            inactive_keyboard_flags: 0,
             inactive_keyboard_stack: Vec::new(),
             region_start: 0,
             region_end: size.lines as i32,
@@ -195,6 +200,7 @@ impl Terminal {
             mouse_drag: mode.contains(Modes::MOUSE_DRAG),
             mouse_motion: mode.contains(Modes::MOUSE_MOTION),
             sgr_mouse: mode.contains(Modes::SGR_MOUSE),
+            utf8_mouse: mode.contains(Modes::UTF8_MOUSE),
             kitty_flags: self.state.keyboard_flags,
         }
     }
@@ -254,7 +260,7 @@ impl Terminal {
 
     pub fn rendered_cursor_point(&self) -> Point {
         let mut point = self.cursor_point();
-        if self.state.grid.cell(point.line, point.column).has(Cell::SPACER) {
+        if point.column > 0 && self.state.grid.cell(point.line, point.column).has(Cell::SPACER) {
             point.column -= 1;
         }
         point
@@ -282,6 +288,25 @@ impl Terminal {
 
     pub fn clear_scrollback(&mut self) {
         self.state.clear_screen(3);
+    }
+
+    fn primary_grid(&self) -> &Grid {
+        if self.state.mode.contains(Modes::ALT_SCREEN) { &self.state.inactive } else { &self.state.grid }
+    }
+
+    pub fn primary_topmost_line(&self) -> i32 {
+        self.primary_grid().topmost_line()
+    }
+
+    pub fn primary_wraps(&self, line: i32) -> bool {
+        let grid = self.primary_grid();
+        grid.cell(line, grid.columns() - 1).has(Cell::WRAPLINE)
+    }
+
+    pub fn primary_cell(&self, point: Point) -> CellRef<'_> {
+        let row = self.primary_grid().row(point.line);
+        let cell = row.cells[point.column];
+        CellRef { row, column: point.column, cell, style: self.state.styles.get(cell.style), links: &self.state.links }
     }
 }
 
@@ -540,6 +565,9 @@ fn parse_rgb(color: &[u8]) -> Option<Rgb> {
 fn parse_legacy_color(color: &[u8]) -> Option<Rgb> {
     let length = color.len() / 3;
     let component = |slice: &[u8]| {
+        if slice.len() > 4 {
+            return None;
+        }
         let value = usize::from_str_radix(std::str::from_utf8(slice).ok()?, 16).ok()? << 4;
         Some((value >> (4 * slice.len().saturating_sub(1))) as u8)
     };
@@ -666,6 +694,12 @@ impl State {
             for column in (cursor.column..columns - width).rev() {
                 row.swap(column + width, column);
             }
+            for column in cursor.column..cursor.column + width {
+                row.set(column, Cell::default());
+            }
+            row.repair_wide_boundary(cursor.column);
+            row.repair_wide_boundary(cursor.column + width);
+            row.repair_wide_boundary(columns);
         }
         if width == 1 {
             self.write_at_cursor(character, 0);
@@ -857,6 +891,20 @@ impl State {
         self.grid.cursor.line as i32
     }
 
+    fn move_vertically(&mut self, delta: i32, column: usize) {
+        let line = self.cursor_line();
+        let top = if line >= self.region_start { self.region_start } else { 0 };
+        let bottom = if line < self.region_end { self.region_end - 1 } else { self.lines() as i32 - 1 };
+        self.grid.cursor.line = (line + delta).clamp(top, bottom) as usize;
+        self.grid.cursor.column = column.min(self.columns() - 1);
+        self.grid.cursor.input_needs_wrap = false;
+    }
+
+    fn set_column(&mut self, column: usize) {
+        self.grid.cursor.column = column.min(self.columns() - 1);
+        self.grid.cursor.input_needs_wrap = false;
+    }
+
     fn move_forward(&mut self, columns: usize) {
         self.grid.cursor.column = (self.grid.cursor.column + columns).min(self.columns() - 1);
         self.grid.cursor.input_needs_wrap = false;
@@ -914,14 +962,17 @@ impl State {
         for column in source..destination {
             row.set(column, blank);
         }
+        row.repair_wide_boundary(source);
+        row.repair_wide_boundary(destination);
+        row.repair_wide_boundary(columns);
     }
 
     fn delete_chars(&mut self, count: usize) {
         let cursor = self.grid.cursor;
         let columns = self.columns();
-        let count = count.min(columns);
         let start = cursor.column;
-        let end = (start + count).min(columns - 1);
+        let count = count.min(columns - start);
+        let end = start + count;
         let blank = self.grid.blank();
         let row = self.grid.row_mut(cursor.line as i32);
         for offset in 0..columns - end {
@@ -929,6 +980,10 @@ impl State {
         }
         for column in columns - count..columns {
             row.set(column, blank);
+        }
+        row.repair_wide_boundary(start);
+        if count < columns {
+            row.cells[columns - 1 - count].remove(Cell::LEADING_SPACER);
         }
     }
 
@@ -940,6 +995,8 @@ impl State {
         for column in cursor.column..end {
             row.set(column, blank);
         }
+        row.repair_wide_boundary(cursor.column);
+        row.repair_wide_boundary(end);
     }
 
     fn clear_line(&mut self, mode: u16) {
@@ -967,7 +1024,7 @@ impl State {
         let lines = self.lines() as i32;
         match mode {
             1 => {
-                if cursor.line > 1 {
+                if cursor.line > 0 {
                     self.grid.reset_rows(0..cursor.line as i32);
                 }
                 let end = (cursor.column + 1).min(self.columns());
@@ -1024,12 +1081,12 @@ impl State {
 
     fn set_scrolling_region(&mut self, top: usize, bottom: Option<usize>) {
         let lines = self.lines();
-        let bottom = bottom.unwrap_or(lines);
+        let bottom = bottom.unwrap_or(lines).min(lines);
         if top >= bottom {
             return;
         }
-        self.region_start = (top as i32 - 1).min(lines as i32);
-        self.region_end = (bottom as i32).min(lines as i32);
+        self.region_start = top as i32 - 1;
+        self.region_end = bottom as i32;
         self.goto(0, 0);
     }
 
@@ -1047,7 +1104,7 @@ impl State {
             self.inactive.reset_rows(0..lines);
         }
         std::mem::swap(&mut self.keyboard_stack, &mut self.inactive_keyboard_stack);
-        self.keyboard_flags = self.keyboard_stack.last().copied().unwrap_or(0);
+        std::mem::swap(&mut self.keyboard_flags, &mut self.inactive_keyboard_flags);
         std::mem::swap(&mut self.grid, &mut self.inactive);
         self.mode.0 ^= Modes::ALT_SCREEN;
         self.selection = None;
@@ -1065,16 +1122,27 @@ impl State {
         self.region_end = self.lines() as i32;
         self.tabs = initial_tabs(self.columns());
         self.title_stack = Vec::new();
-        self.title = None;
         self.selection = None;
         self.keyboard_stack = Vec::new();
         self.inactive_keyboard_stack = Vec::new();
         self.mode = Modes::DEFAULT;
         self.keyboard_flags = 0;
+        self.inactive_keyboard_flags = 0;
+        self.palette.fill(None);
         self.send(Event::CursorBlinkingChange);
+        self.set_title(None);
     }
 
-    fn set_title(&mut self, title: Option<String>) {
+    fn set_title(&mut self, mut title: Option<String>) {
+        if let Some(text) = title.as_mut()
+            && text.len() > MAX_TITLE_LENGTH
+        {
+            let mut end = MAX_TITLE_LENGTH;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.truncate(end);
+        }
         self.title.clone_from(&title);
         self.send(match title {
             Some(title) => Event::Title(title),
@@ -1221,24 +1289,35 @@ impl State {
             5 => self.reply("\x1b[0n".to_string()),
             6 => {
                 let cursor = self.grid.cursor;
-                self.reply(format!("\x1b[{};{}R", cursor.line + 1, cursor.column + 1));
+                let line = if self.mode.contains(Modes::ORIGIN) { self.cursor_line() - self.region_start } else { self.cursor_line() };
+                self.reply(format!("\x1b[{};{}R", line + 1, cursor.column + 1));
             }
             _ => {}
         }
     }
 
     fn push_keyboard_mode(&mut self, flags: u8) {
-        self.keyboard_stack.push(flags);
-        self.keyboard_flags = flags;
+        if self.keyboard_stack.len() >= KEYBOARD_STACK_MAX_DEPTH {
+            self.keyboard_stack.remove(0);
+        }
+        self.keyboard_stack.push(self.keyboard_flags);
+        self.keyboard_flags = flags & SUPPORTED_KEYBOARD_FLAGS;
     }
 
     fn pop_keyboard_modes(&mut self, count: u16) {
-        let length = self.keyboard_stack.len().saturating_sub(count as usize);
+        let count = count as usize;
+        if count > self.keyboard_stack.len() {
+            self.keyboard_stack.clear();
+            self.keyboard_flags = 0;
+            return;
+        }
+        let length = self.keyboard_stack.len() - count;
+        self.keyboard_flags = self.keyboard_stack[length];
         self.keyboard_stack.truncate(length);
-        self.keyboard_flags = self.keyboard_stack.last().copied().unwrap_or(0);
     }
 
     fn set_keyboard_mode(&mut self, flags: u8, behavior: u16) {
+        let flags = flags & SUPPORTED_KEYBOARD_FLAGS;
         self.keyboard_flags = match behavior {
             3 => self.keyboard_flags & !flags,
             2 => self.keyboard_flags | flags,
@@ -1247,7 +1326,7 @@ impl State {
     }
 
     fn report_keyboard_mode(&mut self) {
-        let flags = self.keyboard_stack.last().copied().unwrap_or(0);
+        let flags = self.keyboard_flags;
         self.reply(format!("\x1b[?{flags}u"));
     }
 
@@ -1410,11 +1489,11 @@ impl Perform for State {
             (b'@', []) => self.insert_blank(arguments.next_or(1) as usize),
             (b'A', []) => {
                 let count = arguments.next_or(1) as i32;
-                self.goto(self.cursor_line() - count, self.grid.cursor.column);
+                self.move_vertically(-count, self.grid.cursor.column);
             }
             (b'B', []) | (b'e', []) => {
                 let count = arguments.next_or(1) as i32;
-                self.goto(self.cursor_line() + count, self.grid.cursor.column);
+                self.move_vertically(count, self.grid.cursor.column);
             }
             (b'b', []) => {
                 if let Some(character) = self.preceding_char {
@@ -1429,13 +1508,13 @@ impl Perform for State {
             (b'd', []) => self.goto(arguments.next_or(1) as i32 - 1, self.grid.cursor.column),
             (b'E', []) => {
                 let count = arguments.next_or(1) as i32;
-                self.goto(self.cursor_line() + count, 0);
+                self.move_vertically(count, 0);
             }
             (b'F', []) => {
                 let count = arguments.next_or(1) as i32;
-                self.goto(self.cursor_line() - count, 0);
+                self.move_vertically(-count, 0);
             }
-            (b'G', []) | (b'`', []) => self.goto(self.cursor_line(), arguments.next_or(1) as usize - 1),
+            (b'G', []) | (b'`', []) => self.set_column(arguments.next_or(1) as usize - 1),
             (b'g', []) => match arguments.next_or(0) {
                 0 => {
                     let column = self.grid.cursor.column;
@@ -1683,5 +1762,224 @@ impl Perform for State {
             b"112" => self.reset_color(CURSOR_INDEX),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn terminal(columns: usize, lines: usize, bytes: &[u8]) -> Terminal {
+        let mut terminal = Terminal::new(&Settings::default(), GridSize { columns, lines, cell_width: 10.0, cell_height: 20.0 });
+        terminal.advance(bytes);
+        terminal
+    }
+
+    fn line_text(terminal: &Terminal, line: i32) -> String {
+        (0..terminal.columns()).map(|column| terminal.cell(Point::new(line, column)).character()).collect()
+    }
+
+    fn replies(terminal: &mut Terminal) -> Vec<String> {
+        terminal
+            .take_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::PtyWrite(text) => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn titles(terminal: &mut Terminal) -> Vec<Option<String>> {
+        terminal
+            .take_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Title(title) => Some(Some(title)),
+                Event::ResetTitle => Some(None),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn has_broken_wide_cell(terminal: &Terminal) -> bool {
+        let last = terminal.columns() - 1;
+        (0..terminal.screen_lines() as i32).any(|line| {
+            (0..=last).any(|column| {
+                let cell = terminal.cell(Point::new(line, column));
+                let next_is_spacer = column < last && terminal.cell(Point::new(line, column + 1)).is_trailing_spacer();
+                let previous_is_wide = column > 0 && terminal.cell(Point::new(line, column - 1)).is_wide();
+                (cell.is_wide() && !next_is_spacer)
+                    || (cell.is_trailing_spacer() && !previous_is_wide)
+                    || (cell.is_leading_spacer() && column != last)
+            })
+        })
+    }
+
+    #[test]
+    fn deleting_past_the_line_end_keeps_the_cells_left_of_the_cursor() {
+        let terminal = terminal(10, 1, b"0123456789\x1b[1;6H\x1b[8P");
+        assert_eq!(line_text(&terminal, 0), "01234     ");
+    }
+
+    #[test]
+    fn deleting_a_character_before_a_wrapped_wide_character_drops_the_leading_spacer() {
+        let terminal = terminal(4, 3, "abc🙂d\x1b[1;1H\x1b[P".as_bytes());
+        assert!(!has_broken_wide_cell(&terminal));
+        assert_eq!(line_text(&terminal, 0), "bc  ");
+    }
+
+    #[test]
+    fn shifting_a_wide_character_in_half_blanks_it() {
+        let deleted = terminal(4, 1, "世 \r\x1b[P".as_bytes());
+        assert!(!has_broken_wide_cell(&deleted));
+        assert_eq!(deleted.rendered_cursor_point(), Point::new(0, 0));
+        let inserted = terminal(4, 1, "ab世\x1b[1;4H\x1b[@".as_bytes());
+        assert!(!has_broken_wide_cell(&inserted));
+        assert_eq!(line_text(&inserted, 0), "ab  ");
+        let pushed_off = terminal(4, 1, "ab世\r\x1b[@".as_bytes());
+        assert!(!has_broken_wide_cell(&pushed_off));
+        assert_eq!(line_text(&pushed_off, 0), " ab ");
+        let erased = terminal(4, 1, "a世b\x1b[1;3H\x1b[X".as_bytes());
+        assert!(!has_broken_wide_cell(&erased));
+        assert_eq!(line_text(&erased, 0), "a  b");
+        let typed = terminal(4, 1, "ab世\x1b[1;2H\x1b[4hx".as_bytes());
+        assert!(!has_broken_wide_cell(&typed));
+        assert_eq!(line_text(&typed, 0), "axb ");
+    }
+
+    #[test]
+    fn resizing_the_alternate_screen_repairs_cut_wide_characters() {
+        let mut widened = terminal(3, 3, "\x1b[?1049hc 🙂".as_bytes());
+        widened.resize(GridSize { columns: 4, lines: 3, cell_width: 10.0, cell_height: 20.0 });
+        assert!(!has_broken_wide_cell(&widened));
+        let mut narrowed = terminal(4, 2, "\x1b[?1049hab世".as_bytes());
+        narrowed.resize(GridSize { columns: 3, lines: 2, cell_width: 10.0, cell_height: 20.0 });
+        assert!(!has_broken_wide_cell(&narrowed));
+        assert_eq!(line_text(&narrowed, 0), "ab ");
+    }
+
+    #[test]
+    fn relative_moves_stay_relative_in_origin_mode() {
+        let mut terminal = terminal(10, 10, b"\x1b[4;8r\x1b[?6h\x1b[2;1H\x1b[5G");
+        assert_eq!(terminal.cursor_point(), Point::new(4, 4));
+        terminal.advance(b"\x1b[A");
+        assert_eq!(terminal.cursor_point(), Point::new(3, 4));
+        terminal.advance(b"\x1b[9A");
+        assert_eq!(terminal.cursor_point(), Point::new(3, 4));
+        terminal.advance(b"\x1b[9B");
+        assert_eq!(terminal.cursor_point(), Point::new(7, 4));
+        terminal.advance(b"\x1b[2F");
+        assert_eq!(terminal.cursor_point(), Point::new(5, 0));
+        terminal.advance(b"\x1b[3d");
+        assert_eq!(terminal.cursor_point(), Point::new(5, 0));
+        terminal.take_events();
+        terminal.advance(b"\x1b[6n");
+        assert_eq!(replies(&mut terminal), ["\x1b[3;1R"]);
+    }
+
+    #[test]
+    fn vertical_moves_stop_at_the_margins_only_from_inside_the_region() {
+        let mut terminal = terminal(10, 10, b"\x1b[4;8r\x1b[6;1H\x1b[9A");
+        assert_eq!(terminal.cursor_point(), Point::new(3, 0));
+        terminal.advance(b"\x1b[2;1H\x1b[9A");
+        assert_eq!(terminal.cursor_point(), Point::new(0, 0));
+        terminal.advance(b"\x1b[10;1H\x1b[9A");
+        assert_eq!(terminal.cursor_point(), Point::new(3, 0));
+    }
+
+    #[test]
+    fn erase_above_from_the_second_line_clears_the_first() {
+        let terminal = terminal(3, 3, b"abc\r\ndef\r\nghi\x1b[2;2H\x1b[1J");
+        assert_eq!(line_text(&terminal, 0), "   ");
+        assert_eq!(line_text(&terminal, 1), "  f");
+        assert_eq!(line_text(&terminal, 2), "ghi");
+    }
+
+    #[test]
+    fn a_scrolling_region_starting_below_the_screen_is_ignored() {
+        let terminal = terminal(3, 4, b"\x1b[10;20r\x1b[4;1Ha\r\nb\r\nc");
+        assert_eq!(line_text(&terminal, 1), "a  ");
+        assert_eq!(line_text(&terminal, 2), "b  ");
+        assert_eq!(line_text(&terminal, 3), "c  ");
+    }
+
+    #[test]
+    fn dcs_strings_end_only_at_string_terminators() {
+        let terminal = terminal(20, 1, "\x1bPtmux;hello “quoted” text\x1b\\after".as_bytes());
+        assert_eq!(line_text(&terminal, 0), "after               ");
+    }
+
+    #[test]
+    fn osc_parameters_beyond_the_limit_stay_in_the_last_one() {
+        let uri = format!("https://example.com/{}", "a;".repeat(20));
+        let terminal = terminal(4, 1, format!("\x1b]8;;{uri}\x07x").as_bytes());
+        assert_eq!(terminal.cell(Point::new(0, 0)).hyperlink(), Some(uri.as_str()));
+        let mut titled = terminal_with_title(&"t;".repeat(30));
+        assert_eq!(titles(&mut titled), [Some("t;".repeat(30))]);
+    }
+
+    fn terminal_with_title(title: &str) -> Terminal {
+        terminal(4, 1, format!("\x1b]2;{title}\x07").as_bytes())
+    }
+
+    #[test]
+    fn long_titles_are_truncated_on_a_character_boundary() {
+        let mut titled = terminal_with_title(&"ñ".repeat(MAX_TITLE_LENGTH));
+        let title = titles(&mut titled).pop().flatten().unwrap();
+        assert!(title.len() <= MAX_TITLE_LENGTH && title.len() > MAX_TITLE_LENGTH - 4);
+        assert!(title.chars().all(|character| character == 'ñ'));
+    }
+
+    #[test]
+    fn the_title_stack_is_bounded() {
+        let mut terminal = terminal_with_title("first");
+        terminal.advance(&b"\x1b[22t".repeat(TITLE_STACK_MAX_DEPTH * 4));
+        assert_eq!(terminal.state.title_stack.len(), TITLE_STACK_MAX_DEPTH);
+    }
+
+    #[test]
+    fn overlong_legacy_colors_are_rejected() {
+        let terminal = terminal(4, 1, b"\x1b]4;1;#000000000000000000001000000000000000000001000000000000000000001\x07\x1b]4;2;#ffffff\x07");
+        assert_eq!(terminal.palette(1), None);
+        assert_eq!(terminal.palette(2), Some(Rgb { r: 0xff, g: 0xff, b: 0xff }));
+    }
+
+    #[test]
+    fn full_reset_restores_the_title_and_colors() {
+        let mut terminal = terminal_with_title("busy");
+        terminal.advance(b"\x1b]4;1;#ff0000\x07\x1b]10;#00ff00\x07\x1b]12;#0000ff\x07");
+        titles(&mut terminal);
+        terminal.advance(b"\x1bc");
+        assert_eq!(titles(&mut terminal), [None]);
+        assert!((0..PALETTE_SIZE).all(|index| terminal.palette(index).is_none()));
+    }
+
+    #[test]
+    fn zero_width_characters_per_cell_are_bounded() {
+        let terminal = terminal(4, 1, format!("e{}", "\u{301}".repeat(1000)).as_bytes());
+        assert_eq!(terminal.cell(Point::new(0, 0)).zerowidth().len(), 16);
+    }
+
+    #[test]
+    fn kitty_keyboard_flags_follow_the_stack_and_report_what_is_supported() {
+        let mut terminal = terminal(4, 1, b"\x1b[=5u\x1b[?u");
+        assert_eq!(replies(&mut terminal), ["\x1b[?1u"]);
+        terminal.advance(b"\x1b[>0u\x1b[?u\x1b[<u\x1b[?u");
+        assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?1u"]);
+        terminal.advance(b"\x1b[=1;3u\x1b[?u\x1b[=31;2u\x1b[?u");
+        assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?1u"]);
+        terminal.advance(b"\x1b[?1049h\x1b[?u\x1b[>1u\x1b[?1049l\x1b[?u\x1b[<5u\x1b[?u\x1b[?1049h\x1b[?u");
+        assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?1u", "\x1b[?0u", "\x1b[?1u"]);
+    }
+
+    #[test]
+    fn the_kitty_keyboard_stack_is_bounded_and_drops_the_oldest_entry() {
+        let mut terminal = terminal(4, 1, &b"\x1b[>1u".repeat(1000));
+        assert_eq!(terminal.state.keyboard_stack.len(), KEYBOARD_STACK_MAX_DEPTH);
+        terminal.advance(&b"\x1b[<u".repeat(KEYBOARD_STACK_MAX_DEPTH));
+        assert_eq!(terminal.mode().kitty_flags, 1);
+        terminal.advance(b"\x1b[<u");
+        assert_eq!(terminal.mode().kitty_flags, 0);
     }
 }

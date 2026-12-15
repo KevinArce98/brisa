@@ -1,6 +1,8 @@
 const MAX_PARAMS: usize = 32;
 const MAX_INTERMEDIATES: usize = 2;
 const MAX_OSC_PARAMS: usize = 16;
+const MAX_OSC_LENGTH: usize = 8 * 1024 * 1024;
+const RETAINED_OSC_CAPACITY: usize = 64 * 1024;
 
 pub trait Perform {
     fn print_ascii(&mut self, text: &[u8]);
@@ -101,6 +103,7 @@ pub struct Parser {
     osc_raw: Vec<u8>,
     osc_params: [(usize, usize); MAX_OSC_PARAMS],
     osc_param_count: usize,
+    osc_overflow: bool,
     partial_utf8: [u8; 4],
     partial_utf8_len: usize,
 }
@@ -292,7 +295,7 @@ impl Parser {
                         .unwrap_or('\u{fffd}');
                     performer.print(character);
                     self.partial_utf8_len = 0;
-                    return valid - old;
+                    return character.len_utf8() - old;
                 }
                 match error.error_len() {
                     Some(length) => {
@@ -343,6 +346,7 @@ impl Parser {
             0x5d => {
                 self.osc_raw.clear();
                 self.osc_param_count = 0;
+                self.osc_overflow = false;
                 self.state = State::OscString;
             }
             0x30..=0x7e => {
@@ -498,7 +502,6 @@ impl Parser {
                 self.reset_params();
                 self.state = State::Escape;
             }
-            0x9c => self.state = State::Ground,
             _ => {}
         }
     }
@@ -520,8 +523,9 @@ impl Parser {
                 self.reset_params();
                 self.state = State::Escape;
             }
-            0x3b => self.osc_put_param(),
-            _ => self.osc_raw.push(byte),
+            0x3b if self.osc_param_count + 1 < MAX_OSC_PARAMS => self.osc_put_param(),
+            _ if self.osc_raw.len() < MAX_OSC_LENGTH => self.osc_raw.push(byte),
+            _ => self.osc_overflow = true,
         }
     }
 
@@ -584,21 +588,24 @@ impl Parser {
         let end = self.osc_raw.len();
         match self.osc_param_count {
             0 => self.osc_params[0] = (0, end),
-            MAX_OSC_PARAMS => return,
             count => self.osc_params[count] = (self.osc_params[count - 1].1, end),
         }
         self.osc_param_count += 1;
     }
 
     fn osc_end<P: Perform>(&mut self, performer: &mut P, byte: u8) {
-        self.osc_put_param();
-        let mut params: [&[u8]; MAX_OSC_PARAMS] = [&[]; MAX_OSC_PARAMS];
-        for (slot, &(start, end)) in params.iter_mut().zip(&self.osc_params[..self.osc_param_count]) {
-            *slot = &self.osc_raw[start..end];
+        if !self.osc_overflow {
+            self.osc_put_param();
+            let mut params: [&[u8]; MAX_OSC_PARAMS] = [&[]; MAX_OSC_PARAMS];
+            for (slot, &(start, end)) in params.iter_mut().zip(&self.osc_params[..self.osc_param_count]) {
+                *slot = &self.osc_raw[start..end];
+            }
+            performer.osc_dispatch(&params[..self.osc_param_count], byte == 0x07);
         }
-        performer.osc_dispatch(&params[..self.osc_param_count], byte == 0x07);
         self.osc_raw.clear();
+        self.osc_raw.shrink_to(RETAINED_OSC_CAPACITY);
         self.osc_param_count = 0;
+        self.osc_overflow = false;
     }
 
     fn reset_params(&mut self) {
@@ -606,5 +613,81 @@ impl Parser {
         self.ignoring = false;
         self.param = 0;
         self.params.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Recorder {
+        text: String,
+        osc: Vec<Vec<Vec<u8>>>,
+    }
+
+    impl Perform for Recorder {
+        fn print_ascii(&mut self, text: &[u8]) {
+            self.text.extend(text.iter().map(|&byte| byte as char));
+        }
+
+        fn print(&mut self, character: char) {
+            self.text.push(character);
+        }
+
+        fn execute(&mut self, _: u8) {}
+
+        fn csi_dispatch(&mut self, _: &Params, _: &[u8], _: bool, _: u8) {}
+
+        fn esc_dispatch(&mut self, _: &[u8], _: u8) {}
+
+        fn osc_dispatch(&mut self, params: &[&[u8]], _: bool) {
+            self.osc.push(params.iter().map(|param| param.to_vec()).collect());
+        }
+    }
+
+    fn feed(chunks: &[&[u8]]) -> (Parser, Recorder) {
+        let mut parser = Parser::default();
+        let mut recorder = Recorder::default();
+        for chunk in chunks {
+            parser.advance(&mut recorder, chunk);
+        }
+        (parser, recorder)
+    }
+
+    #[test]
+    fn utf8_split_across_reads_keeps_every_character() {
+        let text = "ñoñ日本🙂x\u{301}é";
+        let bytes = text.as_bytes();
+        for first in 0..=bytes.len() {
+            for second in first..=bytes.len() {
+                let (_, recorder) = feed(&[&bytes[..first], &bytes[first..second], &bytes[second..]]);
+                assert_eq!(recorder.text, text, "split at {first} and {second}");
+            }
+        }
+        assert_eq!(feed(&[b"\xc3", b"\xb1o\xc3\xb1"]).1.text, "ñoñ");
+    }
+
+    #[test]
+    fn an_unterminated_osc_string_stops_growing_and_is_dropped() {
+        let filler = vec![b'a'; MAX_OSC_LENGTH + 1024];
+        let (parser, recorder) = feed(&[b"\x1b]0;", &filler, b"\x07\x1b]0;ok\x07"]);
+        assert_eq!(recorder.osc, [vec![b"0".to_vec(), b"ok".to_vec()]]);
+        assert!(parser.osc_raw.capacity() <= RETAINED_OSC_CAPACITY);
+    }
+
+    #[test]
+    fn osc_parameters_past_the_limit_are_kept_in_the_last_one() {
+        let (_, recorder) = feed(&[b"\x1b]8;;", "a;".repeat(20).as_bytes(), b"\x07"]);
+        let params = &recorder.osc[0];
+        assert_eq!(params.len(), MAX_OSC_PARAMS);
+        let rest = "a;".repeat(20 - (MAX_OSC_PARAMS - 3));
+        assert_eq!(params[MAX_OSC_PARAMS - 1], rest.as_bytes());
+    }
+
+    #[test]
+    fn a_c1_string_terminator_byte_inside_utf8_does_not_end_a_dcs_string() {
+        let (_, recorder) = feed(&["\x1bPtmux;“quoted”\x1b\\after".as_bytes()]);
+        assert_eq!(recorder.text, "after");
     }
 }
