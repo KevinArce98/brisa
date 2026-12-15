@@ -115,7 +115,7 @@ impl App {
                 palette: None,
                 palette_geometry: None,
                 language: self.language(),
-                banner_buttons: Vec::new(),
+                banner_geometry: None,
                 popup: None,
                 popup_geometry: None,
                 dialog: None,
