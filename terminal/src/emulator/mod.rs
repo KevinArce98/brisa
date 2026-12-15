@@ -1,5 +1,7 @@
 mod event_loop;
 mod fair_mutex;
+#[cfg(test)]
+mod fuzz;
 mod pty;
 mod search;
 #[cfg(test)]

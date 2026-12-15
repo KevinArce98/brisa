@@ -15,6 +15,13 @@ The same corpus checks Brisa's own core in `src/emulator/vt/`: `native_core_matc
 BRISA_GENERATED_CASES=50000 cargo test --release native_core_matches_alacritty
 ```
 
+`random_input_never_panics_or_hangs` in `src/emulator/fuzz.rs` checks Brisa's core alone. Each case starts at a random size from 2x1, then mixes random bytes and escape sequences fed in random chunks with resizes, selections, searches and scrolling, and checks that the cursor and the visible cells stay on the screen. A case that panics or runs longer than 20 seconds fails with its seed. It runs 150 cases by default; run more, or repeat one, with:
+
+```bash
+BRISA_FUZZ_CASES=50000 cargo test --release random_input_never_panics
+BRISA_FUZZ_SEED=1234 cargo test random_input_never_panics
+```
+
 `native_core_matches_alacritty_after_style_compaction` writes more than 20 000 distinct styles and hyperlinks, clears the history, switches to the alternate screen and back, restores a saved cursor and resizes, so the core drops unused styles and renumbers the rest several times. Its screen must still match alacritty's.
 
 Some known differences are left out of the generated streams on purpose:
