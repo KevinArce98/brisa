@@ -2,11 +2,14 @@
 
 All notable changes to Brisa are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-14
+
+Brisa 1.0: the Rust rewrite of Brisa for macOS, Windows and Linux, now on its own terminal engine, with an interface in nine languages and the fixes from a security audit. The changes from 0.6 to 1.0 are spread over this release and the three betas below.
 
 ### Added
 
 - The interface is also in Brazilian Portuguese, French, German, Italian, Japanese, Simplified Chinese and Korean. Pick a language in Settings > Behavior, or set the `language` key in `config.json` to `pt-BR`, `fr`, `de`, `it`, `ja`, `zh-Hans` or `ko`. With `system`, Brisa follows the system language when it is one of these, and uses English otherwise. Shell messages and the `brisa` command help follow the same language.
+- Let programs write to the clipboard (OSC 52) in Settings > Behavior, or `clipboard_write` in `config.json`, turns off clipboard writes from programs. It is on by default.
 
 ### Changed
 
@@ -14,11 +17,36 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 - Panes run on Brisa's own terminal engine instead of alacritty_terminal. Through a shell it reads 30 MB of plain output in 0.09 s instead of 0.22 s, keeps a full pane with 10 000 lines of scrollback in 16.6 MB instead of 51 MB, and redraws only the lines that changed. Selection, search, scrollback, links, images and the shell integration work as before.
 - Brisa starts the shell with its own pseudoterminal code, adapted from alacritty_terminal, on macOS, Linux and Windows (ConPTY). alacritty_terminal is no longer part of the app, which is about 200 KB smaller.
 - Drawing a pane takes about half the time, because Brisa no longer creates a string for every cell of every frame.
+- Restored panes keep their colors, the marks of failed commands and their command blocks, so jumping between commands works on restored output too. Wrapped lines reflow to the new width. Text saved by earlier versions still restores, as plain text.
+- The session is kept when you close the last window, so the next launch brings it back.
+
+### Security
+
+- Brisa asks before it runs a command that a program in the terminal sends it, such as `brisa run`. Each pane gets its own secret token for Brisa's prompt and command marks, and `brisa:` links that come from program output are dropped.
+- The Run and Open Link dialogs show the whole command or URL, wrapped over several lines, and refuse text with bidirectional, control or zero-width characters that could hide part of it. The risky paste dialog now selects Cancel by default.
+- Clicking a file in the output opens only documents, images, audio and video directly. Other files open in your editor or show in the file manager, and network paths are never opened.
+- Programs can write at most 1 MiB to the clipboard at a time, and only while the window has focus.
+- An inline image that would take more than 128 MiB once decoded is refused, so one escape sequence can no longer use up the memory. Titles, OSC strings, the title and kitty keyboard stacks, and combining characters per cell are bounded too.
+- The git prompt no longer runs a repository's `core.fsmonitor` command.
+- `brisa://` links from other apps are rate-limited, paths dropped on a pane are quoted for the shell it runs, and session and update files are readable only by you.
+- On Windows, Brisa loads a bundled `conpty.dll` only from its own folder, never from the current folder or `PATH`.
 
 ### Fixed
 
 - Copying a selection that ends where a wide character (such as a CJK character or an emoji) wrapped to the next line copies that character, instead of the first character of the line above.
 - On macOS, the pointer is an arrow over the window buttons and the title, instead of the text cursor. It also stays an arrow over the tab bar when it leaves a link while ⌘ is held.
+- Text typed with an input method (IME), such as Japanese or Chinese, shows while you compose it, and the candidate window opens at the cursor.
+- Characters whose bytes arrive split across two reads are no longer garbled, and wide characters stay whole when a program inserts, deletes or erases characters next to them or the screen is resized.
+- The terminal handles more escape sequences correctly: deleting characters past the end of a line, relative moves and cursor reports in origin mode, erasing from the second line up, scroll regions with invalid margins, DCS strings, OSC color changes and resets.
+- Searching the scrollback no longer stops responding on some lines with wide characters.
+- Closing a pane no longer waits for programs that ignore the hangup signal, and the last output of a program that exits is shown.
+- Ctrl+/ sends the same code as in other terminals, and mouse reports in UTF-8 mouse mode are correct past column 94.
+- Brisa never overwrites a `config.json` it cannot read, keeps a `config.json` that is a symlink, and shows an error when saving or reloading settings fails.
+- Update checks: a manual check no longer interrupts an update that is downloading, a failed check is retried sooner, a dismissed update banner comes back only on a manual check, and rolling back a failed update works on Windows.
+- bash keeps `$?` for your own `PROMPT_COMMAND`, leaves prompt frameworks and your own key bindings alone, keeps the integration after `exec zsh`, clears the line in vi mode and keeps the text of commands that `HISTCONTROL` skips as duplicates. zsh's integration keeps working when a plugin rebuilds the keymaps.
+- On PowerShell, a click on the right half of a character puts the cursor after it, clicks after wide characters land in the right place, a double click highlights the whole word, the highlight clears when a click moves the cursor, and a click or menu sent while a command runs no longer shows up as text like `ep;4;0;2;0;2;`.
+- Command blocks longer than 5000 lines and focus reports when switching panes work correctly, as do `match_directory` on Windows and menu actions with no window open.
+- Session restore writes its files atomically, keeps restored text until the next save, saves real hyperlinks, restores the shell screen under a full-screen program, no longer repeats the restored note, and limits what a damaged session file can restore.
 
 ## [1.0.0-beta.3] - 2026-12-14
 
@@ -167,6 +195,7 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
+[1.0.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0
 [1.0.0-beta.3]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.1

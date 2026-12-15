@@ -26,8 +26,8 @@ Terminal ligera para macOS, Windows y Linux, escrita en Rust con su propio motor
 ## Requisitos
 
 - macOS 13 o superior, Apple Silicon o Intel
-- Windows de 64 bits (x86_64), en beta
-- Linux x86_64 con glibc 2.35 o superior (por ejemplo, Ubuntu 22.04 o superior), en beta
+- Windows de 64 bits (x86_64)
+- Linux x86_64 con glibc 2.35 o superior (por ejemplo, Ubuntu 22.04 o superior)
 - zsh, el shell por defecto de macOS, para todas las funciones. PowerShell en Windows y bash 4 o más nuevo tienen las sugerencias, el menú de completado, la búsqueda de historial, el clic para mover el cursor, el prompt, `z`, `imgcat` y el comando `brisa`; el propio PSReadLine de PowerShell resalta la sintaxis. El `/bin/bash` 3.2 que trae macOS tiene el prompt, `z` e `imgcat`. fish también funciona: tiene bloques por comando, seguimiento de carpeta y el comando `brisa`, pero no las sugerencias, el resaltado, el prompt, `z` ni los atajos de edición. El shell se elige en Ajustes > Comportamiento.
 
 ## Instalación
@@ -39,16 +39,14 @@ Terminal ligera para macOS, Windows y Linux, escrita en Rust con su propio motor
 
 La app está firmada con Developer ID y notarizada por Apple, así que abre sin avisos.
 
-### Windows y Linux (beta)
+### Windows y Linux
 
-Por ahora las versiones de Windows y Linux están en prereleases, empezando por [1.0.0-beta.1](https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.1). Abre el release más reciente marcado como **Pre-release** en [Releases](https://github.com/KevinArce98/brisa/releases) y descarga:
+Descarga desde [Releases](https://github.com/KevinArce98/brisa/releases/latest):
 
 - Windows: `Brisa-<versión>-windows-x86_64.zip`. Descomprímelo y ejecuta `Brisa\brisa.exe`. No está firmado, así que SmartScreen puede preguntar antes de abrirlo.
 - Linux: `Brisa-<versión>-linux-x86_64.tar.gz`. Descomprímelo y ejecuta `Brisa/brisa`.
 
 Deja la carpeta `resources` junto al ejecutable: ahí están la integración con el shell y el comando `brisa`.
-
-Para probar la beta de 1.0 en macOS, descarga el DMG del mismo prerelease.
 
 ### Actualizaciones
 
