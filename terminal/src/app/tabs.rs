@@ -182,6 +182,7 @@ impl App {
         ) {
             Ok(session) => {
                 let pending = command.map(|command| (command, Instant::now() + PROMPT_WAIT));
+                session.term.lock().set_color_scheme(window.theme.is_dark());
                 let mut pane = Pane::new(id, session, directory, pending, cell, font_size, font_override);
                 if let Some(replay) = replay {
                     pane.shell.blocks = replay.blocks;
@@ -234,6 +235,10 @@ impl App {
             window.window.set_theme(appearance);
         }
         titlebar::style(&window.window, &theme, self.config.background_opacity < 1.0);
+        let dark = theme.is_dark();
+        for pane in window.panes.values() {
+            pane.session.term.lock().set_color_scheme(dark);
+        }
         window.theme = theme;
         window.window.request_redraw();
         if family != window.font_family {

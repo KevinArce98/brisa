@@ -1117,6 +1117,15 @@ impl Screen<'_> {
         self.send_native_events();
     }
 
+    pub fn set_color_scheme(&mut self, dark: bool) {
+        match &mut self.0 {
+            #[cfg(test)]
+            ScreenKind::Alacritty(_) => {}
+            ScreenKind::Native(terminal, _) => terminal.set_color_scheme(dark),
+        }
+        self.send_native_events();
+    }
+
     pub fn set_focused(&mut self, _focused: bool) {
         #[cfg(test)]
         if let ScreenKind::Alacritty(term) = &mut self.0 {

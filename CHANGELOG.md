@@ -7,6 +7,7 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 ### Added
 
 - Full kitty keyboard protocol. Besides disambiguating keys (flag 1), programs can now ask for repeat and release events (flag 2), the shifted and base layout keys (flag 4), every key as an escape code, including Enter, Tab, Backspace, plain letters, modifier keys and the keypad (flag 8), and the text a key types (flag 16). Release events go to the pane that got the key press, so a key used for a Brisa shortcut never sends a release.
+- Programs can follow the light or dark theme. `CSI ? 996 n` answers `CSI ? 997 ; 1 n` for a dark theme and `CSI ? 997 ; 2 n` for a light one, and with mode 2031 on (`CSI ? 2031 h`) Brisa sends that answer by itself whenever the theme changes, including when it follows the system appearance. Neovim and Helix use it to switch themes on their own. A theme counts as dark when its background is dark.
 - Curly, dotted and dashed underlines (`SGR 4:3`, `4:4` and `4:5`), which Neovim and Helix use to mark errors, are drawn in their own style instead of as a plain underline, and restored sessions keep them.
 
 ### Changed
