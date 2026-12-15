@@ -4,12 +4,25 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- Full kitty keyboard protocol. Besides disambiguating keys (flag 1), programs can now ask for repeat and release events (flag 2), the shifted and base layout keys (flag 4), every key as an escape code, including Enter, Tab, Backspace, plain letters, modifier keys and the keypad (flag 8), and the text a key types (flag 16). Release events go to the pane that got the key press, so a key used for a Brisa shortcut never sends a release.
+- Curly, dotted and dashed underlines (`SGR 4:3`, `4:4` and `4:5`), which Neovim and Helix use to mark errors, are drawn in their own style instead of as a plain underline, and restored sessions keep them.
+
+### Changed
+
+- Closing the last tab of a window with a shortcut, the tab's close button or a middle click now works like closing the window: the next launch restores the session. A window whose shells all exit is still not restored.
+- The Run and Open Link dialogs wrap the command or URL again when the window gets smaller, the scale changes or the font size changes. Before, the action was refused whenever the window size changed after the dialog opened.
+
 ### Fixed
 
+- An inline image that cannot be decoded (damaged, too large or in an unsupported format) leaves a short notice in the terminal, in the app's language, instead of disappearing without a trace.
+- In bash, the completion menu opens for file names that are not valid UTF-8, as it already did in zsh. Before, a single such name kept the menu from opening.
 - The pointer is an arrow over the update banner and its buttons, the command palette, the completion menu and the dialogs, instead of the text cursor. It is the text cursor over the palette's search field, the tab name while you rename a tab, and the text fields in Settings. A click on the update banner outside its buttons no longer selects text in the pane under it.
 
 ### Security
 
+- When fish 4 or a prompt theme writes its own command markers next to Brisa's, program output can no longer mark the running command as finished. Every prompt marker before a command starts now belongs to the same prompt. SECURITY.md describes what output can still do in shells without Brisa's integration.
 - The git status in the prompt no longer runs `clean` or `process` filters that a repository defines in its own `.git/config`. Before, entering a downloaded repository with such a filter could run its command. Filters from your global or system git config, such as Git LFS, still work. If a repository defines a filter whose name Brisa cannot turn off, the prompt shows no git status there.
 - On Windows and Linux, Brisa installs an update only if it is signed with Brisa's own update key (minisign, with post-quantum SLH-DSA or Ed25519 keys), in addition to matching the SHA-256 that GitHub publishes. The signature also names the file, so a signed archive cannot be passed off as another version. A release without a valid signature is offered only as a link to its page.
 
