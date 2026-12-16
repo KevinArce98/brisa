@@ -1,6 +1,6 @@
 # Brisa: qué sigue
 
-Lista de trabajo pendiente después de la auditoría de diciembre de 2026 y del PR #42 (arreglos de bugs y vulnerabilidades, mergeado en `77f920d`). Marca cada casilla al terminarla.
+Lista de trabajo pendiente después de la auditoría de diciembre de 2026 y del PR #42 (arreglos de bugs y vulnerabilidades, mergeado en `77f920d`). Marca cada casilla al terminarla. Todo lo marcado hasta ahora salió en la 1.1.0, publicada el 16 de diciembre de 2026.
 
 Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 
@@ -8,7 +8,7 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 
 ## 1. Seguridad pendiente
 
-- [x] **Firmar las actualizaciones de Windows y Linux.** Hecho en el PR #45: el actualizador exige `<archivo>.minisig` firmado con la clave de Brisa (minisign 2, SLH-DSA, id `BA6B6D3E30F779AD`) y que la firma nombre el archivo exacto. Al publicar, firma con `./scripts/sign-release.sh` y sube cada `.minisig` junto a su archivo. La clave privada vive solo en `~/.minisign/brisa-update.key`; mantén su respaldo. La firma de código de Windows (Authenticode, SmartScreen) sigue pendiente en la sección 5.
+- [x] **Firmar las actualizaciones de Windows y Linux.** Hecho en el PR #45: el actualizador exige `<archivo>.minisig` firmado con la clave de Brisa (minisign 2, SLH-DSA, id `BA6B6D3E30F779AD`) y que la firma nombre el archivo exacto. Al publicar, firma con `./scripts/sign-release.sh` y sube cada `.minisig` junto a su archivo. La clave privada vive solo en `~/.minisign/brisa-update.key`, protegida con contraseña, así que el script la pide al firmar; mantén su respaldo. La 1.1.0 es el primer release con `.minisig`. La firma de código de Windows (Authenticode, SmartScreen) sigue pendiente en la sección 5.
 - [x] **Correr `cargo audit` y añadirlo a CI.** Hecho: el workflow `audit.yml` corre `cargo audit` cuando cambian `Cargo.toml` o `Cargo.lock`, y cada lunes, porque salen avisos nuevos sin tocar el código. Falla solo con vulnerabilidades, y hoy no hay ninguna. `owned_ttf_parser` pasó de 0.25.1 (yanked) a 0.25.3. Quedan avisos que no hacen fallar CI: `lru` 0.16.4 es unsound en `LruCache::pop()` y llega por `glyphon` 0.12, que no tiene versión más nueva; `ttf-parser`, `zvariant`, `zvariant_derive` y `zbus_names` no tienen mantenimiento. Revisarlos cuando `glyphon`, `winit` o `accesskit` publiquen versiones nuevas.
 - [x] **`git status` del prompt en repos hostiles.** Hecho: el prompt de zsh, bash y PowerShell desactiva los filtros `clean` y `process` que vienen de la config del repo (`local` o `worktree`) antes de `git status`, además de `core.fsmonitor`. Los filtros de la config global, como Git LFS, siguen funcionando. Si el nombre del filtro no se puede desactivar, no se muestra el estado de git.
 - [x] **`OSC 133;D` falso en shells sin integración.** Hecho: SECURITY.md lo documenta como limitación conocida, con lo que puede y no puede hacer un marcador falso. Al escribir las pruebas de fish salió un problema real: fish 4 y los temas de prompt escriben su propio `133;A` junto al de Brisa, eso movía el comando a otro bloque y un `133;D` falso lo daba por terminado aunque el shell tuviera la integración. Ahora todo `133;A` antes de que empiece el comando pertenece al mismo prompt.
@@ -39,6 +39,8 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 - [ ] Integración de fish (no estaba instalado durante la auditoría).
 - [ ] zsh-vi-mode y otros plugins que rehacen keymaps (limpiar la línea, Ctrl+R, widgets).
 - [ ] bash 5 con `HISTCONTROL=ignoredups` y `set -E` con trap ERR (CI lo cubre en Linux; probar también a mano).
+- [ ] Actualizar de 1.0.0 a 1.1.0 desde la app en macOS, Windows y Linux. La 1.0.0 solo comprueba el SHA-256; la primera actualización que exige la firma minisign es la siguiente a 1.1.0, así que probarla en Windows y Linux al publicar esa.
+- [ ] Subrayados curly, dotted y dashed en pantalla en las tres plataformas, con Neovim o Helix.
 
 ---
 
@@ -104,7 +106,7 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 ## Orden sugerido
 
 1. CI con clippy, fmt, `--locked` y `cargo audit`, y la limpieza de avisos. Hecho.
-2. Búsqueda con regex, modos 2031 y 2026, barra de desplazamiento con marcas.
+2. Búsqueda con regex, modos 2031 y 2026, barra de desplazamiento con marcas. Hecho, en la 1.1.0.
 3. Encabezado de comando fijo y modo hints.
 4. Grafemas, box-drawing y ligaduras.
 5. Distribución (Homebrew, winget) y firma de código en Windows. La firma de actualizaciones ya está hecha.
