@@ -39,6 +39,7 @@ mod quick;
 mod render;
 mod requests;
 mod saved_screen;
+mod scrollbar;
 mod search;
 mod secure;
 mod session;

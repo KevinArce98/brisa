@@ -115,6 +115,7 @@ impl App {
                 cursor: PhysicalPosition::new(0.0, 0.0),
                 dragging: None,
                 captured: None,
+                scrolling: None,
                 menu_geometry: None,
                 logical_padding: self.config.padding,
                 always_show_tab_bar: self.config.always_show_tab_bar,

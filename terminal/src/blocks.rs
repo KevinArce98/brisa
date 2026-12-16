@@ -231,6 +231,23 @@ pub fn prompt_starts(term: &Screen) -> Vec<i32> {
     starts
 }
 
+pub fn prompt_marks(term: &Screen, shell: &ShellState) -> Vec<(i32, bool)> {
+    const LEADING_COLUMNS: usize = 4;
+    let columns = term.columns().min(LEADING_COLUMNS);
+    let mut marks = Vec::new();
+    let mut previous = None;
+    for line in term.topmost_line()..=term.bottommost_line() {
+        let block = (0..columns).find_map(|column| parse_block_uri(term.cell(Point::new(line, column)).hyperlink()?.uri()));
+        if let Some(block) = block
+            && previous != Some(block)
+        {
+            marks.push((line, shell.failed(block)));
+        }
+        previous = block;
+    }
+    marks
+}
+
 pub fn prompt_target(term: &Screen, upward: bool) -> Option<i32> {
     let top = -(term.display_offset() as i32);
     let starts = prompt_starts(term);
@@ -329,6 +346,15 @@ mod tests {
     fn prompts_are_found_for_navigation() {
         let term = terminal(SESSION);
         assert_eq!(prompt_starts(&term.lock()), vec![0, 3, 5]);
+    }
+
+    #[test]
+    fn prompt_marks_flag_the_prompts_of_failed_commands() {
+        let term = terminal(SESSION);
+        let mut shell = ShellState::default();
+        shell.apply(ShellEvent::CommandFinished { block: 1, status: 1, seconds: None });
+        shell.apply(ShellEvent::CommandFinished { block: 2, status: 0, seconds: None });
+        assert_eq!(prompt_marks(&term.lock(), &shell), vec![(0, true), (3, false), (5, false)]);
     }
 
     #[test]

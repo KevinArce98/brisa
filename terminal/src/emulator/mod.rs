@@ -212,6 +212,7 @@ pub struct Mode {
     pub mouse_motion: bool,
     pub sgr_mouse: bool,
     pub utf8_mouse: bool,
+    pub synchronized: bool,
     pub kitty_flags: u8,
 }
 
@@ -246,6 +247,7 @@ impl Mode {
             mouse_motion: mode.contains(TermMode::MOUSE_MOTION),
             sgr_mouse: mode.contains(TermMode::SGR_MOUSE),
             utf8_mouse: mode.contains(TermMode::UTF8_MOUSE),
+            synchronized: false,
             kitty_flags: kitty.iter().filter(|(flag, _)| mode.contains(*flag)).fold(0, |flags, (_, bit)| flags | bit),
         }
     }

@@ -58,6 +58,18 @@ impl App {
         inside
     }
 
+    fn scroll_to_pointer(window: &BrisaWindow, pane_id: PaneId, y: f32) {
+        let Some(pane) = window.panes.get(&pane_id) else { return };
+        let track = crate::scrollbar::track(pane.rect, window.scale());
+        let mut term = pane.session.term.lock();
+        let view = crate::scrollbar::View::of(&term);
+        let target = view.offset_at(track, y);
+        if target != view.offset {
+            term.scroll(Scroll::Delta(target as i32 - view.offset as i32));
+            window.window.request_redraw();
+        }
+    }
+
     pub(super) fn mouse_button(&mut self, event_loop: &ActiveEventLoop, id: WindowId, state: ElementState, button: WinitButton) {
         let pressed = state == ElementState::Pressed;
         let Some(window) = self.windows.get_mut(&id) else { return };
@@ -169,6 +181,13 @@ impl App {
                 window.dragging = Some(divider);
                 return;
             }
+            if button == WinitButton::Left
+                && let Some(pane_id) = window.scrollbar_at(x, y)
+            {
+                window.scrolling = Some(pane_id);
+                Self::scroll_to_pointer(window, pane_id, y);
+                return;
+            }
             if Self::menu_click(window, x, y) {
                 return;
             }
@@ -226,7 +245,7 @@ impl App {
             if let Some(pane) = self.windows.get_mut(&id).and_then(|window| window.panes.get_mut(&pane_id)) {
                 pane.mouse.focused_on_press = was_focused;
             }
-        } else if window.dragging.take().is_some() {
+        } else if window.dragging.take().is_some() || window.scrolling.take().is_some() {
             return;
         }
 
@@ -353,6 +372,10 @@ impl App {
                 tab.root.set_ratio(&divider.path, ratio);
             }
             window.relayout();
+            return;
+        }
+        if let Some(pane_id) = window.scrolling {
+            Self::scroll_to_pointer(window, pane_id, y);
             return;
         }
         if window.resizing_sidebar {

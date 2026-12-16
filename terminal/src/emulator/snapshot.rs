@@ -636,7 +636,7 @@ impl Generator {
             ("", "", b'@' | b'X') => self.wide,
             ("", "", b'J') => first == 1,
             ("?", "", b'n') => first == 996,
-            ("?", "$", b'p') => first == 2031,
+            ("?", "$", b'p') => first == 2031 || first == 2026,
             ("", "", b'b') => self.combining_last,
             ("", "", b'h') => self.wide && numbers.iter().any(|number| parsed_number(number) == 4),
             ("", "", b'A' | b'B' | b'E' | b'F' | b'e' | b'G' | b'`' | b'n') => self.partial_region,
@@ -691,6 +691,9 @@ impl Generator {
             65..=74 => {
                 let mode = *random.pick(&PRIVATE_MODES);
                 let action = *random.pick(&["h", "l", "$p"]);
+                if mode == 2026 && action == "$p" {
+                    return;
+                }
                 if mode == 1049 && action != "$p" {
                     self.alt_screen = action == "h";
                 }

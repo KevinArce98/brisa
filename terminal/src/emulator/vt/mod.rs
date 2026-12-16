@@ -50,6 +50,7 @@ impl Modes {
     const ALTERNATE_SCROLL: u32 = 1 << 15;
     const URGENCY_HINTS: u32 = 1 << 16;
     const COLOR_SCHEME_UPDATES: u32 = 1 << 17;
+    const SYNCHRONIZED_UPDATE: u32 = 1 << 18;
     const MOUSE_MODE: u32 = Self::MOUSE_REPORT_CLICK | Self::MOUSE_DRAG | Self::MOUSE_MOTION;
     const DEFAULT: Modes = Modes(Self::SHOW_CURSOR | Self::LINE_WRAP | Self::ALTERNATE_SCROLL | Self::URGENCY_HINTS);
 
@@ -205,6 +206,7 @@ impl Terminal {
             mouse_motion: mode.contains(Modes::MOUSE_MOTION),
             sgr_mouse: mode.contains(Modes::SGR_MOUSE),
             utf8_mouse: mode.contains(Modes::UTF8_MOUSE),
+            synchronized: mode.contains(Modes::SYNCHRONIZED_UPDATE),
             kitty_flags: self.state.keyboard_flags,
         }
     }
@@ -1182,6 +1184,7 @@ impl State {
             1042 => Modes::URGENCY_HINTS,
             2004 => Modes::BRACKETED_PASTE,
             2031 => Modes::COLOR_SCHEME_UPDATES,
+            2026 => Modes::SYNCHRONIZED_UPDATE,
             3 => {
                 self.deccolm();
                 return;
@@ -1258,7 +1261,7 @@ impl State {
             1042 => state(self.mode.contains(Modes::URGENCY_HINTS)),
             1049 => state(self.mode.contains(Modes::ALT_SCREEN)),
             2004 => state(self.mode.contains(Modes::BRACKETED_PASTE)),
-            2026 => 2,
+            2026 => state(self.mode.contains(Modes::SYNCHRONIZED_UPDATE)),
             2031 => state(self.mode.contains(Modes::COLOR_SCHEME_UPDATES)),
             _ => 0,
         };
@@ -1996,6 +1999,17 @@ mod tests {
         assert_eq!(replies(&mut terminal), ["\x1b[?4u", "\x1b[?31u", "\x1b[?31u"]);
         terminal.advance(b"\x1b[?1049h\x1b[?u\x1b[>1u\x1b[?1049l\x1b[?u\x1b[<5u\x1b[?u\x1b[?1049h\x1b[?u");
         assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?31u", "\x1b[?0u", "\x1b[?1u"]);
+    }
+
+    #[test]
+    fn synchronized_updates_are_reported_and_cleared_by_a_full_reset() {
+        let mut terminal = terminal(4, 1, b"\x1b[?2026$p\x1b[?2026h\x1b[?2026$p");
+        assert_eq!(replies(&mut terminal), ["\x1b[?2026;2$y", "\x1b[?2026;1$y"]);
+        assert!(terminal.mode().synchronized);
+        terminal.advance(b"\x1b[?2026l");
+        assert!(!terminal.mode().synchronized);
+        terminal.advance(b"\x1b[?2026h\x1bc");
+        assert!(!terminal.mode().synchronized);
     }
 
     #[test]

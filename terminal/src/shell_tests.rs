@@ -288,10 +288,23 @@ impl Harness {
         (point.column, point.line.max(0) as usize)
     }
 
+    fn settled_cursor(&self) -> (usize, usize) {
+        let mut seen = self.cursor();
+        let mut since = Instant::now();
+        wait_until(Duration::from_secs(2), || {
+            let now = self.cursor();
+            if now != seen {
+                (seen, since) = (now, Instant::now());
+            }
+            since.elapsed() >= Duration::from_millis(100)
+        });
+        seen
+    }
+
     fn enter(&self, text: &str) -> usize {
         self.replace_input(text);
         assert!(self.buffer(text), "input never reached the shell: {text:?}");
-        self.cursor().1
+        self.settled_cursor().1
     }
 
     fn edit(&self, mode: char, from: (usize, usize), to: (usize, usize)) {

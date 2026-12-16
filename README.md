@@ -70,6 +70,8 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 ### Commands and output
 
 - Every command is a block: Cmd+↑/↓ jumps between commands, failed output is marked in red.
+- A scrollbar marks every prompt, and every failed command in red; click or drag on it to jump through the history.
+- Synchronized output (mode 2026): programs that draw a screen in several steps show it only when it is complete.
 - Cmd+Shift+C copies the last output and Cmd+Shift+E runs the last command again.
 - Right-click a command to copy it, run it again, or copy or select its output.
 - Notification when a long command finishes, and notifications that programs send with OSC 9 and OSC 777. Clicking one takes you to its pane.

@@ -602,6 +602,15 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 wake = Some(wake.map_or(next, |soonest| soonest.min(next)));
             }
+            for pane in window.panes.values() {
+                let synchronized = pane.synchronized_since.map(|since| since + pane::SYNCHRONIZED_UPDATE_LIMIT);
+                let Some(deadline) = synchronized.into_iter().chain(pane.marks.due).min() else { continue };
+                if deadline <= now {
+                    window.window.request_redraw();
+                } else {
+                    wake = Some(wake.map_or(deadline, |soonest| soonest.min(deadline)));
+                }
+            }
             if window.animating() {
                 window.animation_phase = (self.started.elapsed().as_secs_f32() / 1.2).fract();
                 window.window.request_redraw();
