@@ -16,6 +16,6 @@
     "typescript": "^6.0.3"
   },
   "devDependencies": {
-    "wrangler": "^4.168.0"
+    "wrangler": "^4.174.0"
   }
 }
