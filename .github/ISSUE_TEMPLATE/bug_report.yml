@@ -2,11 +2,15 @@ name: Bug report
 description: Something in Brisa does not work as expected.
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        For a security problem, do not open an issue. Report it privately from the **Security** tab, as [SECURITY.md](https://github.com/KevinArce98/brisa/blob/main/SECURITY.md) describes.
   - type: textarea
     id: what
     attributes:
       label: What happened
-      description: What you expected, and what happened instead.
+      description: What you expected, and what happened instead. Screenshots help.
     validations:
       required: true
   - type: textarea
@@ -22,18 +26,50 @@ body:
     id: brisa
     attributes:
       label: Brisa version
-      placeholder: "0.6.0"
+      description: From **About Brisa** in the app menu or the command palette, or `echo $TERM_PROGRAM_VERSION` (`$env:TERM_PROGRAM_VERSION` in PowerShell) in a Brisa pane.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS, Apple Silicon
+        - macOS, Intel
+        - Windows, x86_64
+        - Linux, x86_64
     validations:
       required: true
   - type: input
-    id: macos
+    id: os
     attributes:
-      label: macOS version
-      placeholder: "15.2"
+      label: Operating system version
+      description: On Linux, add the desktop and whether it runs Wayland or X11.
+      placeholder: "macOS 15.2 / Windows 11 24H2 / Ubuntu 24.04, GNOME, Wayland"
     validations:
       required: true
+  - type: dropdown
+    id: shell
+    attributes:
+      label: Shell
+      options:
+        - zsh
+        - bash
+        - fish
+        - PowerShell
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: shell_version
+    attributes:
+      label: Shell version
+      description: The output of `zsh --version`, `bash --version`, `fish --version` or `$PSVersionTable.PSVersion`.
+      placeholder: "zsh 5.9"
   - type: textarea
     id: config
     attributes:
-      label: Shell setup
-      description: Anything in your ~/.zshrc or ~/.config/brisa/config.json that might matter.
+      label: Shell and Brisa setup
+      description: |
+        Anything that might matter: a prompt theme, plugin manager or key bindings from your shell startup file (`~/.zshrc`, `~/.bashrc`, fish's `config.fish` or your PowerShell profile), and the relevant part of Brisa's `config.json` (`~/.config/brisa/config.json`, or `%APPDATA%\Brisa\config.json` on Windows). Remove anything private first.

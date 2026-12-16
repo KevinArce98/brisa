@@ -13,3 +13,25 @@ body:
     id: idea
     attributes:
       label: How you imagine it working
+      description: If another terminal already does this, say which one and how.
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Platforms
+      description: Where you would use it.
+      multiple: true
+      options:
+        - macOS
+        - Windows
+        - Linux
+  - type: dropdown
+    id: shells
+    attributes:
+      label: Shells
+      description: Only if it is about the command line or the shell integration.
+      multiple: true
+      options:
+        - zsh
+        - bash
+        - fish
+        - PowerShell
