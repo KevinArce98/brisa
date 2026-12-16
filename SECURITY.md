@@ -4,7 +4,7 @@ Brisa runs shell commands and handles everything you type and paste, so security
 
 ## Reporting a vulnerability
 
-Please do not open a public issue. Report it privately from the repository's **Security** tab with **Report a vulnerability**. Include the Brisa and macOS versions and the steps to reproduce.
+Please do not open a public issue. Report it privately from the repository's **Security** tab with **Report a vulnerability**. Include the Brisa version, your operating system and its version, the shell and the steps to reproduce.
 
 ## Supported versions
 
