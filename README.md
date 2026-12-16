@@ -196,7 +196,8 @@ Brisa is released under the [GNU General Public License v3.0](LICENSE).
 ## Credits
 
 - [alacritty_terminal](https://github.com/alacritty/alacritty), Apache 2.0: Brisa's pseudoterminal code is adapted from it
-- [wgpu](https://github.com/gfx-rs/wgpu), [winit](https://github.com/rust-windowing/winit) and [glyphon](https://github.com/grovesNL/glyphon), MIT or Apache 2.0
+- [wgpu](https://github.com/gfx-rs/wgpu) and [glyphon](https://github.com/grovesNL/glyphon), MIT or Apache 2.0
+- [winit](https://github.com/rust-windowing/winit), Apache 2.0
 - [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions), MIT
 - [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting), BSD 3-Clause
 - [DM Mono](https://github.com/googlefonts/dm-mono), SIL Open Font License 1.1
