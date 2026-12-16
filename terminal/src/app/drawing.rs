@@ -54,11 +54,19 @@ impl App {
         let blink_visible = window.blink_visible;
         let cursor_blinks = self.config.cursor_blinks;
         let mut frames = Vec::with_capacity(placements.len());
+        let now = Instant::now();
         for (pane_id, rect) in &placements {
             let Some(pane) = window.panes.get_mut(pane_id) else { continue };
             pane.rect = *rect;
+            let held = pane.last_frame.take().filter(|(drawn_at, _)| drawn_at == rect).map(|(_, frame)| frame);
             let frame = {
                 let term = pane.session.term.lock();
+                if pane::holds_frame(&mut pane.synchronized_since, term.mode().synchronized, now)
+                    && let Some(frame) = held
+                {
+                    frames.push((*pane_id, *rect, frame));
+                    continue;
+                }
                 let matches = pane.search.as_mut().map(|search| search.visible(&term)).unwrap_or_default();
                 let current = pane.search.as_ref().and_then(|search| search.current.clone());
                 frame::build(
@@ -85,7 +93,6 @@ impl App {
         let mut overlay = Layer::default();
         window::dim_unfocused(window, &mut overlay);
         window::broadcast_border(window, &mut overlay);
-        let now = Instant::now();
         for (pane_id, rect) in &placements {
             if let Some(pane) = window.panes.get_mut(pane_id) {
                 match pane.flash_until {
@@ -204,5 +211,11 @@ impl App {
         };
         self.fonts.family = window_family;
         renderer.render(gpu, &mut self.fonts, &scene, cell);
+        drop(scene);
+        for (pane_id, rect, frame) in frames {
+            if let Some(pane) = panes.get_mut(&pane_id) {
+                pane.last_frame = Some((rect, frame));
+            }
+        }
     }
 }

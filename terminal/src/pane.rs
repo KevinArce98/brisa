@@ -46,6 +46,18 @@ pub struct Pane {
     pub font_override: Option<f32>,
     pub cell: CellMetrics,
     pub frame_cache: crate::frame::FrameCache,
+    pub last_frame: Option<(Rect, crate::frame::Frame)>,
+    pub synchronized_since: Option<Instant>,
+}
+
+pub const SYNCHRONIZED_UPDATE_LIMIT: std::time::Duration = std::time::Duration::from_millis(150);
+
+pub fn holds_frame(since: &mut Option<Instant>, synchronized: bool, now: Instant) -> bool {
+    if !synchronized {
+        *since = None;
+        return false;
+    }
+    now.duration_since(*since.get_or_insert(now)) < SYNCHRONIZED_UPDATE_LIMIT
 }
 
 pub fn grid_size(rect: Rect, cell: CellMetrics, padding: f32) -> GridSize {
@@ -91,6 +103,8 @@ impl Pane {
             font_override,
             cell,
             frame_cache: crate::frame::FrameCache::default(),
+            last_frame: None,
+            synchronized_since: None,
         }
     }
 
@@ -236,6 +250,19 @@ impl Pane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_synchronized_update_holds_the_frame_until_it_ends_or_runs_too_long() {
+        let start = Instant::now();
+        let mut since = None;
+        assert!(!holds_frame(&mut since, false, start));
+        assert!(holds_frame(&mut since, true, start));
+        assert!(holds_frame(&mut since, true, start + std::time::Duration::from_millis(100)));
+        assert!(!holds_frame(&mut since, true, start + SYNCHRONIZED_UPDATE_LIMIT));
+        assert!(!holds_frame(&mut since, false, start + std::time::Duration::from_millis(200)));
+        assert_eq!(since, None);
+        assert!(holds_frame(&mut since, true, start + std::time::Duration::from_millis(300)));
+    }
 
     #[test]
     fn grid_fits_inside_padding() {
