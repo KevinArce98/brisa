@@ -4,6 +4,10 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
+Brisa 1.1 brings the full kitty keyboard protocol, synchronized output, a scrollbar with prompt and failure marks, regular-expression search, and programs that follow the light or dark theme.
+
 ### Added
 
 - Synchronized output (mode 2026). While a program holds an update open with `CSI ? 2026 h`, Brisa keeps showing the pane's last complete picture and draws the new one when the program sends `CSI ? 2026 l`, so full-screen programs no longer flicker half-drawn. If an update stays open for more than 150 ms, Brisa draws anyway. DECRQM reports the mode, which it used to report as unsupported.
@@ -225,7 +229,8 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
-[Unreleased]: https://github.com/KevinArce98/brisa/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/KevinArce98/brisa/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.1.0
 [1.0.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0
 [1.0.0-beta.3]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.2
