@@ -49,7 +49,7 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 - [x] **Búsqueda con regex y opción de mayúsculas/minúsculas.** Hecho: botones `.*` y `Aa` en la barra de búsqueda, y Alt+R y Alt+C mientras se escribe. Un patrón inválido muestra "inválida" en lugar del conteo, y la siguiente búsqueda empieza con las mismas opciones.
 - [x] **Notificación de cambio claro/oscuro, modo 2031 y `CSI ?996n`.** Hecho: el tema cuenta como oscuro según el brillo de su fondo, y el aviso llega a todos los paneles de la ventana cuando cambia el tema.
 - [x] **Salida sincronizada, modo 2026.** Hecho: cada panel muestra su último cuadro completo mientras el modo está activo, con un límite de 150 ms, y DECRQM informa el modo.
-- [ ] **Barra de desplazamiento con marcas** de comandos fallidos y de prompts. (S)
+- [x] **Barra de desplazamiento con marcas.** Hecho: en el borde derecho de cada panel con historial, con una marca por prompt y una roja por comando fallido; clic o arrastre para moverse. Las marcas se recalculan cuando cambia la pantalla, como mucho cada 250 ms.
 - [ ] **Encabezado de comando fijo** al desplazar una salida larga, para ver qué comando la produjo. Los bloques ya existen. (S–M)
 - [ ] **Modo hints / quick select:** copiar con el teclado una URL, ruta, hash de git o IP que esté en pantalla. Reutiliza la detección de enlaces. (M)
 - [ ] **Agrupación de grafemas, modo 2027:** ancho correcto de emoji con ZWJ, VS16 y banderas. Hoy cada código se mide por separado. (M)

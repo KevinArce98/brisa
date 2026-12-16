@@ -100,6 +100,7 @@ pub struct BrisaWindow {
     pub cursor: PhysicalPosition<f64>,
     pub dragging: Option<Divider>,
     pub captured: Option<PaneId>,
+    pub scrolling: Option<PaneId>,
     pub menu_geometry: Option<MenuGeometry>,
     pub logical_padding: f32,
     pub always_show_tab_bar: bool,
@@ -334,6 +335,15 @@ impl BrisaWindow {
 
     pub fn pane_at(&self, x: f32, y: f32) -> Option<PaneId> {
         self.placements().into_iter().find(|(_, rect)| rect.contains(x, y)).map(|(id, _)| id)
+    }
+
+    pub fn scrollbar_at(&self, x: f32, y: f32) -> Option<PaneId> {
+        let scale = self.scale();
+        self.active_tab()?.root.panes().into_iter().find(|id| {
+            self.panes
+                .get(id)
+                .is_some_and(|pane| pane.scroll_view.has_history() && crate::scrollbar::track(pane.rect, scale).contains(x, y))
+        })
     }
 
     pub fn divider_at(&self, x: f32, y: f32) -> Option<Divider> {
@@ -742,6 +752,29 @@ pub fn menu_overlay(window: &BrisaWindow, pane: &Pane, menu: &Menu, frame: &Fram
         row_y += cell.height;
     }
     Some(MenuGeometry { pane: pane.id, rect: area, first_row_y, rows: rows.len() })
+}
+
+pub fn scrollbar(window: &BrisaWindow, pane: &Pane, layer: &mut Layer) {
+    let view = pane.scroll_view;
+    if !view.has_history() {
+        return;
+    }
+    let theme = &window.theme;
+    let scale = window.scale();
+    let track = crate::scrollbar::track(pane.rect, scale);
+    layer.rects.push(rect(track, theme.foreground, 0.05));
+    let thumb = view.thumb(track, scale);
+    let inset = (2.0 * scale).round();
+    let thumb = Rect::new(thumb.x + inset, thumb.y, (thumb.width - inset * 2.0).max(1.0), thumb.height);
+    layer.rects.push(rounded(thumb, theme.foreground, 0.35, thumb.width / 2.0));
+    let height = (2.0 * scale).round().max(1.0);
+    for failed in [false, true] {
+        for (line, _) in pane.marks.lines.iter().filter(|(_, mark_failed)| *mark_failed == failed) {
+            let y = view.line_y(track, *line).min(track.bottom() - height);
+            let (color, alpha) = if failed { (theme.ansi[1], 1.0) } else { (theme.foreground, 0.4) };
+            layer.rects.push(rect(Rect::new(track.x, y, track.width, height), color, alpha));
+        }
+    }
 }
 
 pub fn search_bar_rect(window: &BrisaWindow, pane: &Pane) -> Rect {

@@ -48,6 +48,8 @@ pub struct Pane {
     pub frame_cache: crate::frame::FrameCache,
     pub last_frame: Option<(Rect, crate::frame::Frame)>,
     pub synchronized_since: Option<Instant>,
+    pub scroll_view: crate::scrollbar::View,
+    pub marks: crate::scrollbar::Marks,
 }
 
 pub const SYNCHRONIZED_UPDATE_LIMIT: std::time::Duration = std::time::Duration::from_millis(150);
@@ -105,6 +107,8 @@ impl Pane {
             frame_cache: crate::frame::FrameCache::default(),
             last_frame: None,
             synchronized_since: None,
+            scroll_view: crate::scrollbar::View::default(),
+            marks: crate::scrollbar::Marks::default(),
         }
     }
 

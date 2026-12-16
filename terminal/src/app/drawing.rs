@@ -61,6 +61,8 @@ impl App {
             let held = pane.last_frame.take().filter(|(drawn_at, _)| drawn_at == rect).map(|(_, frame)| frame);
             let frame = {
                 let term = pane.session.term.lock();
+                pane.scroll_view = crate::scrollbar::View::of(&term);
+                pane.marks.refresh(&term, &pane.shell, now);
                 if pane::holds_frame(&mut pane.synchronized_since, term.mode().synchronized, now)
                     && let Some(frame) = held
                 {
@@ -175,6 +177,7 @@ impl App {
         }
         for (pane_id, _) in &placements {
             if let Some(pane) = window.panes.get(pane_id) {
+                window::scrollbar(window, pane, &mut overlay);
                 window::search_bar(window, pane, Some(*pane_id) == focused_id, &mut overlay);
             }
         }

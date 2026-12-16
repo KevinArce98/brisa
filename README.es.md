@@ -68,6 +68,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 ### Comandos y salidas
 
 - Cada comando es un bloque: Cmd+↑/↓ salta entre comandos y las salidas fallidas se marcan en rojo.
+- Una barra de desplazamiento marca cada prompt, y en rojo cada comando que falló; haz clic o arrastra en ella para moverte por el historial.
 - Salida sincronizada (modo 2026): los programas que dibujan una pantalla en varios pasos la muestran solo cuando está completa.
 - Cmd+Shift+C copia la última salida y Cmd+Shift+E repite el último comando.
 - Clic derecho sobre un comando para copiarlo, repetirlo, o copiar o seleccionar su salida.
