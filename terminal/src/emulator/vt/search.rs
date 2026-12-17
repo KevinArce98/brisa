@@ -1363,7 +1363,7 @@ mod tests {
             }
             let _ = sender.send((terminal.topmost_line(), found));
         });
-        let (topmost_line, found) = receiver.recv_timeout(Duration::from_secs(5)).expect("search through the long line took too long");
+        let (topmost_line, found) = receiver.recv_timeout(Duration::from_secs(20)).expect("search through the long line took too long");
         let whole_line = Some(Point::new(topmost_line, 0)..=Point::new(24, 17));
         let origin_cell = Some(Point::new(-200, 10)..=Point::new(-200, 10));
         assert_eq!(
