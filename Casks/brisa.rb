@@ -14,7 +14,7 @@ cask "brisa" do
   end
 
   auto_updates true
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "Brisa.app"
   binary "#{appdir}/Brisa.app/Contents/Resources/bin/brisa"
