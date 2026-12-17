@@ -440,7 +440,9 @@ impl App {
             self.update_link_hover(id);
         }
         let Some(window) = self.windows.get_mut(&id) else { return };
-        let Some(pane_id) = window.captured.or_else(|| window.pane_at(x, y)) else { return };
+        let Some(pane_id) = window.captured.or_else(|| window.pane_at(x, y).filter(|_| !Self::over_banner(window, x, y))) else {
+            return;
+        };
         let padding = window.padding();
         let chord = Chord::from_modifiers(&window.modifiers);
         let redraw = window.window.clone();
@@ -498,6 +500,9 @@ impl App {
             let limit = window.tabs.len().saturating_sub(bar.visible);
             window.tab_first = (bar.first as isize + step).clamp(0, limit as isize) as usize;
             window.window.request_redraw();
+            return;
+        }
+        if Self::over_banner(window, x, y) {
             return;
         }
         let Some(pane_id) = window.pane_at(x, y) else { return };
@@ -567,7 +572,7 @@ impl App {
         Some(LinkHover { pane: pane_id, cells, target: found.target })
     }
 
-    fn pointer_icon(window: &BrisaWindow, x: f32, y: f32) -> CursorIcon {
+    pub(super) fn pointer_icon(window: &BrisaWindow, x: f32, y: f32) -> CursorIcon {
         if window.popup.is_some() || window.dialog.is_some() {
             return CursorIcon::Default;
         }
@@ -596,10 +601,13 @@ impl App {
         if y < window.titlebar { CursorIcon::Default } else { CursorIcon::Text }
     }
 
+    pub(super) fn over_banner(window: &BrisaWindow, x: f32, y: f32) -> bool {
+        window.banner_geometry.as_ref().is_some_and(|banner| banner.rect.contains(x, y))
+    }
+
     fn over_overlay(window: &BrisaWindow, x: f32, y: f32) -> bool {
-        let on_banner = window.banner_geometry.as_ref().is_some_and(|banner| banner.rect.contains(x, y));
         let on_menu = window.menu_geometry.as_ref().is_some_and(|menu| menu.rect.contains(x, y));
-        on_banner || on_menu
+        Self::over_banner(window, x, y) || on_menu
     }
 
     pub(super) fn update_link_hover(&mut self, id: WindowId) {
