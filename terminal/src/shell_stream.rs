@@ -5,10 +5,11 @@ use base64::Engine;
 
 use crate::i18n::Language;
 use crate::images::{self, Geometry, ImageStore, Inline};
+use crate::kitty_graphics::{self, KittyGraphics};
 use crate::shell::LineEditor;
 
 pub const BLOCK_URI: &str = "brisa:block/";
-const PREFIXES: [&[u8]; 7] = [b"133;", b"7770;", b"1337;", b"7;", b"8;", b"9;", b"777;"];
+const PREFIXES: [&[u8]; 8] = [b"133;", b"7770;", kitty_graphics::PLACEMENT_OSC, b"1337;", b"7;", b"8;", b"9;", b"777;"];
 const SMALL_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 64 * 1024 * 1024;
 const INTERRUPTED: [i32; 4] = [130, 146, 147, 148];
@@ -37,6 +38,7 @@ pub enum ShellEvent {
     Directory(PathBuf),
     Notify { title: Option<String>, body: String },
     Progress(Option<Progress>),
+    Reply(Vec<u8>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,6 +173,8 @@ enum State {
     Csi,
     Osc,
     OscEscape,
+    Apc,
+    ApcEscape,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -232,6 +236,8 @@ pub struct ShellFilter {
     token: String,
     geometry: Arc<Mutex<Geometry>>,
     images: Arc<Mutex<ImageStore>>,
+    graphics: KittyGraphics,
+    apc: Option<Vec<u8>>,
     unreadable_image: &'static str,
     events: Vec<ShellEvent>,
 }
@@ -251,6 +257,8 @@ impl ShellFilter {
             token,
             geometry,
             images,
+            graphics: KittyGraphics::default(),
+            apc: None,
             unreadable_image: Language::English.tr(UNREADABLE_IMAGE),
             events: Vec::new(),
         }
@@ -292,10 +300,16 @@ impl ShellFilter {
                     match byte {
                         b']' => self.begin_osc(),
                         b'[' => self.state = State::CsiStart,
+                        b'_' => {
+                            self.apc = Some(Vec::new());
+                            self.overflow = false;
+                            self.state = State::Apc;
+                        }
                         0x1b => output.push(0x1b),
                         _ => {
                             if byte == b'c' {
                                 self.keyboard = KeyboardDepth::default();
+                                self.graphics.reset(&mut self.images.lock().expect("images"));
                             }
                             output.extend_from_slice(&[0x1b, byte]);
                             self.state = State::Ground;
@@ -341,6 +355,25 @@ impl ShellFilter {
                         _ => self.push_osc(byte, output),
                     }
                 }
+                State::Apc => {
+                    let rest = &input[index..];
+                    let end = rest.iter().position(|&byte| byte == 0x1b).unwrap_or(rest.len());
+                    self.push_apc(&rest[..end], output);
+                    index += end;
+                    if end < rest.len() {
+                        index += 1;
+                        self.state = State::ApcEscape;
+                    }
+                }
+                State::ApcEscape => {
+                    if input[index] == b'\\' {
+                        index += 1;
+                        self.finish_apc(output);
+                    } else {
+                        self.apc = None;
+                        self.state = State::Escape;
+                    }
+                }
                 State::OscEscape => {
                     let byte = input[index];
                     if byte == b'\\' {
@@ -367,6 +400,7 @@ impl ShellFilter {
             (b'?', b'h' | b'l') => {
                 if params.split(|&byte| byte == b';').any(|mode| mode == b"1049") {
                     self.keyboard.use_screen(final_byte == b'h');
+                    self.graphics.use_screen(final_byte == b'h', &mut self.images.lock().expect("images"));
                 }
                 true
             }
@@ -378,6 +412,44 @@ impl ShellFilter {
             output.push(final_byte);
         } else {
             self.csi.clear();
+        }
+    }
+
+    fn push_apc(&mut self, bytes: &[u8], output: &mut Vec<u8>) {
+        if bytes.is_empty() {
+            return;
+        }
+        match &mut self.apc {
+            Some(body) if body.is_empty() && !self.overflow && bytes[0] != b'G' => {
+                self.apc = None;
+                output.extend_from_slice(b"\x1b_");
+                output.extend_from_slice(bytes);
+            }
+            Some(body) => {
+                if body.len() + bytes.len() > IMAGE_LIMIT {
+                    self.overflow = true;
+                    body.clear();
+                } else if !self.overflow {
+                    body.extend_from_slice(bytes);
+                }
+            }
+            None => output.extend_from_slice(bytes),
+        }
+    }
+
+    fn finish_apc(&mut self, output: &mut Vec<u8>) {
+        self.state = State::Ground;
+        let Some(body) = self.apc.take() else {
+            output.extend_from_slice(b"\x1b\\");
+            return;
+        };
+        if std::mem::take(&mut self.overflow) || body.is_empty() {
+            return;
+        }
+        let geometry = *self.geometry.lock().expect("geometry");
+        let mut store = self.images.lock().expect("images");
+        if let Some(reply) = self.graphics.handle(&body, &geometry, &mut store, output) {
+            self.events.push(ShellEvent::Reply(reply));
         }
     }
 
@@ -621,6 +693,26 @@ mod tests {
             filter.feed(chunk, &mut output);
         }
         output
+    }
+
+    #[test]
+    fn kitty_graphics_are_answered_and_placed_through_the_core() {
+        let mut filter = filter("t");
+        let output = run(&mut filter, &[b"a\x1b_Ga=q,i=31,s=1,v=1,f=24;AAAA\x1b\\b\x1b_Ga=T,f=24,s=1,v=1,i=2", b";AAAA\x1b", b"\\c"]);
+        assert_eq!(output, b"ab\x1b]7771;1;1;0;brisa:image/1/\x07c");
+        assert_eq!(
+            filter.take_events(),
+            vec![ShellEvent::Reply(b"\x1b_Gi=31;OK\x1b\\".to_vec()), ShellEvent::Reply(b"\x1b_Gi=2;OK\x1b\\".to_vec())]
+        );
+    }
+
+    #[test]
+    fn other_application_commands_pass_through_and_forged_image_marks_are_dropped() {
+        let mut filter = filter("t");
+        assert_eq!(run(&mut filter, &[b"x\x1b_", b"Xyz\x1b", b"\\y"]), b"x\x1b_Xyz\x1b\\y");
+        assert_eq!(run(&mut filter, &[b"\x1b]7771;1;1;0;brisa:image/1/\x07z"]), b"z");
+        assert_eq!(run(&mut filter, &[b"\x1b_Ga=T\x1b[31mq"]), b"\x1b[31mq");
+        assert!(filter.take_events().is_empty());
     }
 
     #[test]

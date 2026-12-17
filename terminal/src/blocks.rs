@@ -63,7 +63,8 @@ impl ShellState {
             | ShellEvent::Region(_)
             | ShellEvent::Directory(_)
             | ShellEvent::Notify { .. }
-            | ShellEvent::Progress(_) => {}
+            | ShellEvent::Progress(_)
+            | ShellEvent::Reply(_) => {}
         }
         None
     }

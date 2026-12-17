@@ -1460,21 +1460,68 @@ impl State {
         })));
     }
 
+    fn link_id(&mut self, link: Link) -> u32 {
+        match self.link_ids.get(&link) {
+            Some(&id) => id,
+            None => {
+                let id = self.links.len() as u32;
+                self.links.push(link.clone());
+                self.link_ids.insert(link, id);
+                id
+            }
+        }
+    }
+
     fn set_hyperlink(&mut self, link: Option<Link>) {
-        let id = match link {
-            None => 0,
-            Some(link) => match self.link_ids.get(&link) {
-                Some(&id) => id,
-                None => {
-                    let id = self.links.len() as u32;
-                    self.links.push(link.clone());
-                    self.link_ids.insert(link, id);
-                    id
-                }
-            },
-        };
+        let id = link.map_or(0, |link| self.link_id(link));
         self.grid.cursor.template.style.hyperlink = id;
         self.update_template();
+    }
+
+    fn mark_image(&mut self, rows: usize, columns: usize, keep_cursor: bool, prefix: &str) {
+        let width = self.columns();
+        let rows = rows.clamp(1, self.lines() * 4);
+        let start = self.grid.cursor.column.min(width.saturating_sub(1));
+        let end = start.saturating_add(columns).min(width);
+        let first_line = self.grid.cursor.line;
+        for row in 0..rows {
+            let line = if keep_cursor { first_line + row } else { self.grid.cursor.line };
+            if line >= self.lines() {
+                break;
+            }
+            let link = self.link_id(Link { id: None, uri: format!("{prefix}{row}") });
+            let mut last: Option<(u32, u32)> = None;
+            let cells = &mut self.grid.row_mut(line as i32).cells[start..end];
+            for cell in cells {
+                let marked = match last {
+                    Some((plain, marked)) if plain == cell.style => marked,
+                    _ => {
+                        let mut style = *self.styles.get(cell.style);
+                        style.hyperlink = link;
+                        let marked = self.styles.intern(style);
+                        last = Some((cell.style, marked));
+                        marked
+                    }
+                };
+                cell.style = marked;
+            }
+            if !keep_cursor && row + 1 < rows {
+                self.linefeed();
+            }
+        }
+        if !keep_cursor {
+            let column = start.saturating_add(columns);
+            if column >= width {
+                self.carriage_return();
+                self.linefeed();
+            } else {
+                self.grid.cursor.column = column;
+                self.grid.cursor.input_needs_wrap = false;
+            }
+        }
+        if self.styles.len() > self.style_limit {
+            self.compact_styles();
+        }
     }
 
     fn sgr(&mut self, arguments: &mut Arguments) {
@@ -1690,6 +1737,9 @@ impl Perform for State {
                     let width = size.columns as u16 as u32 * size.cell_width as u16 as u32;
                     format!("\x1b[4;{height};{width}t")
                 }))),
+                16 => self.send(Event::TextAreaSizeRequest(Reply::new(|size: GridSize| {
+                    format!("\x1b[6;{};{}t", size.cell_height as u16, size.cell_width as u16)
+                }))),
                 18 => {
                     let text = format!("\x1b[8;{};{}t", self.lines(), self.columns());
                     self.reply(text);
@@ -1788,6 +1838,12 @@ impl Perform for State {
                     .find_map(|pair| pair.strip_prefix(b"id="))
                     .and_then(|id| std::str::from_utf8(id).ok().map(str::to_owned));
                 self.set_hyperlink(Some(Link { id, uri }));
+            }
+            b"7771" if params.len() == 5 => {
+                let number = |param: &[u8]| std::str::from_utf8(param).ok().and_then(|text| text.parse::<usize>().ok());
+                let (Some(rows), Some(columns), Some(keep)) = (number(params[1]), number(params[2]), number(params[3])) else { return };
+                let Ok(prefix) = std::str::from_utf8(params[4]) else { return };
+                self.mark_image(rows, columns, keep == 1, prefix);
             }
             b"10" | b"11" | b"12" => {
                 if params.len() < 2 {
@@ -1941,6 +1997,35 @@ mod tests {
         narrowed.resize(GridSize { columns: 3, lines: 2, cell_width: 10.0, cell_height: 20.0 });
         assert!(!has_broken_wide_cell(&narrowed));
         assert_eq!(line_text(&narrowed, 0), "ab ");
+    }
+
+    #[test]
+    fn image_marks_label_cells_without_changing_their_text() {
+        let mut terminal = terminal(6, 3, b"abcdef\r\nghijkl");
+        terminal.advance(b"\x1b[1;2H\x1b]7771;2;3;1;brisa:image/9/\x07");
+        assert_eq!(terminal.cursor_point(), Point::new(0, 1));
+        assert_eq!(terminal.cell(Point::new(0, 0)).hyperlink(), None);
+        assert_eq!(terminal.cell(Point::new(0, 1)).hyperlink(), Some("brisa:image/9/0"));
+        assert_eq!(terminal.cell(Point::new(0, 3)).hyperlink(), Some("brisa:image/9/0"));
+        assert_eq!(terminal.cell(Point::new(0, 4)).hyperlink(), None);
+        assert_eq!(terminal.cell(Point::new(1, 2)).hyperlink(), Some("brisa:image/9/1"));
+        assert_eq!(line_text(&terminal, 0), "abcdef");
+        assert_eq!(line_text(&terminal, 1), "ghijkl");
+        terminal.advance(b"\x1b[3;1H\x1b]7771;5;1;1;brisa:image/8/\x07");
+        assert_eq!(terminal.cell(Point::new(2, 0)).hyperlink(), Some("brisa:image/8/0"));
+        assert_eq!(terminal.cursor_point(), Point::new(2, 0));
+    }
+
+    #[test]
+    fn image_marks_move_the_cursor_past_the_picture_and_scroll_like_kitty() {
+        let mut terminal = terminal(6, 3, b"\x1b[3;2H");
+        terminal.advance(b"\x1b]7771;2;2;0;brisa:image/4/\x07");
+        assert_eq!(terminal.cursor_point(), Point::new(2, 3));
+        assert_eq!(terminal.cell(Point::new(1, 1)).hyperlink(), Some("brisa:image/4/0"));
+        assert_eq!(terminal.cell(Point::new(2, 2)).hyperlink(), Some("brisa:image/4/1"));
+        terminal.advance(b"\x1b[1;5H\x1b]7771;1;2;0;brisa:image/5/\x07");
+        assert_eq!(terminal.cursor_point(), Point::new(1, 0));
+        terminal.advance(b"\x1b]7771;99999999;99999999;0;brisa:image/6/\x07\x1b]7771;x;1;0;y\x07");
     }
 
     #[test]

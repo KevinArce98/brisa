@@ -41,6 +41,27 @@ The app's interface is in English, Spanish, Brazilian Portuguese, French, German
 
 The app is signed with a Developer ID and notarized by Apple, so it opens without warnings.
 
+### Homebrew, Scoop and winget
+
+```sh
+brew tap kevinarce98/brisa https://github.com/KevinArce98/brisa
+brew trust --cask kevinarce98/brisa/brisa
+brew install --cask kevinarce98/brisa/brisa
+```
+
+```powershell
+scoop bucket add brisa https://github.com/KevinArce98/brisa
+scoop install brisa/brisa
+```
+
+Once Microsoft accepts the package into winget-pkgs:
+
+```powershell
+winget install KevinArias.Brisa
+```
+
+Homebrew 7 only loads casks from taps you trust, hence the `brew trust` line. Homebrew also links the `brisa` command, and Scoop adds Brisa to the Start menu. winget installs it as a portable app: run it with `brisa` from the Run dialog or a terminal. Brisa keeps updating itself either way. How these packages are kept up to date is in [packaging/README.md](packaging/README.md).
+
 ### Windows and Linux
 
 Download from [Releases](https://github.com/KevinArce98/brisa/releases/latest):
@@ -74,6 +95,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 - When a command's prompt scrolls out of view, a bar at the top of the pane shows the command; click it to jump back to the prompt. Turn it off with `sticky_command_header`.
 - Synchronized output (mode 2026): programs that draw a screen in several steps show it only when it is complete.
 - Grapheme clustering (mode 2027) for programs that turn it on: emoji sequences, flags and keycaps take their real width. `grapheme_clustering` starts every terminal with it on.
+- Images from the kitty graphics protocol, for yazi, ranger, fzf previews, `kitten icat`, `chafa -f kitty`, `timg` and Neovim plugins: PNG or raw pixels, sent inline, from a file, a temporary file or shared memory, compressed or not, placed at the cursor or through Unicode placeholders. Animations are not supported.
 - Cmd+Shift+C copies the last output and Cmd+Shift+E runs the last command again.
 - Right-click a command to copy it, run it again, or copy or select its output.
 - Notification when a long command finishes, and notifications that programs send with OSC 9 and OSC 777. Clicking one takes you to its pane.
@@ -82,6 +104,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 ### Tabs, panes and sessions
 
 - Tabs, windows and split panes (Cmd+D, Cmd+Shift+D). Move between panes with Option+Cmd+arrows and zoom one with Cmd+Shift+Return.
+- Arrange panes from the keyboard: Ctrl+Cmd+arrows moves the divider, Ctrl+Option+Cmd+arrows swaps the pane with its neighbor and Ctrl+Cmd+= makes every pane in the tab the same size. On Windows and Linux, Ctrl+Alt+Shift+arrows moves the divider and Ctrl+Alt+= evens the sizes; swapping has no default shortcut and is in the command palette (`swap_pane_left`, `swap_pane_right`, `swap_pane_up`, `swap_pane_down` in `keybindings`).
 - Type in every pane of a tab at once with Option+Cmd+I; those panes get a yellow border.
 - Tab titles follow the title a program sets, such as `ssh`, `vim` or `htop`. Running commands, failures and bells in background tabs are marked.
 - The tab bar sits under the title bar, or in a sidebar with `"tab_position": "side"` that you widen by dragging its edge. Drag tabs to reorder them, double-click or press Cmd+Shift+R to rename them, right-click to rename, color or move them or close the others, middle-click to close, and hold ⌘ for a second to see their shortcuts.

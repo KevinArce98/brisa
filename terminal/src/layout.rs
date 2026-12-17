@@ -175,6 +175,35 @@ impl Node {
         }
     }
 
+    pub fn equalize(&mut self) {
+        if let Node::Split { axis, ratio, first, second } = self {
+            let (left, right) = (first.segments(*axis), second.segments(*axis));
+            *ratio = left as f32 / (left + right) as f32;
+            first.equalize();
+            second.equalize();
+        }
+    }
+
+    pub fn swap(&mut self, a: PaneId, b: PaneId) -> bool {
+        if a == b || !self.contains(a) || !self.contains(b) {
+            return false;
+        }
+        self.exchange(a, b);
+        true
+    }
+
+    fn exchange(&mut self, a: PaneId, b: PaneId) {
+        match self {
+            Node::Leaf(id) if *id == a => *id = b,
+            Node::Leaf(id) if *id == b => *id = a,
+            Node::Leaf(_) => {}
+            Node::Split { first, second, .. } => {
+                first.exchange(a, b);
+                second.exchange(a, b);
+            }
+        }
+    }
+
     pub fn remove(self, target: PaneId) -> Option<Node> {
         match self {
             Node::Leaf(id) if id == target => None,
@@ -339,6 +368,38 @@ mod tests {
         let Node::Split { ratio, .. } = &node else { panic!() };
         assert!((ratio - 0.4).abs() < 1e-6);
         assert!(!Node::Leaf(1).resize(1, Direction::Left, 0.1));
+    }
+
+    #[test]
+    fn equalizing_shares_every_run_of_splits_evenly() {
+        let mut root = Node::Leaf(1);
+        root.split(1, 2, Axis::Horizontal);
+        root.split(2, 3, Axis::Horizontal);
+        root.split(3, 4, Axis::Vertical);
+        root.split(4, 5, Axis::Vertical);
+        root.resize(1, Direction::Right, 0.3);
+        root.resize(4, Direction::Down, 0.2);
+        root.equalize();
+        let placed = root.layout(Rect::new(0.0, 0.0, 300.0, 300.0), 0.0);
+        let widths: Vec<f32> = placed.iter().map(|(_, rect)| rect.width).collect();
+        let heights: Vec<f32> = placed.iter().map(|(_, rect)| rect.height).collect();
+        assert_eq!(widths, vec![100.0, 100.0, 100.0, 100.0, 100.0]);
+        assert_eq!(heights, vec![300.0, 300.0, 100.0, 100.0, 100.0]);
+    }
+
+    #[test]
+    fn swapping_exchanges_places_and_keeps_the_shape() {
+        let mut node = tree();
+        node.resize(1, Direction::Right, 0.2);
+        let before = node.layout(Rect::new(0.0, 0.0, 101.0, 51.0), 1.0);
+        assert!(node.swap(1, 3));
+        assert_eq!(node.panes(), vec![3, 2, 1]);
+        let after = node.layout(Rect::new(0.0, 0.0, 101.0, 51.0), 1.0);
+        assert_eq!(after[0].1, before[0].1);
+        assert_eq!(after[2].1, before[2].1);
+        assert!(!node.swap(1, 1));
+        assert!(!node.swap(1, 9));
+        assert_eq!(node.panes(), vec![3, 2, 1]);
     }
 
     #[test]

@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -79,6 +80,8 @@ jobs:
             os: ubuntu-22.04
             targets: x86_64-unknown-linux-gnu
             shells: zsh bash fish
+    env:
+      SIGN_WINDOWS: ${{ matrix.name == 'Windows' && github.event_name != 'pull_request' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
     defaults:
       run:
         shell: bash
@@ -118,9 +121,46 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           ditto -c -k --keepParent dist/Brisa.app "dist/Brisa-$version-macos-universal.zip"
 
+      - name: Build brisa.exe for signing
+        id: build-windows
+        if: env.SIGN_WINDOWS == 'true'
+        run: |
+          cargo build --release --locked --target ${{ matrix.targets }}
+          echo "version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the unsigned brisa.exe
+        id: unsigned
+        if: env.SIGN_WINDOWS == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: brisa-windows-unsigned
+          path: terminal/target/${{ matrix.targets }}/release/brisa.exe
+          if-no-files-found: error
+
+      - name: Sign brisa.exe with SignPath
+        if: env.SIGN_WINDOWS == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'brisa' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: terminal/signed
+          parameters: |
+            version: "${{ steps.build-windows.outputs.version }}"
+
+      - name: Put the signed brisa.exe in place
+        if: env.SIGN_WINDOWS == 'true'
+        run: cp signed/brisa.exe target/${{ matrix.targets }}/release/brisa.exe
+
       - name: Package Windows and Linux
         if: runner.os != 'macOS' && github.event_name != 'pull_request'
         run: ./scripts/package.sh ${{ matrix.targets }}
+        env:
+          BRISA_SKIP_BUILD: ${{ env.SIGN_WINDOWS == 'true' && '1' || '' }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.event_name != 'pull_request'

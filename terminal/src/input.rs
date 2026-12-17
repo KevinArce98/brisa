@@ -28,6 +28,8 @@ pub enum Action {
     SelectTab(usize),
     FocusPane(Direction),
     ResizePane(Direction),
+    SwapPane(Direction),
+    EqualizePanes,
     ZoomPane,
     ToggleBroadcast,
     CommandPalette,

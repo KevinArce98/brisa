@@ -13,7 +13,7 @@ use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 use crate::config::Rgb;
-use crate::frame::{CellMetrics, Frame, Rect, Row, Segment};
+use crate::frame::{CellMetrics, Frame, Rect, Row, Segment, TileSource};
 use crate::images::{ImageStore, StoredImage};
 use crate::layout::{self, PaneId};
 
@@ -924,24 +924,34 @@ impl WindowRenderer {
             let cell = pane.cell;
             let Ok(store) = pane.images.lock() else { continue };
             for tile in &pane.frame.images {
-                let Some(image) = store.get(tile.id) else { continue };
+                let (id, column) = match tile.source {
+                    TileSource::Mark(id) => (id, None),
+                    TileSource::Placeholder { image, placement, column } => {
+                        let Some(id) = store.virtual_image(image, placement) else { continue };
+                        (id, Some(column))
+                    }
+                };
+                let Some(image) = store.get(id) else { continue };
                 let total_width = image.columns * cell.width;
                 let total_height = image.rows * cell.height;
                 let top = tile.row as f32 * cell.height;
-                if top >= total_height || total_width <= 0.0 {
+                let left = column.map_or(0.0, |column| column as f32 * cell.width);
+                if top >= total_height || left >= total_width || total_width <= 0.0 {
                     continue;
                 }
                 let height = (total_height - top).min(cell.height);
-                let key = (pane.id, tile.id);
+                let width = if column.is_some() { (total_width - left).min(cell.width) } else { total_width - left };
+                let visible = width.min(pane.clip.right() - tile.x).max(0.0);
+                let key = (pane.id, id);
                 self.textures.entry(key).or_insert_with(|| Self::upload_image(gpu, &image));
                 alive.push(key);
                 draws.push((
                     key,
                     ImageInstance {
                         position: [tile.x, tile.y],
-                        size: [total_width.min(pane.clip.right() - tile.x).max(0.0), height],
-                        uv_origin: [0.0, top / total_height],
-                        uv_size: [(pane.clip.right() - tile.x).clamp(0.0, total_width) / total_width, height / total_height],
+                        size: [visible, height],
+                        uv_origin: [left / total_width, top / total_height],
+                        uv_size: [visible / total_width, height / total_height],
                     },
                 ));
             }

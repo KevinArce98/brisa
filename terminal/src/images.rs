@@ -10,13 +10,13 @@ use image::{ImageReader, Limits};
 
 pub const IMAGE_URI: &str = "brisa:image/";
 const STORE_BUDGET: usize = 256 * 1024 * 1024;
-const MAX_TEXTURE_SIDE: u32 = 4096;
+pub(crate) const MAX_TEXTURE_SIDE: u32 = 4096;
 const MAX_SOURCE_SIDE: u32 = 16_384;
 const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_RGBA_BYTES: u64 = 128 * 1024 * 1024;
-const MAX_SCREENS_TALL: f32 = 4.0;
+pub(crate) const MAX_RGBA_BYTES: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_SCREENS_TALL: f32 = 4.0;
 
-const LENIENT_BASE64: GeneralPurpose =
+pub(crate) const LENIENT_BASE64: GeneralPurpose =
     GeneralPurpose::new(&alphabet::STANDARD, GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent));
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +39,7 @@ pub struct StoredImage {
 #[derive(Default)]
 pub struct ImageStore {
     images: HashMap<u64, Arc<StoredImage>>,
+    virtual_placements: HashMap<(u32, u32), u64>,
     order: VecDeque<u64>,
     bytes: usize,
     next_id: u64,
@@ -53,7 +54,28 @@ impl ImageStore {
         self.images.contains_key(&id)
     }
 
-    fn insert(&mut self, image: StoredImage) -> u64 {
+    pub(crate) fn remove(&mut self, id: u64) {
+        if let Some(removed) = self.images.remove(&id) {
+            self.bytes -= removed.rgba.len();
+            self.order.retain(|known| *known != id);
+            self.virtual_placements.retain(|_, stored| *stored != id);
+        }
+    }
+
+    pub(crate) fn set_virtual(&mut self, image: u32, placement: u32, id: u64) {
+        if self.images.contains_key(&id) {
+            self.virtual_placements.insert((image, placement), id);
+        }
+    }
+
+    pub fn virtual_image(&self, image: u32, placement: u32) -> Option<u64> {
+        if placement != 0 {
+            return self.virtual_placements.get(&(image, placement)).copied();
+        }
+        self.virtual_placements.iter().filter(|((known, _), _)| *known == image).map(|(_, id)| *id).max()
+    }
+
+    pub(crate) fn insert(&mut self, image: StoredImage) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.bytes += image.rgba.len();
@@ -64,6 +86,7 @@ impl ImageStore {
                 && let Some(removed) = self.images.remove(&oldest)
             {
                 self.bytes -= removed.rgba.len();
+                self.virtual_placements.retain(|_, stored| *stored != oldest);
             }
         }
         id
@@ -191,11 +214,11 @@ fn reservation(id: u64, placement: &Placement, keep_cursor: bool) -> Vec<u8> {
     bytes
 }
 
-fn fits_in_memory(width: u32, height: u32) -> bool {
+pub(crate) fn fits_in_memory(width: u32, height: u32) -> bool {
     width <= MAX_SOURCE_SIDE && height <= MAX_SOURCE_SIDE && u64::from(width) * u64::from(height) * 4 <= MAX_RGBA_BYTES
 }
 
-fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
+pub(crate) fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
     let (width, height) = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
     if !fits_in_memory(width, height) {
         return None;

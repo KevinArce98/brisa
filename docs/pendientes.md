@@ -1,6 +1,6 @@
 # Brisa: qué sigue
 
-Lista de trabajo pendiente después de la auditoría de diciembre de 2026 y del PR #42 (arreglos de bugs y vulnerabilidades, mergeado en `77f920d`). Marca cada casilla al terminarla. Lo marcado en las secciones 1 a 3 y los cuatro primeros ítems de la sección 5 salieron en la 1.1.0, publicada el 16 de diciembre de 2026; los pasos 3 y 4 del orden sugerido están en la rama de trabajo y van en la versión siguiente.
+Lista de trabajo pendiente después de la auditoría de diciembre de 2026 y del PR #42 (arreglos de bugs y vulnerabilidades, mergeado en `77f920d`). Marca cada casilla al terminarla. Lo marcado en las secciones 1 a 3 y los cuatro primeros ítems de la sección 5 salieron en la 1.1.0, publicada el 16 de diciembre de 2026; los pasos 3 a 6 del orden sugerido van en la versión siguiente.
 
 Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 
@@ -44,6 +44,9 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 - [ ] Subrayados curly, dotted y dashed en pantalla en las tres plataformas, con Neovim o Helix.
 - [ ] Ligaduras con Fira Code o JetBrains Mono (no había ninguna instalada al probar), con `"ligatures": false` y con `features`, en las tres plataformas.
 - [ ] Encabezado fijo, quick select y glifos propios de box-drawing en Windows y Linux, con escala 1x y 2x. En macOS se vieron bien en la build de desarrollo.
+- [ ] Gráficos kitty con yazi, ranger, `kitten icat`, `chafa -f kitty`, `timg` y fzf, en las tres plataformas y con escala 1x y 2x.
+- [ ] Intercambiar e igualar paneles con el teclado en las tres plataformas.
+- [ ] `brew install --cask kevinarce98/brisa/brisa` y `scoop install brisa/brisa` una vez mergeado en `main`.
 - [ ] Emoji con VS16 en modo 2027: la celda ya mide 2, pero ❤️ se dibuja con el corazón de texto porque la fuente de respaldo no respeta VS16. Ver si cosmic-text puede elegir la fuente de emoji en ese caso.
 
 ---
@@ -61,10 +64,11 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 - [x] **Agrupación de grafemas, modo 2027.** Hecho en el núcleo con `unicode-segmentation`: con el modo activo, ZWJ, banderas, keycaps, tonos de piel y VS16 van en una celda del ancho correcto. Apagado por defecto (`grapheme_clustering` lo enciende); DECRQM lo informa. VS15 no angosta la celda, y un grafema que se ensancha en la última columna queda angosto.
 - [x] **Glifos propios de box-drawing, bloques y Powerline.** Hecho en `src/boxdraw.rs`: U+2500–U+259F y U+E0B0–U+E0BF se rasterizan al tamaño exacto de la celda como glifos propios de glyphon. Braille y Legacy Computing siguen saliendo de la fuente.
 - [x] **Ligaduras y `font-features` configurables.** Hecho: `"font": {"ligatures": false, "features": ["ss01", "cv05=2", "-zero"]}` y casilla "Ligaduras" en Ajustes. Un tramo cuyos glifos se salen de la grilla se dibuja celda por celda, y la celda del cursor se forma sola. `set_monospace_width` de cosmic-text 0.19 no sirve para esto: mezcla píxeles con em y no redondea a múltiplos de la celda.
-- [ ] **Gráficos kitty:** imágenes para yazi, previsualizaciones de fzf, ranger y gráficos en la terminal. Hoy solo OSC 1337 de iTerm2. (L)
-- [ ] **Paneles con el teclado:** redimensionar, intercambiar e igualar tamaños (verificar qué existe ya). (S)
-- [ ] **Distribución:** Homebrew cask, winget y scoop. (S)
-- [ ] **Firma de código en Windows** para que SmartScreen no avise. Requiere un certificado a tu nombre; revisar SignPath Foundation, que firma gratis proyectos de código abierto. (S + costo o solicitud)
+- [x] **Gráficos kitty.** Hecho en `src/kitty_graphics.rs`: el filtro del stream captura `ESC _ G`, guarda las imágenes por pantalla (principal y alterna) y manda al núcleo una OSC privada (7771) que marca las celdas con la imagen sin borrar el texto ni tocar el cursor guardado del programa. Formatos PNG, RGB y RGBA, zlib, envío en trozos, archivo, archivo temporal y memoria compartida (no en Windows), `a=t/T/p/q/d`, recorte, tamaño en celdas, desplazamiento dentro de la celda, `C=1`, borrado por id, número, rango e índice z, y marcadores Unicode (`U=1`). Las respuestas salen como `ShellEvent::Reply` antes que la de DA1, así la detección de yazi y ranger funciona. Faltan las animaciones (`a=f/a/c`) y el borrado por posición (`d=c/p/q/x/y`), que hoy no hacen nada. También responde `CSI 16 t`.
+- [x] **Paneles con el teclado.** Redimensionar ya existía (Ctrl+Cmd+flechas). Ahora `swap_pane_*` (Ctrl+Opción+Cmd+flechas en macOS, sin atajo en Windows y Linux) y `equalize_panes` (Ctrl+Cmd+= y Ctrl+Alt+=), en la paleta, el menú Shell y Ajustes.
+- [x] **Distribución.** El repo sirve de tap de Homebrew (`Casks/brisa.rb`) y de bucket de Scoop (`bucket/brisa.json`); los manifiestos de winget están en `packaging/winget`. `terminal/scripts/update-packages.sh <versión>` los pone al día con los SHA-256 del release publicado. La guía está en `packaging/README.md`. Homebrew oficial y Scoop Extras piden más estrellas, así que por ahora van en el repo.
+- [ ] **Paquete en winget-pkgs.** Enviado en microsoft/winget-pkgs#509834 (Brisa 1.1.0, desde el fork `KevinArce98/winget-pkgs`). Falta aceptar el CLA de Microsoft cuando el bot lo pida y que un moderador lo apruebe. Las versiones siguientes se envían con `komac submit packaging/winget` o `wingetcreate submit`. (S)
+- [ ] **Firma de código en Windows** para que SmartScreen no avise. El workflow ya tiene los pasos de SignPath, apagados hasta que exista la variable `SIGNPATH_ORGANIZATION_ID`. La solicitud a SignPath Foundation se envió el 17 de diciembre de 2026 y espera respuesta (el proyecto es joven, así que puede tardar o volver con preguntas). Cuando acepten falta publicar la política de firma (el texto está en `packaging/README.md`) y configurar el proyecto en SignPath. (S + solicitud)
 
 ## 6. Funciones nuevas: prioridad media
 
@@ -113,8 +117,8 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 2. Búsqueda con regex, modos 2031 y 2026, barra de desplazamiento con marcas. Hecho, en la 1.1.0.
 3. Encabezado de comando fijo y modo hints. Hecho.
 4. Grafemas, box-drawing y ligaduras. Hecho.
-5. Distribución (Homebrew, winget) y firma de código en Windows. La firma de actualizaciones ya está hecha.
-6. Gráficos kitty.
+5. Distribución (Homebrew, winget, Scoop). Hecho; falta enviar winget. La firma de Windows está lista en CI y espera la solicitud a SignPath.
+6. Gráficos kitty. Hecho, sin animaciones.
 
 ## Lo que Brisa ya hace mejor que la mayoría
 
