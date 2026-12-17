@@ -610,15 +610,13 @@ mod tests {
     const SIGNED_WITH_DEFAULT_COMMENT: &str = "untrusted comment: signature from minisign secret key\nRUQRIjNEVWZ3iODfiKhUN1M56OCHgx7iHTv1y+Cxc3Ec4Ye3EaWeeHX8gUbSW37T15FPHq9NXzXI1YApmbYCYEr5m0aRVVqu+Qs=\ntrusted comment: timestamp:1765000000\tfile:Brisa-9.9.9-linux-x86_64.tar.gz\thashed\nc5kZNDvV1V60bjhnJLU9xk6CqnKDihszmO+gR1gbx4UQfgnYclbDm/ho8f7kss9cE0OGbVzzZms70rJHhQoTDQ==\n";
 
     fn test_archive(contents: &[u8]) -> (PathBuf, PathBuf) {
-        let directory = std::env::temp_dir().join(format!("brisa-signature-{}-{}", std::process::id(), sha256_hex(contents)));
+        static NEXT_ARCHIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let call = NEXT_ARCHIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!("brisa-signature-{}-{call}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let archive = directory.join(TEST_NAME);
         std::fs::write(&archive, contents).unwrap();
         (directory, archive)
-    }
-
-    fn sha256_hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes).iter().take(4).map(|byte| format!("{byte:02x}")).collect()
     }
 
     #[test]
