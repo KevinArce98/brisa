@@ -170,7 +170,7 @@ pub fn unescape(text: &str) -> Vec<u8> {
 const DIRECTIONS: [(Direction, &str); 4] =
     [(Direction::Left, "left"), (Direction::Right, "right"), (Direction::Up, "up"), (Direction::Down, "down")];
 
-const SIMPLE_ACTIONS: [(&str, Action); 47] = [
+const SIMPLE_ACTIONS: [(&str, Action); 48] = [
     ("copy", Action::Copy),
     ("copy_or_interrupt", Action::CopyOrInterrupt),
     ("paste", Action::Paste),
@@ -202,6 +202,7 @@ const SIMPLE_ACTIONS: [(&str, Action); 47] = [
     ("command_palette", Action::CommandPalette),
     ("rename_tab", Action::RenameTab),
     ("zoom_pane", Action::ZoomPane),
+    ("equalize_panes", Action::EqualizePanes),
     ("toggle_quick_terminal", Action::ToggleQuickTerminal),
     ("toggle_broadcast", Action::ToggleBroadcast),
     ("toggle_secure_input", Action::ToggleSecureInput),
@@ -234,6 +235,9 @@ pub fn action_named(name: &str) -> Option<Action> {
         if name.strip_prefix("resize_pane_") == Some(word) {
             return Some(Action::ResizePane(direction));
         }
+        if name.strip_prefix("swap_pane_") == Some(word) {
+            return Some(Action::SwapPane(direction));
+        }
     }
     None
 }
@@ -247,6 +251,7 @@ pub fn action_name(action: &Action) -> Option<String> {
         Action::SelectTab(number) => Some(format!("tab_{number}")),
         Action::FocusPane(direction) => Some(format!("focus_pane_{}", word(*direction)?)),
         Action::ResizePane(direction) => Some(format!("resize_pane_{}", word(*direction)?)),
+        Action::SwapPane(direction) => Some(format!("swap_pane_{}", word(*direction)?)),
         _ => None,
     }
 }
@@ -331,6 +336,11 @@ const MAC_DEFAULTS: &[(&str, &str)] = &[
     ("opt+cmd+right", "focus_pane_right"),
     ("opt+cmd+up", "focus_pane_up"),
     ("opt+cmd+down", "focus_pane_down"),
+    ("ctrl+opt+cmd+left", "swap_pane_left"),
+    ("ctrl+opt+cmd+right", "swap_pane_right"),
+    ("ctrl+opt+cmd+up", "swap_pane_up"),
+    ("ctrl+opt+cmd+down", "swap_pane_down"),
+    ("ctrl+cmd+=", "equalize_panes"),
     ("opt+cmd+i", "toggle_broadcast"),
     ("cmd+shift+e", "rerun_last_command"),
     ("cmd+q", "quit"),
@@ -395,6 +405,7 @@ const PC_DEFAULTS: &[(&str, &str)] = &[
     ("ctrl+opt+right", "focus_pane_right"),
     ("ctrl+opt+up", "focus_pane_up"),
     ("ctrl+opt+down", "focus_pane_down"),
+    ("ctrl+opt+=", "equalize_panes"),
     ("ctrl+opt+i", "toggle_broadcast"),
     ("ctrl+shift+e", "rerun_last_command"),
     ("ctrl+shift+q", "quit"),

@@ -68,6 +68,7 @@ pub fn sections(language: Language, secure: bool, broadcast: bool) -> Vec<Sectio
         action("focus_pane_down", tr("Pane Below")),
         check("toggle_broadcast", tr("Type in All Panes"), broadcast),
         action("zoom_pane", tr("Zoom Pane")),
+        action("equalize_panes", tr("Equalize Pane Sizes")),
         Item::Separator,
         action("rename_tab", tr("Rename Tab…")),
         Item::TabColors(tr("Tab Color")),

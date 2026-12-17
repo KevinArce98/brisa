@@ -192,6 +192,25 @@ impl App {
                     window.relayout();
                 }
             }
+            Action::SwapPane(direction) => {
+                if let Some(window) = self.windows.get_mut(&id)
+                    && let Some(focused) = window.focused_id()
+                    && let Some(target) = window::neighbor(window, direction)
+                {
+                    if let Some(tab) = window.active_tab_mut() {
+                        tab.root.swap(focused, target);
+                    }
+                    window.relayout();
+                }
+            }
+            Action::EqualizePanes => {
+                if let Some(window) = self.windows.get_mut(&id) {
+                    if let Some(tab) = window.active_tab_mut() {
+                        tab.root.equalize();
+                    }
+                    window.relayout();
+                }
+            }
             Action::ZoomPane => {
                 if let Some(window) = self.windows.get_mut(&id) {
                     if let Some(tab) = window.active_tab_mut() {
