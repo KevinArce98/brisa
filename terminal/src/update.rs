@@ -469,22 +469,29 @@ exit 0"#;
         .spawn();
 }
 
-#[cfg(windows)]
-pub fn install_on_exit(staged: &Staged, relaunch: bool) {
+#[cfg(any(windows, test))]
+fn windows_install_script(staged: &Staged, relaunch: bool, pid: u32) -> String {
     let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
-    let script = format!(
-        "$ErrorActionPreference = 'Stop'; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; $old = '{dest}.old'; \
+    format!(
+        "$ErrorActionPreference = 'Stop'; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
+         Get-Process -Name OpenConsole -ErrorAction SilentlyContinue | \
+         Where-Object {{ $_.Path -and $_.Path.StartsWith('{dest}\\', [StringComparison]::OrdinalIgnoreCase) }} | \
+         Wait-Process -Timeout 10 -ErrorAction SilentlyContinue; $old = '{dest}.old'; \
          Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue; $movedAside = $false; \
          try {{ Move-Item -LiteralPath '{dest}' -Destination $old -ErrorAction Stop; $movedAside = $true; \
          Move-Item -LiteralPath '{new}' -Destination '{dest}' -ErrorAction Stop; \
          Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }} \
          catch {{ if ($movedAside) {{ Move-Item -LiteralPath $old -Destination '{dest}' -ErrorAction SilentlyContinue }} }}; \
          if ({relaunch}) {{ Start-Process -FilePath '{dest}\\brisa.exe' }}",
-        pid = std::process::id(),
         dest = quote(&staged.destination),
         new = quote(&staged.path),
         relaunch = if relaunch { "$true" } else { "$false" },
-    );
+    )
+}
+
+#[cfg(windows)]
+pub fn install_on_exit(staged: &Staged, relaunch: bool) {
+    let script = windows_install_script(staged, relaunch, std::process::id());
     let _ = console_free("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
         .stdin(Stdio::null())
@@ -672,6 +679,19 @@ mod tests {
         let unsigned = parse_release(&json).unwrap();
         assert_eq!(unsigned.asset.is_some(), cfg!(target_os = "macos"));
         assert!(unsigned.asset.as_ref().is_none_or(|asset| asset.signature_url.is_none()));
+    }
+
+    #[test]
+    fn the_windows_update_waits_for_the_bundled_console_before_moving_the_folder() {
+        let staged = Staged { path: PathBuf::from(r"C:\Users\o'neil\Brisa.new"), destination: PathBuf::from(r"C:\Users\o'neil\Brisa") };
+        let script = windows_install_script(&staged, true, 42);
+        let brisa = script.find("Wait-Process -Id 42").unwrap();
+        let console = script.find("Get-Process -Name OpenConsole").unwrap();
+        let moved = script.find("Move-Item").unwrap();
+        assert!(brisa < console && console < moved, "{script}");
+        assert!(script.contains(r"StartsWith('C:\Users\o''neil\Brisa\', "), "{script}");
+        assert!(script.contains(r"Start-Process -FilePath 'C:\Users\o''neil\Brisa\brisa.exe'"), "{script}");
+        assert!(windows_install_script(&staged, false, 42).contains("if ($false)"));
     }
 
     #[test]
