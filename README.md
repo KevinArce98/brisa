@@ -69,7 +69,7 @@ Download from [Releases](https://github.com/KevinArce98/brisa/releases/latest):
 - Windows: `Brisa-<version>-windows-x86_64.zip`. Extract it and run `Brisa\brisa.exe`. It is not code-signed, so SmartScreen may ask before it opens.
 - Linux: `Brisa-<version>-linux-x86_64.tar.gz`. Extract it and run `Brisa/brisa`.
 
-Keep the `resources` folder next to the executable: it holds the shell integration and the `brisa` command.
+Keep the `resources` folder next to the executable: it holds the shell integration and the `brisa` command. On Windows, also keep `conpty.dll` and `OpenConsole.exe`, Microsoft's console host, which Brisa uses instead of the one built into Windows.
 
 ### Updates
 
@@ -95,7 +95,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 - When a command's prompt scrolls out of view, a bar at the top of the pane shows the command; click it to jump back to the prompt. Turn it off with `sticky_command_header`.
 - Synchronized output (mode 2026): programs that draw a screen in several steps show it only when it is complete.
 - Grapheme clustering (mode 2027) for programs that turn it on: emoji sequences, flags and keycaps take their real width. `grapheme_clustering` starts every terminal with it on.
-- Images from the kitty graphics protocol, for yazi, ranger, fzf previews, `kitten icat`, `chafa -f kitty`, `timg` and Neovim plugins: PNG or raw pixels, sent inline, from a file, a temporary file or shared memory, compressed or not, placed at the cursor or through Unicode placeholders. Animations are not supported. On Windows the pictures do not show yet: the ConPTY that Windows ships drops these sequences before they reach Brisa.
+- Images from the kitty graphics protocol, for yazi, ranger, fzf previews, `kitten icat`, `chafa -f kitty`, `timg` and Neovim plugins: PNG or raw pixels, sent inline, from a file, a temporary file or shared memory, compressed or not, placed at the cursor or through Unicode placeholders. Animations are not supported. On Windows, Brisa ships Microsoft's own ConPTY (`conpty.dll` and `OpenConsole.exe`) next to `brisa.exe`, because the one built into Windows drops these sequences.
 - Cmd+Shift+C copies the last output and Cmd+Shift+E runs the last command again.
 - Right-click a command to copy it, run it again, or copy or select its output.
 - Notification when a long command finishes, and notifications that programs send with OSC 9 and OSC 777. Clicking one takes you to its pane.
