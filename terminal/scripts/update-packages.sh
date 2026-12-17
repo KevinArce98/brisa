@@ -37,7 +37,7 @@ mv "$scoop.new" "$scoop"
 
 winget="$root/packaging/winget"
 rm -f "$winget"/*.yaml
-schema=1.10.0
+schema=1.28.0
 cat >"$winget/$identifier.yaml" <<YAML
 # yaml-language-server: \$schema=https://aka.ms/winget-manifest.version.$schema.schema.json
 PackageIdentifier: $identifier
