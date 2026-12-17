@@ -4,6 +4,7 @@ use crate::blocks::{self, RowKind, ShellState};
 use crate::config::{Rgb, Theme};
 use crate::emulator::{Color, CursorShape, Match, Palette, Point, Screen, Underline};
 use crate::images::parse_image_uri;
+use crate::kitty_graphics::{self, Placeholder};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -47,10 +48,16 @@ pub struct Row {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImageTile {
-    pub id: u64,
+    pub source: TileSource,
     pub row: usize,
     pub x: f32,
     pub y: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TileSource {
+    Mark(u64),
+    Placeholder { image: u32, placement: u32, column: usize },
 }
 
 #[derive(Debug, PartialEq)]
@@ -376,6 +383,7 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
     }
 
     let mut last_tile = None;
+    let mut last_placeholder: Option<((usize, usize), Placeholder)> = None;
     let mut cells = content.cells;
     while let Some(visible) = cells.next() {
         let (line, column) = (visible.line, visible.column);
@@ -419,7 +427,31 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
             && last_tile != Some((line, id, row))
         {
             last_tile = Some((line, id, row));
-            cached.images.push(ImageTile { id, row, x, y });
+            cached.images.push(ImageTile { source: TileSource::Mark(id), row, x, y });
+        }
+        let placeholder = (grid_cell.character() == kitty_graphics::PLACEHOLDER)
+            .then(|| kitty_graphics::placeholder(grid_cell.zerowidth(), grid_cell.foreground(), grid_cell.underline_color()))
+            .flatten();
+        if let Some(found) = placeholder {
+            let left_neighbor = last_placeholder
+                .filter(|(at, previous): &((usize, usize), Placeholder)| {
+                    *at == (line, column.wrapping_sub(1)) && previous.image == found.image && previous.placement == found.placement
+                })
+                .map(|(_, previous)| previous);
+            let row = found.row.or(left_neighbor.and_then(|previous| previous.row)).unwrap_or(0);
+            let column_index = found
+                .column
+                .or_else(|| {
+                    left_neighbor.filter(|previous| previous.row.unwrap_or(0) == row).and_then(|previous| previous.column).map(|c| c + 1)
+                })
+                .unwrap_or(0);
+            last_placeholder = Some(((line, column), Placeholder { row: Some(row), column: Some(column_index), ..found }));
+            cached.images.push(ImageTile {
+                source: TileSource::Placeholder { image: found.image, placement: found.placement, column: column_index as usize },
+                row: row as usize,
+                x,
+                y,
+            });
         }
         if background != theme.background {
             push_background(&mut cached.backgrounds, x, y, cell_width, cell.height, background);
@@ -436,12 +468,13 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
         }
 
         let character = grid_cell.character();
-        let character = if grid_cell.hidden() || character == '\0' || character == '\t' { ' ' } else { character };
+        let hidden = grid_cell.hidden() || character == '\0' || character == '\t' || placeholder.is_some();
+        let (character, zerowidth) = if hidden { (' ', &[][..]) } else { (character, grid_cell.zerowidth()) };
         let alone = at_cursor && cursor_shape != CursorShape::Hidden;
         if alone {
             builder.close();
         }
-        builder.push(column, width, (character, grid_cell.zerowidth()), foreground, grid_cell.bold(), grid_cell.italic());
+        builder.push(column, width, (character, zerowidth), foreground, grid_cell.bold(), grid_cell.italic());
         if alone {
             builder.close();
         }
@@ -656,6 +689,41 @@ mod tests {
         emulator.feed(b"\x1b[?25l");
         let frame = build(&emulator.lock(), &input, &mut FrameCache::default());
         assert_eq!(texts(&frame), ["a->b"]);
+    }
+
+    #[test]
+    fn image_marks_and_kitty_placeholders_become_tiles_without_text() {
+        use crate::emulator::Emulator;
+        let themes = builtin_themes();
+        let shell = ShellState::default();
+        let emulator = Emulator::headless(12, 3);
+        emulator.feed("\x1b]7771;1;2;0;brisa:image/3/\x07x\r\n".as_bytes());
+        emulator.feed("\x1b[38;5;7m\u{10EEEE}\u{305}\u{30D}\u{10EEEE}\u{10EEEE}\u{30D}\u{305}\x1b[0m!".as_bytes());
+        let input = FrameInput {
+            theme: &themes[0],
+            cell: CellMetrics { width: 8.0, height: 16.0, font_size: 13.0 },
+            origin: (0.0, 0.0),
+            padding: 0.0,
+            scale: 1.0,
+            focused: true,
+            blink_visible: true,
+            shell: &shell,
+            matches: &[],
+            current_match: None,
+        };
+        let frame = build(&emulator.lock(), &input, &mut FrameCache::default());
+        let tiles: Vec<(TileSource, usize, f32, f32)> = frame.images.iter().map(|tile| (tile.source, tile.row, tile.x, tile.y)).collect();
+        assert_eq!(
+            tiles,
+            [
+                (TileSource::Mark(3), 0, 0.0, 0.0),
+                (TileSource::Placeholder { image: 7, placement: 0, column: 1 }, 0, 0.0, 16.0),
+                (TileSource::Placeholder { image: 7, placement: 0, column: 2 }, 0, 8.0, 16.0),
+                (TileSource::Placeholder { image: 7, placement: 0, column: 0 }, 1, 16.0, 16.0),
+            ]
+        );
+        let text: String = frame.rows[1].segments.iter().flat_map(|segment| segment.spans.iter().map(|span| span.text.clone())).collect();
+        assert_eq!(text.trim(), "!");
     }
 
     #[test]

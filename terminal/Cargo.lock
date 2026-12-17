@@ -548,6 +548,7 @@ dependencies = [
  "image",
  "libc",
  "minisign-verify",
+ "miniz_oxide 0.8.9",
  "muda",
  "notify-rust",
  "objc2 0.6.5",
