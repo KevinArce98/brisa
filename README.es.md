@@ -39,6 +39,26 @@ Terminal ligera para macOS, Windows y Linux, escrita en Rust con su propio motor
 
 La app está firmada con Developer ID y notarizada por Apple, así que abre sin avisos.
 
+### Homebrew, Scoop y winget
+
+```sh
+brew tap kevinarce98/brisa https://github.com/KevinArce98/brisa
+brew install --cask kevinarce98/brisa/brisa
+```
+
+```powershell
+scoop bucket add brisa https://github.com/KevinArce98/brisa
+scoop install brisa/brisa
+```
+
+Cuando Microsoft acepte el paquete en winget-pkgs:
+
+```powershell
+winget install KevinArias.Brisa
+```
+
+Homebrew también enlaza el comando `brisa`, y Scoop añade Brisa al menú Inicio. winget lo instala como app portable: ábrelo con `brisa` desde el cuadro Ejecutar o una terminal. Brisa se sigue actualizando sola en todos los casos. Cómo se mantienen al día estos paquetes está en [packaging/README.md](packaging/README.md).
+
 ### Windows y Linux
 
 Descarga desde [Releases](https://github.com/KevinArce98/brisa/releases/latest):
@@ -72,6 +92,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 - Cuando el prompt de un comando sale de la vista, una barra arriba del panel muestra el comando; un clic en ella vuelve al prompt. Se apaga con `sticky_command_header`.
 - Salida sincronizada (modo 2026): los programas que dibujan una pantalla en varios pasos la muestran solo cuando está completa.
 - Agrupación de grafemas (modo 2027) para los programas que la activan: las secuencias de emoji, las banderas y los keycaps ocupan su ancho real. `grapheme_clustering` la activa en todas las terminales desde el inicio.
+- Imágenes con el protocolo de gráficos de kitty, para yazi, ranger, las vistas previas de fzf, `kitten icat`, `chafa -f kitty`, `timg` y plugins de Neovim: PNG o píxeles sin comprimir, enviados en línea, desde un archivo, un archivo temporal o memoria compartida, comprimidos o no, colocados en el cursor o con marcadores Unicode. No admite animaciones.
 - Cmd+Shift+C copia la última salida y Cmd+Shift+E repite el último comando.
 - Clic derecho sobre un comando para copiarlo, repetirlo, o copiar o seleccionar su salida.
 - Aviso cuando termina un comando largo, y avisos que envían los programas con OSC 9 y OSC 777. Al hacer clic en uno vas a su panel.
@@ -80,6 +101,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 ### Pestañas, paneles y sesiones
 
 - Pestañas, ventanas y paneles divididos (Cmd+D, Cmd+Shift+D). Salta entre paneles con Opción+Cmd+flechas y maximiza uno con Cmd+Shift+Retorno.
+- Organiza los paneles con el teclado: Ctrl+Cmd+flechas mueve la división, Ctrl+Opción+Cmd+flechas intercambia el panel con su vecino y Ctrl+Cmd+= deja todos los paneles de la pestaña del mismo tamaño. En Windows y Linux, Ctrl+Alt+Shift+flechas mueve la división y Ctrl+Alt+= iguala los tamaños; intercambiar no tiene atajo por defecto y está en la paleta de comandos (`swap_pane_left`, `swap_pane_right`, `swap_pane_up`, `swap_pane_down` en `keybindings`).
 - Escribe en todos los paneles de una pestaña a la vez con Opción+Cmd+I; esos paneles llevan un borde amarillo.
 - El título de la pestaña sigue al que pone el programa, como `ssh`, `vim` o `htop`. Se marcan los comandos en ejecución, los fallos y las campanas en pestañas de fondo.
 - La barra de pestañas va bajo la barra de título, o en una barra lateral con `"tab_position": "side"` que ensanchas arrastrando su borde. Arrastra las pestañas para reordenarlas, renómbralas con doble clic o Cmd+Shift+R, usa clic derecho para renombrarlas, darles color, moverlas o cerrar las demás, ciérralas con clic central, y mantén ⌘ un segundo para ver sus atajos.
