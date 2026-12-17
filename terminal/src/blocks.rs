@@ -6,6 +6,7 @@ use crate::shell_stream::{ShellEvent, is_failure, parse_block_uri};
 
 pub const BLOCK_LIMIT: usize = 1000;
 const CONTEXT_SCAN: i32 = 5000;
+const LEADING_COLUMNS: usize = 4;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Block {
@@ -231,13 +232,15 @@ pub fn prompt_starts(term: &Screen) -> Vec<i32> {
     starts
 }
 
+fn leading_block(term: &Screen, line: i32) -> Option<u64> {
+    (0..term.columns().min(LEADING_COLUMNS)).find_map(|column| parse_block_uri(term.cell(Point::new(line, column)).hyperlink()?.uri()))
+}
+
 pub fn prompt_marks(term: &Screen, shell: &ShellState) -> Vec<(i32, bool)> {
-    const LEADING_COLUMNS: usize = 4;
-    let columns = term.columns().min(LEADING_COLUMNS);
     let mut marks = Vec::new();
     let mut previous = None;
     for line in term.topmost_line()..=term.bottommost_line() {
-        let block = (0..columns).find_map(|column| parse_block_uri(term.cell(Point::new(line, column)).hyperlink()?.uri()));
+        let block = leading_block(term, line);
         if let Some(block) = block
             && previous != Some(block)
         {
@@ -252,6 +255,43 @@ pub fn prompt_target(term: &Screen, upward: bool) -> Option<i32> {
     let top = -(term.display_offset() as i32);
     let starts = prompt_starts(term);
     if upward { starts.into_iter().rev().find(|line| *line < top) } else { starts.into_iter().find(|line| *line > top) }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Header {
+    pub prompt: i32,
+    pub text: String,
+    pub failed: bool,
+}
+
+pub fn sticky_header(term: &Screen, shell: &ShellState) -> Option<Header> {
+    if shell.blocks.is_empty() || term.mode().alt_screen {
+        return None;
+    }
+    let top = -(term.display_offset() as i32);
+    let topmost = term.topmost_line();
+    if leading_block(term, top).is_some() {
+        return None;
+    }
+    let limit = (top - CONTEXT_SCAN).max(topmost);
+    let (found, block) = (limit..top).rev().find_map(|line| Some((line, leading_block(term, line)?)))?;
+    let mut prompt = found;
+    while prompt > topmost && leading_block(term, prompt - 1) == Some(block) {
+        prompt -= 1;
+    }
+    let mut end = found;
+    while end < top && (term.wraps(end) || leading_block(term, end + 1) == Some(block)) {
+        end += 1;
+    }
+    if end >= top {
+        return None;
+    }
+    let typed = shell.blocks.get(&block)?.command.as_deref().map(str::trim).filter(|command| !command.is_empty()).map(str::to_string);
+    let text = typed.unwrap_or_else(|| term.text(Point::new(found, 0), Point::new(end, term.last_column())).replace('\n', " "));
+    let mut lines = text.trim().lines();
+    let first = lines.next()?.trim_end();
+    let text = if lines.next().is_some() { format!("{first} …") } else { first.to_string() };
+    Some(Header { prompt, text, failed: shell.failed(block) })
 }
 
 pub fn block_at(term: &Screen, line: i32) -> Option<u64> {
@@ -368,6 +408,48 @@ mod tests {
         let term = terminal(b"\x1b]133;A\x07$ \x1b]133;B\x07echo aaaaaaaaaaaaaaaaaaaaaaaa\r\n\x1b]133;C\x07aaaa\r\n");
         let kinds: Vec<RowKind> = classify(&term.lock(), 0, 2).into_iter().map(|(_, kind)| kind).collect();
         assert_eq!(kinds, vec![RowKind::Prompt(1), RowKind::Command(1), RowKind::Output(1)]);
+    }
+
+    fn long_session(command: &str, lines: usize) -> Emulator {
+        let mut script = format!("\x1b]133;A\x07$ \x1b]133;B\x07{command}\r\n\x1b]133;C\x07").into_bytes();
+        for number in 1..=lines {
+            script.extend_from_slice(format!("{number}\r\n").as_bytes());
+        }
+        terminal(&script)
+    }
+
+    #[test]
+    fn the_header_names_the_command_whose_prompt_scrolled_away() {
+        let term = long_session("seq 12", 12);
+        let mut shell = ShellState::default();
+        assert_eq!(sticky_header(&term.lock(), &shell), None);
+        shell.apply(ShellEvent::CommandStarted { block: 1 });
+        assert_eq!(sticky_header(&term.lock(), &shell), Some(Header { prompt: -6, text: "$ seq 12".into(), failed: false }));
+        shell.apply(ShellEvent::CommandText { block: 1, text: "seq 12\necho done\n".into() });
+        shell.apply(ShellEvent::CommandFinished { block: 1, status: 1, seconds: None });
+        assert_eq!(sticky_header(&term.lock(), &shell), Some(Header { prompt: -6, text: "seq 12 …".into(), failed: true }));
+    }
+
+    #[test]
+    fn no_header_while_the_prompt_or_its_command_is_at_the_top() {
+        let mut shell = ShellState::default();
+        shell.apply(ShellEvent::CommandStarted { block: 1 });
+        assert_eq!(sticky_header(&terminal(SESSION).lock(), &shell), None);
+
+        let term = long_session("echo aaaaaaaaaaaaaaaaaaaaaaaa", 12);
+        let mut screen = term.lock();
+        let header = sticky_header(&screen, &shell).expect("the command scrolled away");
+        assert_eq!(header.prompt, -7);
+        screen.scroll(crate::emulator::Scroll::Delta(7));
+        assert_eq!(sticky_header(&screen, &shell), None);
+        screen.scroll(crate::emulator::Scroll::Delta(-1));
+        assert_eq!(sticky_header(&screen, &shell), None);
+        screen.scroll(crate::emulator::Scroll::Delta(-1));
+        assert_eq!(sticky_header(&screen, &shell).map(|header| header.prompt), Some(-7));
+        drop(screen);
+
+        term.feed(b"\x1b[?1049h");
+        assert_eq!(sticky_header(&term.lock(), &shell), None);
     }
 
     #[test]

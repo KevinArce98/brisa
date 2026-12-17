@@ -192,6 +192,23 @@ impl App {
                 return;
             }
             let Some(pane_id) = window.pane_at(x, y) else { return };
+            if let Some(pane) = window.panes.get_mut(&pane_id)
+                && pane.hints.take().is_some()
+            {
+                window.window.request_redraw();
+                return;
+            }
+            if button == WinitButton::Left
+                && let Some((pane_id, prompt)) = Self::header_at(window, x, y)
+            {
+                if let Some(pane) = window.panes.get(&pane_id) {
+                    let mut term = pane.session.term.lock();
+                    let current = term.display_offset() as i32;
+                    term.scroll(Scroll::Delta((-prompt).max(0) - current));
+                }
+                window.window.request_redraw();
+                return;
+            }
             if button == WinitButton::Left
                 && Self::link_chord(chord)
                 && let Some(link) = Self::link_at(window, x, y)
@@ -590,7 +607,7 @@ impl App {
         if let Some(divider) = window.divider_at(x, y) {
             return if divider.axis == Axis::Horizontal { CursorIcon::ColResize } else { CursorIcon::RowResize };
         }
-        if window.link.is_some() {
+        if window.link.is_some() || Self::header_at(window, x, y).is_some() {
             return CursorIcon::Pointer;
         }
         if let Some(bar) = bar.filter(|bar| bar.rect.contains(x, y)) {
@@ -599,6 +616,13 @@ impl App {
             return if on_rename_field { CursorIcon::Text } else { CursorIcon::Default };
         }
         if y < window.titlebar { CursorIcon::Default } else { CursorIcon::Text }
+    }
+
+    fn header_at(window: &BrisaWindow, x: f32, y: f32) -> Option<(PaneId, i32)> {
+        let pane = window.panes.get(&window.pane_at(x, y)?)?;
+        let on_search_bar = pane.search.is_some() && window::search_bar_rect(window, pane).contains(x, y);
+        let on_header = window::header_rect(window, pane).is_some_and(|area| area.contains(x, y));
+        (on_header && !on_search_bar).then(|| Some((pane.id, pane.header.as_ref()?.prompt))).flatten()
     }
 
     pub(super) fn over_banner(window: &BrisaWindow, x: f32, y: f32) -> bool {

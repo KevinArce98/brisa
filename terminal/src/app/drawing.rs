@@ -53,6 +53,7 @@ impl App {
         let window_focused = window.focused;
         let blink_visible = window.blink_visible;
         let cursor_blinks = self.config.cursor_blinks;
+        let sticky_header = self.config.sticky_command_header;
         let mut frames = Vec::with_capacity(placements.len());
         let now = Instant::now();
         for (pane_id, rect) in &placements {
@@ -68,6 +69,13 @@ impl App {
                 {
                     frames.push((*pane_id, *rect, frame));
                     continue;
+                }
+                pane.header = if sticky_header { blocks::sticky_header(&term, &pane.shell) } else { None };
+                if let Some(hints) = pane.hints.as_mut() {
+                    hints.prune(&term);
+                    if hints.hints.is_empty() {
+                        pane.hints = None;
+                    }
                 }
                 let matches = pane.search.as_mut().map(|search| search.visible(&term)).unwrap_or_default();
                 let current = pane.search.as_ref().and_then(|search| search.current.clone());
@@ -93,6 +101,11 @@ impl App {
         }
         let chrome = window::chrome(window);
         let mut overlay = Layer::default();
+        for (pane_id, _) in &placements {
+            if let Some(pane) = window.panes.get(pane_id) {
+                window::sticky_header(window, pane, &mut overlay);
+            }
+        }
         window::dim_unfocused(window, &mut overlay);
         window::broadcast_border(window, &mut overlay);
         for (pane_id, rect) in &placements {
@@ -179,6 +192,11 @@ impl App {
             if let Some(pane) = window.panes.get(pane_id) {
                 window::scrollbar(window, pane, &mut overlay);
                 window::search_bar(window, pane, Some(*pane_id) == focused_id, &mut overlay);
+            }
+        }
+        for (pane_id, _, frame) in &frames {
+            if let Some(pane) = window.panes.get(pane_id) {
+                window::hints_overlay(window, pane, frame, &mut overlay);
             }
         }
         if let Some(link) = window.link.clone()

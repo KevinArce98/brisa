@@ -34,6 +34,7 @@ pub enum Action {
     Find,
     FindNext,
     FindPrevious,
+    QuickSelect,
     CheckForUpdates,
     Quit,
     FontBigger,

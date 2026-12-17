@@ -207,7 +207,8 @@ pub struct App {
 
 impl App {
     pub fn new(config: Config, proxy: EventLoopProxy<UserEvent>) -> Self {
-        let fonts = Fonts::new(&config.font_family);
+        let mut fonts = Fonts::new(&config.font_family);
+        fonts.set_features(config.font_ligatures, &config.font_features);
         let config_keys = config.keys.clone();
         Self {
             config,

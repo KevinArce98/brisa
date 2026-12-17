@@ -164,6 +164,7 @@ impl App {
                 self.rebuild_menu();
             }
             settings::Effect::Font => {
+                self.fonts.set_features(self.config.font_ligatures, &self.config.font_features);
                 let ids: Vec<WindowId> = self.windows.keys().copied().collect();
                 for id in ids {
                     if let Some(window) = self.windows.get_mut(&id) {

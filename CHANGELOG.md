@@ -4,6 +4,18 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- A sticky command header. When the prompt of a command scrolls out of view, a bar at the top of the pane shows the command that produced the output under it, with a red mark if it failed. Click the bar to jump to the prompt. It works while scrolling through the history and while a long output is still running. Turn it off with "Pin the command above its output" in Settings, or `"sticky_command_header": false` in config.json.
+- Quick Select (Cmd+Shift+Space on macOS, Ctrl+Shift+Space on Windows and Linux, also in the Edit menu and the command palette). Every URL, file path, git hash and IP address on screen gets a short label. Type a label to copy that text, or type it in uppercase to copy it and paste it at the prompt. Escape or a click closes it.
+- Grapheme clustering, mode 2027. When a program turns it on with `CSI ? 2027 h`, an emoji sequence joined with ZWJ, a flag, a keycap or an emoji with a skin tone or VS16 takes one cell of the right width instead of one cell per code point, so a family emoji takes 2 columns instead of 6. DECRQM reports the mode. It is off by default because shells such as zsh and bash measure text code point by code point; `"grapheme_clustering": true` in config.json starts every terminal with it on.
+- Box drawing (U+2500 to U+257F), block elements (U+2580 to U+259F) and Powerline separators (U+E0B0 to U+E0BF) are drawn by Brisa to the exact size of the cell, so lines, boxes and prompt segments join without gaps with any font or line height.
+- Font features. `"font": {"features": ["ss01", "cv05=2", "-zero"]}` in config.json turns OpenType features on or off, and the new Ligatures switch in Settings (`"ligatures": false`) turns off `calt`, `liga`, `clig` and `dlig`.
+
+### Changed
+
+- Text stays on the cell grid: if a font's bold or italic face is wider than its regular face, that run of text is drawn cell by cell instead of drifting to the right. A ligature never forms across the cursor, so the character under the cursor always shows on its own.
+
 ### Fixed
 
 - The update banner no longer lets the mouse through to the pane under it. Scrolling over the banner no longer scrolls the pane, and programs that track the mouse, such as vim, no longer get its movement while the pointer is over the banner. The pointer also turns into an arrow, or back into the text cursor, when the banner appears or closes under a pointer that is not moving.

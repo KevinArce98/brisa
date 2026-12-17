@@ -9,7 +9,8 @@ use std::ops::{Range, RangeBounds};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as Base64;
-use unicode_width::UnicodeWidthChar;
+use unicode_segmentation::GraphemeCursor;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use self::grid::{Cell, Charset, Grid, Row, Style, Styles};
 use self::parser::{Params, ParamsIter, Parser, Perform};
@@ -51,8 +52,17 @@ impl Modes {
     const URGENCY_HINTS: u32 = 1 << 16;
     const COLOR_SCHEME_UPDATES: u32 = 1 << 17;
     const SYNCHRONIZED_UPDATE: u32 = 1 << 18;
+    const GRAPHEME_CLUSTER: u32 = 1 << 19;
     const MOUSE_MODE: u32 = Self::MOUSE_REPORT_CLICK | Self::MOUSE_DRAG | Self::MOUSE_MOTION;
     const DEFAULT: Modes = Modes(Self::SHOW_CURSOR | Self::LINE_WRAP | Self::ALTERNATE_SCROLL | Self::URGENCY_HINTS);
+
+    fn initial(grapheme_clustering: bool) -> Self {
+        let mut modes = Self::DEFAULT;
+        if grapheme_clustering {
+            modes.insert(Self::GRAPHEME_CLUSTER);
+        }
+        modes
+    }
 
     fn contains(self, flag: u32) -> bool {
         self.0 & flag == flag
@@ -92,6 +102,7 @@ struct State {
     links: Vec<Link>,
     link_ids: HashMap<Link, u32>,
     mode: Modes,
+    grapheme_clustering: bool,
     keyboard_flags: u8,
     keyboard_stack: Vec<u8>,
     inactive_keyboard_flags: u8,
@@ -125,7 +136,8 @@ impl Terminal {
             style_limit: MIN_STYLE_LIMIT,
             links: vec![Link { id: None, uri: String::new() }],
             link_ids: HashMap::new(),
-            mode: Modes::DEFAULT,
+            mode: Modes::initial(settings.grapheme_clustering),
+            grapheme_clustering: settings.grapheme_clustering,
             keyboard_flags: 0,
             keyboard_stack: Vec::new(),
             inactive_keyboard_flags: 0,
@@ -286,6 +298,7 @@ impl Terminal {
         let state = &mut self.state;
         state.default_cursor_style = CursorStyle { shape: settings.cursor_shape, blinking: settings.cursor_blinks };
         state.clipboard_read = settings.clipboard_read;
+        state.grapheme_clustering = settings.grapheme_clustering;
         let title = state.title.clone();
         state.send(match title {
             Some(title) => Event::Title(title),
@@ -686,7 +699,48 @@ impl State {
         self.style_limit = (self.styles.len() * 2).max(MIN_STYLE_LIMIT);
     }
 
+    fn extend_grapheme(&mut self, character: char) -> bool {
+        let cursor = self.grid.cursor;
+        if cursor.column == 0 && !cursor.input_needs_wrap {
+            return false;
+        }
+        let line = cursor.line as i32;
+        let mut column = if cursor.input_needs_wrap { cursor.column } else { cursor.column - 1 };
+        if self.grid.cell(line, column).has(Cell::SPACER) {
+            let Some(base) = column.checked_sub(1) else { return false };
+            column = base;
+        }
+        let cell = self.grid.cell(line, column);
+        let row = self.grid.row(line);
+        let mut cluster = String::from(cell.character());
+        cluster.extend(row.zerowidth(column));
+        if cluster == " " {
+            return false;
+        }
+        let joined = cluster.len();
+        cluster.push(character);
+        if GraphemeCursor::new(joined, cluster.len(), true).is_boundary(&cluster, 0).unwrap_or(true) {
+            return false;
+        }
+        let columns = self.columns();
+        let widens = !cell.has(Cell::WIDE) && cluster.width() > 1 && !cursor.input_needs_wrap && column + 1 == cursor.column;
+        self.grid.row_mut(line).push_zerowidth(column, character);
+        if widens {
+            self.write_at_cursor(' ', Cell::SPACER);
+            self.grid.cell_mut(line, column).insert(Cell::WIDE);
+            if cursor.column + 1 < columns {
+                self.grid.cursor.column += 1;
+            } else {
+                self.grid.cursor.input_needs_wrap = true;
+            }
+        }
+        true
+    }
+
     fn input(&mut self, character: char) {
+        if self.mode.contains(Modes::GRAPHEME_CLUSTER) && self.extend_grapheme(character) {
+            return;
+        }
         let Some(width) = character.width() else { return };
         let columns = self.columns();
         if width == 0 {
@@ -1139,7 +1193,7 @@ impl State {
         self.selection = None;
         self.keyboard_stack = Vec::new();
         self.inactive_keyboard_stack = Vec::new();
-        self.mode = Modes::DEFAULT;
+        self.mode = Modes::initial(self.grapheme_clustering);
         self.keyboard_flags = 0;
         self.inactive_keyboard_flags = 0;
         self.palette.fill(None);
@@ -1185,6 +1239,7 @@ impl State {
             2004 => Modes::BRACKETED_PASTE,
             2031 => Modes::COLOR_SCHEME_UPDATES,
             2026 => Modes::SYNCHRONIZED_UPDATE,
+            2027 => Modes::GRAPHEME_CLUSTER,
             3 => {
                 self.deccolm();
                 return;
@@ -1262,6 +1317,7 @@ impl State {
             1049 => state(self.mode.contains(Modes::ALT_SCREEN)),
             2004 => state(self.mode.contains(Modes::BRACKETED_PASTE)),
             2026 => state(self.mode.contains(Modes::SYNCHRONIZED_UPDATE)),
+            2027 => state(self.mode.contains(Modes::GRAPHEME_CLUSTER)),
             2031 => state(self.mode.contains(Modes::COLOR_SCHEME_UPDATES)),
             _ => 0,
         };
@@ -1999,6 +2055,56 @@ mod tests {
         assert_eq!(replies(&mut terminal), ["\x1b[?4u", "\x1b[?31u", "\x1b[?31u"]);
         terminal.advance(b"\x1b[?1049h\x1b[?u\x1b[>1u\x1b[?1049l\x1b[?u\x1b[<5u\x1b[?u\x1b[?1049h\x1b[?u");
         assert_eq!(replies(&mut terminal), ["\x1b[?0u", "\x1b[?31u", "\x1b[?0u", "\x1b[?1u"]);
+    }
+
+    fn clusters(terminal: &Terminal, line: i32) -> Vec<String> {
+        (0..terminal.columns())
+            .filter_map(|column| {
+                let cell = terminal.cell(Point::new(line, column));
+                let mut text = String::from(cell.character());
+                text.extend(cell.zerowidth());
+                (!cell.is_spacer() && text != " ").then(|| if cell.is_wide() { format!("{text}+") } else { text })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn grapheme_clusters_share_one_cell_only_in_mode_2027() {
+        let text = "a👨\u{200D}👩\u{200D}👧b🇺🇸c❤\u{FE0F}d👍🏽1\u{FE0F}\u{20E3}e\u{301}".as_bytes();
+        let legacy = terminal(30, 1, text);
+        assert_eq!(legacy.cursor_point().column, 19);
+        let mut clustered = terminal(30, 1, b"\x1b[?2027h");
+        clustered.advance(text);
+        assert_eq!(clustered.cursor_point().column, 15);
+        assert_eq!(
+            clusters(&clustered, 0),
+            ["a", "👨\u{200D}👩\u{200D}👧+", "b", "🇺🇸+", "c", "❤\u{FE0F}+", "d", "👍🏽+", "1\u{FE0F}\u{20E3}+", "e\u{301}"]
+        );
+        assert!(!has_broken_wide_cell(&clustered));
+        clustered.advance("🇺🇸🇬x".as_bytes());
+        assert_eq!(clusters(&clustered, 0)[10..], ["🇺🇸+".to_string(), "🇬".to_string(), "x".to_string()]);
+    }
+
+    #[test]
+    fn a_widening_grapheme_overwrites_what_follows_and_stays_narrow_at_the_edge() {
+        let mut terminal = terminal(4, 2, b"\x1b[?2027hab\xe6\xbc\xa2\x1b[1;2H");
+        terminal.advance("❤\u{FE0F}".as_bytes());
+        assert_eq!(clusters(&terminal, 0), ["a", "❤\u{FE0F}+"]);
+        assert_eq!(terminal.cursor_point(), Point::new(0, 3));
+        assert!(!has_broken_wide_cell(&terminal));
+        terminal.advance("\x1b[1;4H❤\u{FE0F}x".as_bytes());
+        assert_eq!(clusters(&terminal, 0), ["a", "❤\u{FE0F}+", "❤\u{FE0F}"]);
+        assert_eq!(clusters(&terminal, 1), ["x"]);
+    }
+
+    #[test]
+    fn mode_2027_is_reported_and_a_full_reset_restores_the_configured_default() {
+        let mut terminal = terminal(4, 1, b"\x1b[?2027$p\x1b[?2027h\x1b[?2027$p\x1bc\x1b[?2027$p");
+        assert_eq!(replies(&mut terminal), ["\x1b[?2027;2$y", "\x1b[?2027;1$y", "\x1b[?2027;2$y"]);
+        let settings = Settings { grapheme_clustering: true, ..Settings::default() };
+        let mut terminal = Terminal::new(&settings, GridSize { columns: 4, lines: 1, cell_width: 10.0, cell_height: 20.0 });
+        terminal.advance(b"\x1b[?2027$p\x1b[?2027l\x1bc\x1b[?2027$p");
+        assert_eq!(replies(&mut terminal), ["\x1b[?2027;1$y", "\x1b[?2027;1$y"]);
     }
 
     #[test]

@@ -314,4 +314,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Image non affichée : endommagée, trop grande ou dans un format non pris en charge",
     ),
     ("Search|invalid", "invalide"),
+    ("Ligatures", "Ligatures"),
+    ("Pin the command above its output", "Épingler la commande au-dessus de sa sortie"),
+    ("Quick Select", "Sélection rapide"),
 ];

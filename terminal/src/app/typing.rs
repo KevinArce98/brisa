@@ -241,6 +241,18 @@ impl App {
                     }
                 }
             }
+            Action::QuickSelect => {
+                if let Some(pane) = self.windows.get_mut(&id).and_then(BrisaWindow::focused_pane_mut)
+                    && pane.hints.take().is_none()
+                {
+                    let hints = crate::hints::Hints::new(&pane.session.term.lock());
+                    if hints.hints.is_empty() {
+                        crate::secure::beep();
+                    } else {
+                        pane.hints = Some(hints);
+                    }
+                }
+            }
             Action::CheckForUpdates => self.start_update_check(true),
             Action::Quit => {
                 self.request_close(event_loop, id, Closing::Quit);
@@ -512,6 +524,42 @@ impl App {
         }
 
         if let Some(pane) = window.focused_pane_mut() {
+            if let Some(hints) = pane.hints.as_mut()
+                && bound != Some(KeyAction::App(Action::QuickSelect))
+            {
+                redraw.request_redraw();
+                if chord.primary || chord.ctrl || chord.alt {
+                    pane.hints = None;
+                } else {
+                    let mut picked = None;
+                    match &event.logical_key {
+                        Key::Named(NamedKey::Escape) => pane.hints = None,
+                        Key::Named(NamedKey::Backspace) => hints.backspace(),
+                        Key::Named(_) => {}
+                        _ => {
+                            if let Some(typed) = input::text_of(&event).and_then(|text| text.chars().next()) {
+                                match hints.type_char(typed) {
+                                    crate::hints::Outcome::Picked(text) => {
+                                        pane.hints = None;
+                                        picked = Some((text, typed.is_uppercase()));
+                                    }
+                                    crate::hints::Outcome::Missed => crate::secure::beep(),
+                                    crate::hints::Outcome::Pending => {}
+                                }
+                            }
+                        }
+                    }
+                    if let Some((text, paste)) = picked {
+                        self.copy_text(Some(text.clone()));
+                        if paste {
+                            self.paste(id, Some(text));
+                        }
+                    }
+                    return;
+                }
+            }
+            let Some(window) = self.windows.get_mut(&id) else { return };
+            let Some(pane) = window.focused_pane_mut() else { return };
             if let Some(search) = pane.search.as_mut().filter(|search| search.editing)
                 && !chord.primary
                 && !(chord.ctrl && chord.shift)

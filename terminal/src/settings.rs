@@ -17,6 +17,7 @@ pub enum Key {
     CursorBlinks,
     FontFamily,
     FontSize,
+    Ligatures,
     Opacity,
     Padding,
     TabPosition,
@@ -29,6 +30,7 @@ pub enum Key {
     CompletionMenu,
     ConfirmPaste,
     CopyOnSelect,
+    StickyHeader,
     OptionAsMeta,
     Editor,
     ClipboardRead,
@@ -86,6 +88,14 @@ pub enum Effect {
 
 fn tr(language: Language, english: &'static str) -> String {
     language.tr(english).to_string()
+}
+
+fn font_json(config: &Config) -> serde_json::Value {
+    let mut font = serde_json::json!({"family": config.font_family, "size": config.font_size, "ligatures": config.font_ligatures});
+    if !config.font_features.is_empty() {
+        font["features"] = config.font_features.clone().into();
+    }
+    font
 }
 
 fn toggle(key: Key, label: String, on: bool) -> Line<Key> {
@@ -186,6 +196,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("find", "Find"),
     ("find_next", "Find Next"),
     ("find_previous", "Find Previous"),
+    ("quick_select", "Quick Select"),
     ("clear", "Clear Screen"),
     ("copy", "Copy"),
     ("paste", "Paste"),
@@ -305,6 +316,7 @@ pub fn pages(
         Line::Heading(tr(language, "Font")),
         choice(Key::FontFamily, tr(language, "Family"), family_options, family_index),
         number(Key::FontSize, tr(language, "Size"), config.font_size.round(), (8.0, 40.0), 1.0, " pt"),
+        toggle(Key::Ligatures, tr(language, "Ligatures"), config.font_ligatures),
         Line::Heading(tr(language, "Window")),
         number(Key::Opacity, tr(language, "Background opacity"), (config.background_opacity * 100.0).round(), (20.0, 100.0), 5.0, " %"),
         number(Key::Padding, tr(language, "Padding"), config.padding.round(), (0.0, 32.0), 1.0, " pt"),
@@ -350,6 +362,7 @@ pub fn pages(
         toggle(Key::CompletionMenu, tr(language, "Tab shows a completion menu"), config.completion_menu),
         toggle(Key::ConfirmPaste, tr(language, "Confirm before pasting multiple lines, sudo or rm"), config.confirm_risky_paste),
         toggle(Key::CopyOnSelect, tr(language, "Copy on select"), config.copy_on_select),
+        toggle(Key::StickyHeader, tr(language, "Pin the command above its output"), config.sticky_command_header),
     ]);
     if cfg!(target_os = "macos") {
         behavior.push(choice(
@@ -554,11 +567,15 @@ pub fn apply(config: &mut Config, key: &Key, change: Change, families: &[String]
             let options = family_values(config, families);
             let Some(family) = index.and_then(|index| options.get(index)).cloned() else { return (Effect::Rejected, Vec::new()) };
             config.font_family = family;
-            (Effect::Font, saved(vec![("font", serde_json::json!({"family": config.font_family, "size": config.font_size}))]))
+            (Effect::Font, saved(vec![("font", font_json(config))]))
         }
         Key::FontSize => {
             config.font_size = value.unwrap_or(config.font_size).clamp(6.0, 72.0);
-            (Effect::Font, saved(vec![("font", serde_json::json!({"family": config.font_family, "size": config.font_size}))]))
+            (Effect::Font, saved(vec![("font", font_json(config))]))
+        }
+        Key::Ligatures => {
+            config.font_ligatures = flag.unwrap_or(true);
+            (Effect::Font, saved(vec![("font", font_json(config))]))
         }
         Key::Opacity => {
             config.background_opacity = (value.unwrap_or(100.0) / 100.0).clamp(0.2, 1.0);
@@ -613,6 +630,10 @@ pub fn apply(config: &mut Config, key: &Key, change: Change, families: &[String]
         Key::CopyOnSelect => {
             config.copy_on_select = flag.unwrap_or(false);
             (Effect::Saved, saved(vec![("copy_on_select", config.copy_on_select.into())]))
+        }
+        Key::StickyHeader => {
+            config.sticky_command_header = flag.unwrap_or(true);
+            (Effect::Terminal, saved(vec![("sticky_command_header", config.sticky_command_header.into())]))
         }
         Key::OptionAsMeta => {
             let Some((meta, name, ..)) = index.and_then(|index| META.get(index)) else { return (Effect::Rejected, Vec::new()) };
@@ -893,6 +914,14 @@ mod tests {
         let (_, updates) = apply(&mut config, &Key::FontFamily, Change::Index(2), &families);
         assert_eq!(config.font_family, "Menlo");
         assert_eq!(updates[0].1["family"], "Menlo");
+        config.font_features = vec!["ss01".to_string()];
+        let (effect, updates) = apply(&mut config, &Key::Ligatures, Change::Flag(false), &families);
+        assert_eq!(effect, Effect::Font);
+        assert!(!config.font_ligatures);
+        assert_eq!(updates[0].1, serde_json::json!({"family": "Menlo", "size": 13.0, "ligatures": false, "features": ["ss01"]}));
+        let (_, updates) = apply(&mut config, &Key::StickyHeader, Change::Flag(false), &families);
+        assert!(!config.sticky_command_header);
+        assert_eq!(updates[0], ("sticky_command_header".to_string(), false.into()));
         let (effect, _) = apply(&mut config, &Key::QuickHotkey, Change::Text("Shift + Cmd + K".to_string()), &families);
         assert_eq!(effect, Effect::Hotkey);
         assert_eq!(config.quick_terminal_hotkey, "shift+cmd+k");

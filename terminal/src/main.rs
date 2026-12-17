@@ -5,10 +5,12 @@ mod app;
 #[cfg(test)]
 mod bench;
 mod blocks;
+mod boxdraw;
 mod config;
 mod emulator;
 mod form;
 mod frame;
+mod hints;
 mod i18n;
 mod images;
 mod input;

@@ -174,6 +174,8 @@ pub enum OptionAsMeta {
 pub struct Config {
     pub font_family: String,
     pub font_size: f32,
+    pub font_ligatures: bool,
+    pub font_features: Vec<String>,
     pub theme: Theme,
     pub padding: f32,
     pub background_opacity: f32,
@@ -190,6 +192,8 @@ pub struct Config {
     pub program_notifications: bool,
     pub completion_menu: bool,
     pub click_moves_cursor: bool,
+    pub sticky_command_header: bool,
+    pub grapheme_clustering: bool,
     pub always_show_tab_bar: bool,
     pub tab_position: String,
     pub tab_sidebar_width: f32,
@@ -223,6 +227,8 @@ impl Default for Config {
         Self {
             font_family: "DM Mono".to_string(),
             font_size: 13.0,
+            font_ligatures: true,
+            font_features: Vec::new(),
             theme: builtin_themes().remove(0),
             padding: 8.0,
             background_opacity: 0.78,
@@ -239,6 +245,8 @@ impl Default for Config {
             program_notifications: true,
             completion_menu: true,
             click_moves_cursor: true,
+            sticky_command_header: true,
+            grapheme_clustering: false,
             always_show_tab_bar: false,
             tab_position: "top".to_string(),
             tab_sidebar_width: 200.0,
@@ -478,6 +486,12 @@ impl Config {
             if let Some(size) = font.get("size").and_then(Value::as_f64) {
                 config.font_size = (size as f32).clamp(6.0, 72.0);
             }
+            if let Some(ligatures) = font.get("ligatures").and_then(Value::as_bool) {
+                config.font_ligatures = ligatures;
+            }
+            if let Some(features) = font.get("features").and_then(Value::as_array) {
+                config.font_features = features.iter().filter_map(Value::as_str).map(str::to_string).collect();
+            }
         }
         if let Some(colors) = root.get("theme") {
             let color = |key: &str| colors.get(key).and_then(Value::as_str).and_then(Rgb::parse);
@@ -560,6 +574,12 @@ impl Config {
         }
         if let Some(value) = flag("click_moves_cursor") {
             config.click_moves_cursor = value;
+        }
+        if let Some(value) = flag("sticky_command_header") {
+            config.sticky_command_header = value;
+        }
+        if let Some(value) = flag("grapheme_clustering") {
+            config.grapheme_clustering = value;
         }
         if let Some(value) = flag("always_show_tab_bar") {
             config.always_show_tab_bar = value;
@@ -758,6 +778,22 @@ mod tests {
         assert_eq!(config.background_opacity, 1.0);
         assert_eq!(config.cursor_shape, CursorShape::Block);
         assert_eq!(config.option_as_meta, OptionAsMeta::Left);
+        assert!(config.font_ligatures && config.font_features.is_empty());
+        assert!(config.sticky_command_header && !config.grapheme_clustering);
+    }
+
+    #[test]
+    fn reads_font_features_and_display_flags() {
+        let json = serde_json::json!({
+            "font": {"family": "Fira Code", "ligatures": false, "features": ["ss01", 3, "cv05=2"]},
+            "sticky_command_header": false,
+            "grapheme_clustering": true
+        });
+        let config = Config::from_json(&json);
+        assert!(!config.font_ligatures);
+        assert_eq!(config.font_features, ["ss01", "cv05=2"]);
+        assert!(!config.sticky_command_header);
+        assert!(config.grapheme_clustering);
     }
 
     #[test]
