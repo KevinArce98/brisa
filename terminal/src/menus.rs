@@ -84,6 +84,7 @@ pub fn sections(language: Language, secure: bool, broadcast: bool) -> Vec<Sectio
         action("find", tr("Find…")),
         action("find_next", tr("Find Next")),
         action("find_previous", tr("Find Previous")),
+        action("quick_select", tr("Quick Select")),
         Item::Separator,
         action("copy_last_output", tr("Copy Last Command Output")),
         action("select_last_output", tr("Select Last Command Output")),

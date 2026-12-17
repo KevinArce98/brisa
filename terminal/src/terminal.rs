@@ -50,7 +50,13 @@ pub fn settings(config: &Config) -> Settings {
         config::CursorShape::Block => CursorShape::Block,
         config::CursorShape::Underline => CursorShape::Underline,
     };
-    Settings { scrollback: config.scrollback, cursor_shape, cursor_blinks: config.cursor_blinks, clipboard_read: config.clipboard_read }
+    Settings {
+        scrollback: config.scrollback,
+        cursor_shape,
+        cursor_blinks: config.cursor_blinks,
+        clipboard_read: config.clipboard_read,
+        grapheme_clustering: config.grapheme_clustering,
+    }
 }
 
 pub struct Session {

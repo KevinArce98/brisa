@@ -305,4 +305,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Immagine non mostrata: danneggiata, troppo grande o in un formato non supportato",
     ),
     ("Search|invalid", "non valida"),
+    ("Ligatures", "Legature"),
+    ("Pin the command above its output", "Fissa il comando sopra il suo output"),
+    ("Quick Select", "Selezione rapida"),
 ];

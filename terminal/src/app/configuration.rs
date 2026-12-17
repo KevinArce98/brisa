@@ -121,15 +121,21 @@ impl App {
             }
         };
         let (keymap, problems) = Keymap::from_json(loaded.keys.as_ref());
-        let font_changed = loaded.font_family != self.config.font_family || loaded.font_size != self.config.font_size;
+        let font_changed = loaded.font_family != self.config.font_family
+            || loaded.font_size != self.config.font_size
+            || loaded.font_ligatures != self.config.font_ligatures
+            || loaded.font_features != self.config.font_features;
         let terminal_changed = loaded.scrollback != self.config.scrollback
             || loaded.cursor_shape != self.config.cursor_shape
             || loaded.cursor_blinks != self.config.cursor_blinks
-            || loaded.clipboard_read != self.config.clipboard_read;
+            || loaded.clipboard_read != self.config.clipboard_read
+            || loaded.grapheme_clustering != self.config.grapheme_clustering
+            || loaded.sticky_command_header != self.config.sticky_command_header;
         let opacity_changed = loaded.background_opacity != self.config.background_opacity;
         self.config = loaded;
         self.keymap = keymap;
         if font_changed {
+            self.fonts.set_features(self.config.font_ligatures, &self.config.font_features);
             let ids: Vec<WindowId> = self.windows.keys().copied().collect();
             for id in ids {
                 if let Some(window) = self.windows.get_mut(&id) {

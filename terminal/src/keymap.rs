@@ -170,7 +170,7 @@ pub fn unescape(text: &str) -> Vec<u8> {
 const DIRECTIONS: [(Direction, &str); 4] =
     [(Direction::Left, "left"), (Direction::Right, "right"), (Direction::Up, "up"), (Direction::Down, "down")];
 
-const SIMPLE_ACTIONS: [(&str, Action); 46] = [
+const SIMPLE_ACTIONS: [(&str, Action); 47] = [
     ("copy", Action::Copy),
     ("copy_or_interrupt", Action::CopyOrInterrupt),
     ("paste", Action::Paste),
@@ -179,6 +179,7 @@ const SIMPLE_ACTIONS: [(&str, Action); 46] = [
     ("find", Action::Find),
     ("find_next", Action::FindNext),
     ("find_previous", Action::FindPrevious),
+    ("quick_select", Action::QuickSelect),
     ("new_tab", Action::NewTab),
     ("new_window", Action::NewWindow),
     ("close_pane", Action::ClosePane),
@@ -288,6 +289,7 @@ const MAC_DEFAULTS: &[(&str, &str)] = &[
     ("cmd+f", "find"),
     ("cmd+g", "find_next"),
     ("cmd+shift+g", "find_previous"),
+    ("cmd+shift+space", "quick_select"),
     ("cmd+t", "new_tab"),
     ("cmd+n", "new_window"),
     ("cmd+w", "close_pane"),
@@ -354,6 +356,7 @@ const PC_DEFAULTS: &[(&str, &str)] = &[
     ("ctrl+shift+f", "find"),
     ("f3", "find_next"),
     ("shift+f3", "find_previous"),
+    ("ctrl+shift+space", "quick_select"),
     ("ctrl+shift+t", "new_tab"),
     ("ctrl+shift+n", "new_window"),
     ("ctrl+shift+w", "close_pane"),

@@ -32,9 +32,17 @@ pub struct Segment {
     pub spans: Vec<Span>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CellGlyph {
+    pub column: usize,
+    pub character: char,
+    pub color: Rgb,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub segments: Vec<Segment>,
+    pub glyphs: Vec<CellGlyph>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -130,7 +138,16 @@ impl RowBuilder {
         Self { row: Row::default(), open: None }
     }
 
+    fn close(&mut self) {
+        self.open = None;
+    }
+
     fn push(&mut self, column: usize, width: usize, (character, zerowidth): (char, &[char]), color: Rgb, bold: bool, italic: bool) {
+        if zerowidth.is_empty() && crate::boxdraw::is_drawn(character) {
+            self.row.glyphs.push(CellGlyph { column, character, color });
+            self.open = None;
+            return;
+        }
         let ascii = zerowidth.is_empty() && character.is_ascii();
         let blank = ascii && character == ' ';
         let text = || {
@@ -420,7 +437,14 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
 
         let character = grid_cell.character();
         let character = if grid_cell.hidden() || character == '\0' || character == '\t' { ' ' } else { character };
+        let alone = at_cursor && cursor_shape != CursorShape::Hidden;
+        if alone {
+            builder.close();
+        }
         builder.push(column, width, (character, grid_cell.zerowidth()), foreground, grid_cell.bold(), grid_cell.italic());
+        if alone {
+            builder.close();
+        }
     }
     for (line, builder) in builders.into_iter().enumerate() {
         if let Some(builder) = builder {
@@ -588,6 +612,50 @@ mod tests {
         let columns: Vec<_> = row.segments.iter().map(|segment| segment.column).collect();
         assert_eq!(columns, vec![0, 1, 3]);
         assert!(!row.segments[1].ascii);
+    }
+
+    #[test]
+    fn box_drawing_cells_leave_the_text_and_keep_their_color() {
+        let color = Rgb::new(1, 2, 3);
+        let mut builder = RowBuilder::new();
+        for (column, character) in "a─┼b".chars().enumerate() {
+            builder.push(column, 1, (character, &[]), color, false, false);
+        }
+        builder.push(4, 1, ('\u{E0B0}', &[]), color, true, false);
+        builder.push(5, 1, ('─', &['\u{301}']), color, false, false);
+        let row = builder.finish();
+        let columns: Vec<_> = row.segments.iter().map(|segment| (segment.column, segment.spans[0].text.clone())).collect();
+        assert_eq!(columns, [(0, "a".to_string()), (3, "b".to_string()), (5, "─\u{301}".to_string())]);
+        let glyphs: Vec<_> = row.glyphs.iter().map(|glyph| (glyph.column, glyph.character)).collect();
+        assert_eq!(glyphs, [(1, '─'), (2, '┼'), (4, '\u{E0B0}')]);
+        assert!(row.glyphs.iter().all(|glyph| glyph.color == color));
+    }
+
+    #[test]
+    fn the_cursor_cell_is_shaped_on_its_own() {
+        use crate::emulator::Emulator;
+        let themes = builtin_themes();
+        let shell = ShellState::default();
+        let emulator = Emulator::headless(12, 2);
+        emulator.feed(b"a->b\x1b[1;3H");
+        let input = FrameInput {
+            theme: &themes[0],
+            cell: CellMetrics { width: 8.0, height: 16.0, font_size: 13.0 },
+            origin: (0.0, 0.0),
+            padding: 0.0,
+            scale: 1.0,
+            focused: true,
+            blink_visible: true,
+            shell: &shell,
+            matches: &[],
+            current_match: None,
+        };
+        let texts = |frame: &Frame| -> Vec<String> { frame.rows[0].segments.iter().map(|segment| segment.spans[0].text.clone()).collect() };
+        let frame = build(&emulator.lock(), &input, &mut FrameCache::default());
+        assert_eq!(texts(&frame), ["a-", ">", "b"]);
+        emulator.feed(b"\x1b[?25l");
+        let frame = build(&emulator.lock(), &input, &mut FrameCache::default());
+        assert_eq!(texts(&frame), ["a->b"]);
     }
 
     #[test]

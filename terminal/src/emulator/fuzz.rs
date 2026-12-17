@@ -94,7 +94,8 @@ fn string_payload(random: &mut Random, output: &mut Vec<u8>) {
 }
 
 fn piece(random: &mut Random, output: &mut Vec<u8>) {
-    const TEXT: [&str; 12] = ["hello", "界界", "e\u{301}", "👍🏽", "a\u{200d}b", "🇨🇷", "\t", "  word", "x", "Ω", "\u{fe0f}", "\u{301}"];
+    const TEXT: [&str; 14] =
+        ["hello", "界界", "e\u{301}", "👍🏽", "a\u{200d}b", "🇨🇷", "\t", "  word", "x", "Ω", "\u{fe0f}", "\u{301}", "❤", "👨\u{200d}👩"];
     const CONTROLS: [u8; 14] = [b'\r', b'\n', b'\t', 0x08, 0x07, 0x0b, 0x0c, 0x0e, 0x0f, 0x18, 0x1a, 0x7f, 0x00, 0x1b];
     const ESCAPES: [&str; 20] = ["7", "8", "D", "E", "H", "M", "c", "#8", "(0", "(B", ")0", "=", ">", "Z", "*0", "+B", "%G", "6", "9", "n"];
     match random.below(100) {
@@ -121,7 +122,7 @@ fn piece(random: &mut Random, output: &mut Vec<u8>) {
             output.extend_from_slice(b"\x1b\\");
         }
         88..=91 => {
-            let mode = random.pick(&[1u16, 6, 7, 25, 47, 1047, 1048, 1049, 2004, 2026, 1000, 1006, 4, 20]);
+            let mode = random.pick(&[1u16, 6, 7, 25, 47, 1047, 1048, 1049, 2004, 2026, 2027, 1000, 1006, 4, 20]);
             output.extend_from_slice(format!("\x1b[?{mode}{}", random.pick(&["h", "l", "$p"])).as_bytes());
         }
         92..=95 => output.extend_from_slice(format!("\x1b[{}u", random.pick(&[">1", ">31", "<1", "<99", "=5;2", "?"])).as_bytes()),
@@ -238,7 +239,12 @@ fn answer(event: Event) {
 
 fn run_case(seed: u64) {
     let mut random = Random::new(seed);
-    let settings = Settings { scrollback: random.pick(&[0, 3, 50, 1000]), clipboard_read: random.chance(50), ..Settings::default() };
+    let settings = Settings {
+        scrollback: random.pick(&[0, 3, 50, 1000]),
+        clipboard_read: random.chance(50),
+        grapheme_clustering: random.chance(30),
+        ..Settings::default()
+    };
     let emulator = Emulator::new(&settings, size(&mut random), answer);
     let mut parser = Parser::default();
     for _ in 0..STEPS_PER_CASE {

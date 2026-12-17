@@ -50,6 +50,8 @@ pub struct Pane {
     pub synchronized_since: Option<Instant>,
     pub scroll_view: crate::scrollbar::View,
     pub marks: crate::scrollbar::Marks,
+    pub header: Option<blocks::Header>,
+    pub hints: Option<crate::hints::Hints>,
 }
 
 pub const SYNCHRONIZED_UPDATE_LIMIT: std::time::Duration = std::time::Duration::from_millis(150);
@@ -109,6 +111,8 @@ impl Pane {
             synchronized_since: None,
             scroll_view: crate::scrollbar::View::default(),
             marks: crate::scrollbar::Marks::default(),
+            header: None,
+            hints: None,
         }
     }
 

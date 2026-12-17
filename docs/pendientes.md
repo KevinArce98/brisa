@@ -1,6 +1,6 @@
 # Brisa: qué sigue
 
-Lista de trabajo pendiente después de la auditoría de diciembre de 2026 y del PR #42 (arreglos de bugs y vulnerabilidades, mergeado en `77f920d`). Marca cada casilla al terminarla. Todo lo marcado hasta ahora salió en la 1.1.0, publicada el 16 de diciembre de 2026.
+Lista de trabajo pendiente después de la auditoría de diciembre de 2026 y del PR #42 (arreglos de bugs y vulnerabilidades, mergeado en `77f920d`). Marca cada casilla al terminarla. Lo marcado en las secciones 1 a 3 y los cuatro primeros ítems de la sección 5 salieron en la 1.1.0, publicada el 16 de diciembre de 2026; los pasos 3 y 4 del orden sugerido están en la rama de trabajo y van en la versión siguiente.
 
 Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 
@@ -21,6 +21,7 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 - [x] **Fuzzer permanente del núcleo VT.** Hecho: `random_input_never_panics_or_hangs` en `src/emulator/fuzz.rs`, con 150 casos por defecto y `BRISA_FUZZ_CASES` y `BRISA_FUZZ_SEED` para más casos o para repetir uno. 50 000 casos no encontraron pánicos ni bucles.
 - [x] **Recuperar cobertura de las pruebas diferenciales.** Hecho: siete casos nuevos con `*.native.snap` y `BRISA_UPDATE_NATIVE_SNAPSHOTS=1` para escribirlos. La lista está en `tests/vt/README.md`.
 - [x] **Mover la memoria de sesión a un campo de `App`.** Hecho: `App::session_memory`.
+- [ ] **Búsqueda lenta en líneas partidas muy largas.** Una búsqueda hacia arriba con `[a-z]+` sobre una sola línea partida de 65 535 letras (por ejemplo tras `CSI 65535 b`) tarda 28 s en release y 23 s o más en debug, y congela la ventana. Ya pasaba antes de los pasos 3 y 4: el fuzzer lo encuentra con `BRISA_FUZZ_SEED=16947` (más de 20 s en release) y con 2635 en debug. Revisar `vt/search.rs`, que parece cuadrático en el largo de la línea lógica. (M)
 
 ## 3. Funcionalidad incompleta
 
@@ -41,6 +42,9 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 - [ ] bash 5 con `HISTCONTROL=ignoredups` y `set -E` con trap ERR (CI lo cubre en Linux; probar también a mano).
 - [ ] Actualizar de 1.0.0 a 1.1.0 desde la app en macOS, Windows y Linux. La 1.0.0 solo comprueba el SHA-256; la primera actualización que exige la firma minisign es la siguiente a 1.1.0, así que probarla en Windows y Linux al publicar esa.
 - [ ] Subrayados curly, dotted y dashed en pantalla en las tres plataformas, con Neovim o Helix.
+- [ ] Ligaduras con Fira Code o JetBrains Mono (no había ninguna instalada al probar), con `"ligatures": false` y con `features`, en las tres plataformas.
+- [ ] Encabezado fijo, quick select y glifos propios de box-drawing en Windows y Linux, con escala 1x y 2x. En macOS se vieron bien en la build de desarrollo.
+- [ ] Emoji con VS16 en modo 2027: la celda ya mide 2, pero ❤️ se dibuja con el corazón de texto porque la fuente de respaldo no respeta VS16. Ver si cosmic-text puede elegir la fuente de emoji en ese caso.
 
 ---
 
@@ -52,11 +56,11 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 - [x] **Notificación de cambio claro/oscuro, modo 2031 y `CSI ?996n`.** Hecho: el tema cuenta como oscuro según el brillo de su fondo, y el aviso llega a todos los paneles de la ventana cuando cambia el tema.
 - [x] **Salida sincronizada, modo 2026.** Hecho: cada panel muestra su último cuadro completo mientras el modo está activo, con un límite de 150 ms, y DECRQM informa el modo.
 - [x] **Barra de desplazamiento con marcas.** Hecho: en el borde derecho de cada panel con historial, con una marca por prompt y una roja por comando fallido; clic o arrastre para moverse. Las marcas se recalculan cuando cambia la pantalla, como mucho cada 250 ms.
-- [ ] **Encabezado de comando fijo** al desplazar una salida larga, para ver qué comando la produjo. Los bloques ya existen. (S–M)
-- [ ] **Modo hints / quick select:** copiar con el teclado una URL, ruta, hash de git o IP que esté en pantalla. Reutiliza la detección de enlaces. (M)
-- [ ] **Agrupación de grafemas, modo 2027:** ancho correcto de emoji con ZWJ, VS16 y banderas. Hoy cada código se mide por separado. (M)
-- [ ] **Glifos propios de box-drawing, bloques y Powerline**, sin huecos con cualquier fuente o interlineado. (M)
-- [ ] **Ligaduras y `font-features` configurables** (`calt`, `ss01`…), con forma de dibujado consciente de las celdas. (M)
+- [x] **Encabezado de comando fijo.** Hecho: cuando el prompt sale de la vista, una barra arriba del panel muestra el comando de la salida que está debajo, con marca roja si falló; un clic lleva al prompt. Ajuste "Fijar el comando sobre su salida" (`sticky_command_header`). Tapa la primera fila de la salida.
+- [x] **Modo hints / quick select.** Hecho en `src/hints.rs`: Cmd+Shift+Space (Ctrl+Shift+Space en Windows y Linux) etiqueta URLs, rutas, hashes de git e IPs visibles; la letra copia y la mayúscula copia y pega. Usa la regex del núcleo, no la detección de enlaces, para seguir las filas partidas.
+- [x] **Agrupación de grafemas, modo 2027.** Hecho en el núcleo con `unicode-segmentation`: con el modo activo, ZWJ, banderas, keycaps, tonos de piel y VS16 van en una celda del ancho correcto. Apagado por defecto (`grapheme_clustering` lo enciende); DECRQM lo informa. VS15 no angosta la celda, y un grafema que se ensancha en la última columna queda angosto.
+- [x] **Glifos propios de box-drawing, bloques y Powerline.** Hecho en `src/boxdraw.rs`: U+2500–U+259F y U+E0B0–U+E0BF se rasterizan al tamaño exacto de la celda como glifos propios de glyphon. Braille y Legacy Computing siguen saliendo de la fuente.
+- [x] **Ligaduras y `font-features` configurables.** Hecho: `"font": {"ligatures": false, "features": ["ss01", "cv05=2", "-zero"]}` y casilla "Ligaduras" en Ajustes. Un tramo cuyos glifos se salen de la grilla se dibuja celda por celda, y la celda del cursor se forma sola. `set_monospace_width` de cosmic-text 0.19 no sirve para esto: mezcla píxeles con em y no redondea a múltiplos de la celda.
 - [ ] **Gráficos kitty:** imágenes para yazi, previsualizaciones de fzf, ranger y gráficos en la terminal. Hoy solo OSC 1337 de iTerm2. (L)
 - [ ] **Paneles con el teclado:** redimensionar, intercambiar e igualar tamaños (verificar qué existe ya). (S)
 - [ ] **Distribución:** Homebrew cask, winget y scoop. (S)
@@ -107,8 +111,8 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 
 1. CI con clippy, fmt, `--locked` y `cargo audit`, y la limpieza de avisos. Hecho.
 2. Búsqueda con regex, modos 2031 y 2026, barra de desplazamiento con marcas. Hecho, en la 1.1.0.
-3. Encabezado de comando fijo y modo hints.
-4. Grafemas, box-drawing y ligaduras.
+3. Encabezado de comando fijo y modo hints. Hecho.
+4. Grafemas, box-drawing y ligaduras. Hecho.
 5. Distribución (Homebrew, winget) y firma de código en Windows. La firma de actualizaciones ya está hecha.
 6. Gráficos kitty.
 

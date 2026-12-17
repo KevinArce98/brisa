@@ -294,11 +294,18 @@ pub struct Settings {
     pub cursor_shape: CursorShape,
     pub cursor_blinks: bool,
     pub clipboard_read: bool,
+    pub grapheme_clustering: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { scrollback: 10_000, cursor_shape: CursorShape::Block, cursor_blinks: false, clipboard_read: false }
+        Self {
+            scrollback: 10_000,
+            cursor_shape: CursorShape::Block,
+            cursor_blinks: false,
+            clipboard_read: false,
+            grapheme_clustering: false,
+        }
     }
 }
 

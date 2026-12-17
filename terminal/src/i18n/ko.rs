@@ -308,4 +308,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "이미지를 표시할 수 없습니다: 손상되었거나 너무 크거나 지원되지 않는 형식입니다",
     ),
     ("Search|invalid", "잘못됨"),
+    ("Ligatures", "합자"),
+    ("Pin the command above its output", "출력 위에 명령 고정"),
+    ("Quick Select", "빠른 선택"),
 ];

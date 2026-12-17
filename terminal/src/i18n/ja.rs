@@ -314,4 +314,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "画像を表示できません: 破損している、大きすぎる、または対応していない形式です",
     ),
     ("Search|invalid", "無効"),
+    ("Ligatures", "合字"),
+    ("Pin the command above its output", "出力の上にコマンドを固定"),
+    ("Quick Select", "クイック選択"),
 ];

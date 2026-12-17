@@ -777,6 +777,73 @@ pub fn scrollbar(window: &BrisaWindow, pane: &Pane, layer: &mut Layer) {
     }
 }
 
+pub fn header_rect(window: &BrisaWindow, pane: &Pane) -> Option<Rect> {
+    pane.header.as_ref()?;
+    let height = (window.padding() + pane.cell.height).min(pane.rect.height);
+    Some(Rect::new(pane.rect.x, pane.rect.y, pane.rect.width, height))
+}
+
+pub fn sticky_header(window: &BrisaWindow, pane: &Pane, layer: &mut Layer) {
+    let (Some(header), Some(area)) = (pane.header.as_ref(), header_rect(window, pane)) else { return };
+    let theme = &window.theme;
+    let scale = window.scale();
+    let padding = window.padding();
+    let border = scale.round().max(1.0);
+    layer.rects.push(rect(area, shade(theme, 0.07), 1.0));
+    layer.rects.push(rect(Rect::new(area.x, area.bottom() - border, area.width, border), shade(theme, 0.22), 1.0));
+    let row_top = area.bottom() - pane.cell.height;
+    if header.failed {
+        let gutter = (scale * 2.0).round().max(1.0);
+        let x = area.x + (padding - (scale * 5.0).round()).max(1.0);
+        layer.rects.push(rect(Rect::new(x, row_top, gutter, pane.cell.height - border), theme.ansi[1], 1.0));
+    }
+    layer.labels.push(Label {
+        x: area.x + padding,
+        y: row_top + ((pane.cell.height - window.cell.height) / 2.0).round(),
+        width: (area.width - padding * 2.0).max(window.cell.width),
+        text: header.text.clone(),
+        color: theme.foreground.mix(theme.background, 0.2),
+        bold: false,
+    });
+}
+
+pub fn hints_overlay(window: &BrisaWindow, pane: &Pane, frame: &Frame, layer: &mut Layer) {
+    let Some(hints) = pane.hints.as_ref() else { return };
+    let theme = &window.theme;
+    let scale = window.scale();
+    let cell = pane.cell;
+    let (left, top) = frame.text_origin;
+    let offset = pane.scroll_view.offset as i32;
+    let rows = frame.rows.len() as i32;
+    let columns = pane.session.size.columns;
+    let accent = theme.ansi[3];
+    let inset = (2.0 * scale).round();
+    layer.rects.push(rect(pane.rect, theme.background, 0.35));
+    let on_screen = |line: i32| (0..rows).contains(&(line + offset)).then(|| top + (line + offset) as f32 * cell.height);
+    for hint in hints.visible() {
+        for line in hint.start.line..=hint.end.line {
+            let Some(y) = on_screen(line) else { continue };
+            let from = if line == hint.start.line { hint.start.column } else { 0 };
+            let to = if line == hint.end.line { hint.end.column + 1 } else { columns };
+            let area = Rect::new(left + from as f32 * cell.width, y, to.saturating_sub(from) as f32 * cell.width, cell.height);
+            layer.rects.push(rect(area, accent, 0.25));
+        }
+        let Some(y) = on_screen(hint.start.line) else { continue };
+        let rest = hint.label.get(hints.typed.len()..).unwrap_or_default();
+        let x = left + hint.start.column as f32 * cell.width;
+        let width = frame::text_width(rest, window.cell) + inset * 2.0;
+        layer.rects.push(rounded(Rect::new(x, y, width, cell.height), accent, 1.0, (3.0 * scale).round()));
+        layer.labels.push(Label {
+            x: x + inset,
+            y: y + ((cell.height - window.cell.height) / 2.0).round(),
+            width: width + window.cell.width,
+            text: rest.to_string(),
+            color: theme.background,
+            bold: true,
+        });
+    }
+}
+
 pub fn search_bar_rect(window: &BrisaWindow, pane: &Pane) -> Rect {
     let inset = (6.0 * window.scale()).round();
     let width = (360.0 * window.scale()).min(pane.rect.width - inset * 4.0).max(window.cell.width * 18.0);

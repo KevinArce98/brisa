@@ -99,6 +99,7 @@ pub fn actions(language: Language) -> Vec<(Action, &'static str)> {
         (Action::Find, tr("Find")),
         (Action::FindNext, tr("Find Next")),
         (Action::FindPrevious, tr("Find Previous")),
+        (Action::QuickSelect, tr("Quick Select")),
         (Action::Clear, tr("Clear Screen")),
         (Action::Copy, tr("Copy")),
         (Action::Paste, tr("Paste")),

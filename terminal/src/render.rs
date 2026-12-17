@@ -3,10 +3,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
-use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit, fontdb};
+use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit, Feature, FeatureTag, FontFeatures, fontdb};
 use glyphon::{
-    Attrs, Buffer, Cache, Color as TextColor, ColorMode, Family, FontSystem, Metrics, Resolution, Shaping, Style, SwashCache, TextArea,
-    TextAtlas, TextBounds, TextRenderer, Viewport, Weight, Wrap,
+    Attrs, Buffer, Cache, Color as TextColor, ColorMode, ContentType, CustomGlyph, Family, FontSystem, Metrics,
+    RasterizeCustomGlyphRequest, RasterizedCustomGlyph, Resolution, Shaping, Style, SwashCache, TextArea, TextAtlas, TextBounds,
+    TextRenderer, Viewport, Weight, Wrap,
 };
 use wgpu::util::DeviceExt;
 use winit::window::Window;
@@ -26,6 +27,8 @@ const EMBEDDED_FONTS: [&[u8]; 4] = [
 const FALLBACK_FAMILY: &str = "DM Mono";
 const LINE_HEIGHT: f32 = 1.3;
 const FONT_SIZE_PER_BOLD_PIXEL: f32 = 14.0;
+const LIGATURE_FEATURES: [&[u8; 4]; 4] = [b"calt", b"liga", b"clig", b"dlig"];
+const GRID_TOLERANCE: f32 = 0.25;
 
 pub struct Fonts {
     pub system: FontSystem,
@@ -34,6 +37,20 @@ pub struct Fonts {
     measured: HashMap<(String, u32), CellMetrics>,
     families: OnceCell<Vec<String>>,
     bold_faces: HashMap<String, bool>,
+    features: FontFeatures,
+}
+
+pub fn parse_feature(text: &str) -> Option<Feature> {
+    let text = text.trim();
+    let (name, value) = match text.split_once('=') {
+        Some((name, value)) => (name.trim(), value.trim().parse().ok()?),
+        None => match text.strip_prefix('-') {
+            Some(name) => (name, 0),
+            None => (text.strip_prefix('+').unwrap_or(text), 1),
+        },
+    };
+    let tag: [u8; 4] = name.as_bytes().try_into().ok()?;
+    tag.iter().all(u8::is_ascii_graphic).then(|| Feature { tag: FeatureTag::new(&tag), value })
 }
 
 fn has_bold_face(db: &fontdb::Database, family: &str) -> bool {
@@ -73,7 +90,28 @@ impl Fonts {
             system.db_mut().load_font_data(data.to_vec());
         }
         let family = Self::resolve(&system, requested);
-        Self { system, swash: SwashCache::new(), family, measured: HashMap::new(), families: OnceCell::new(), bold_faces: HashMap::new() }
+        Self {
+            system,
+            swash: SwashCache::new(),
+            family,
+            measured: HashMap::new(),
+            families: OnceCell::new(),
+            bold_faces: HashMap::new(),
+            features: FontFeatures::new(),
+        }
+    }
+
+    pub fn set_features(&mut self, ligatures: bool, features: &[String]) {
+        let mut list = FontFeatures::new();
+        if !ligatures {
+            for tag in LIGATURE_FEATURES {
+                list.disable(FeatureTag::new(tag));
+            }
+        }
+        for feature in features.iter().filter_map(|text| parse_feature(text)) {
+            list.set(feature.tag, feature.value);
+        }
+        self.features = list;
     }
 
     pub fn lacks_bold(&mut self) -> bool {
@@ -141,7 +179,7 @@ impl Fonts {
     }
 
     pub fn attrs(&self) -> Attrs<'_> {
-        Attrs::new().family(Family::Name(&self.family))
+        Attrs::new().family(Family::Name(&self.family)).font_features(self.features.clone())
     }
 
     pub fn measure(&mut self, font_size: f32) -> CellMetrics {
@@ -456,8 +494,8 @@ impl Gpu {
 }
 
 struct ShapedText {
-    text: Buffer,
-    overstrike: Option<Buffer>,
+    text: Vec<(f32, Buffer)>,
+    overstrike: Vec<(f32, Buffer)>,
 }
 
 struct ShapedLabel {
@@ -553,6 +591,7 @@ pub struct WindowRenderer {
     window: Arc<Window>,
     reconfigure_pending: bool,
     last_frame_suboptimal: bool,
+    blank: Option<Buffer>,
 }
 
 fn linear(channel: u8) -> f32 {
@@ -596,15 +635,47 @@ fn shape_segment(fonts: &mut Fonts, segment: &Segment, cell: CellMetrics, synthe
     buffer
 }
 
+fn on_grid(buffer: &Buffer, cell: CellMetrics) -> bool {
+    buffer.layout_runs().flat_map(|run| run.glyphs.iter()).all(|glyph| (glyph.x - glyph.start as f32 * cell.width).abs() < GRID_TOLERANCE)
+}
+
+fn cell_segments(segment: &Segment) -> Vec<(usize, Segment)> {
+    segment
+        .spans
+        .iter()
+        .flat_map(|span| span.text.chars().map(move |character| (character, span)))
+        .enumerate()
+        .filter(|(_, (character, _))| *character != ' ')
+        .map(|(offset, (character, span))| {
+            let spans = vec![crate::frame::Span { text: character.to_string(), ..span.clone() }];
+            (offset, Segment { column: segment.column + offset, cells: 1, ascii: true, spans })
+        })
+        .collect()
+}
+
+fn shape_on_grid(fonts: &mut Fonts, segment: &Segment, cell: CellMetrics, synthetic_bold: bool, only_bold: bool) -> Vec<(f32, Buffer)> {
+    let whole = shape_segment(fonts, segment, cell, synthetic_bold, only_bold);
+    if !segment.ascii || on_grid(&whole, cell) {
+        return vec![(0.0, whole)];
+    }
+    cell_segments(segment)
+        .into_iter()
+        .map(|(offset, piece)| (offset as f32 * cell.width, shape_segment(fonts, &piece, cell, synthetic_bold, only_bold)))
+        .collect()
+}
+
 fn shape_row(fonts: &mut Fonts, row: &Row, cell: CellMetrics) -> Vec<ShapedText> {
     let synthetic_bold = fonts.lacks_bold();
     row.segments
         .iter()
         .map(|segment| {
-            let text = shape_segment(fonts, segment, cell, synthetic_bold, false);
-            let overstrike = (synthetic_bold && segment.spans.iter().any(|span| span.bold))
-                .then(|| shape_segment(fonts, segment, cell, true, true))
-                .filter(|buffer| fonts.drawn_by_family(buffer));
+            let text = shape_on_grid(fonts, segment, cell, synthetic_bold, false);
+            let overstrike = if synthetic_bold && segment.spans.iter().any(|span| span.bold) {
+                let pieces = shape_on_grid(fonts, segment, cell, true, true);
+                if pieces.iter().all(|(_, buffer)| fonts.drawn_by_family(buffer)) { pieces } else { Vec::new() }
+            } else {
+                Vec::new()
+            };
             ShapedText { text, overstrike }
         })
         .collect()
@@ -629,6 +700,39 @@ fn shape_label(fonts: &mut Fonts, label: &Label, cell: CellMetrics) -> ShapedLab
 
 fn text_area(buffer: &Buffer, left: f32, top: f32, bounds: TextBounds, default_color: TextColor) -> TextArea<'_> {
     TextArea { buffer, left, top, scale: 1.0, bounds, default_color, custom_glyphs: &[] }
+}
+
+fn cell_glyphs(frame: &Frame, cell: CellMetrics) -> Vec<CustomGlyph> {
+    let (left, top) = frame.text_origin;
+    frame
+        .rows
+        .iter()
+        .enumerate()
+        .flat_map(|(line, row)| {
+            row.glyphs.iter().map(move |glyph| {
+                let x = (left + glyph.column as f32 * cell.width).round();
+                let right = (left + (glyph.column + 1) as f32 * cell.width).round();
+                let y = (top + line as f32 * cell.height).round();
+                let bottom = (top + (line + 1) as f32 * cell.height).round();
+                CustomGlyph {
+                    id: glyph.character as u32 as u16,
+                    left: x,
+                    top: y,
+                    width: right - x,
+                    height: bottom - y,
+                    color: Some(TextColor::rgb(glyph.color.r, glyph.color.g, glyph.color.b)),
+                    snap_to_physical_pixel: true,
+                    metadata: 0,
+                }
+            })
+        })
+        .collect()
+}
+
+fn rasterize_cell_glyph(request: RasterizeCustomGlyphRequest) -> Option<RasterizedCustomGlyph> {
+    let character = char::from_u32(request.id as u32)?;
+    let data = crate::boxdraw::rasterize(character, request.width as usize, request.height as usize)?;
+    Some(RasterizedCustomGlyph { data, content_type: ContentType::Mask })
 }
 
 impl WindowRenderer {
@@ -699,6 +803,7 @@ impl WindowRenderer {
             window,
             reconfigure_pending: false,
             last_frame_suboptimal: false,
+            blank: None,
         }
     }
 
@@ -933,7 +1038,22 @@ impl WindowRenderer {
 
         self.viewport.update(&gpu.queue, Resolution { width, height });
         let default_color = TextColor::rgb(scene.background.r, scene.background.g, scene.background.b);
-        let mut areas = Vec::new();
+        let blank = &*self.blank.get_or_insert_with(|| Buffer::new(&mut fonts.system, Metrics::new(1.0, 1.0)));
+        let glyph_sets: Vec<(TextBounds, Vec<CustomGlyph>)> =
+            scene.panes.iter().map(|pane| (bounds(pane.clip), cell_glyphs(pane.frame, pane.cell))).collect();
+        let mut areas: Vec<TextArea> = glyph_sets
+            .iter()
+            .filter(|(_, glyphs)| !glyphs.is_empty())
+            .map(|(bounds, glyphs)| TextArea {
+                buffer: blank,
+                left: 0.0,
+                top: 0.0,
+                scale: 1.0,
+                bounds: *bounds,
+                default_color,
+                custom_glyphs: glyphs,
+            })
+            .collect();
         for pane in &scene.panes {
             let Some(cache) = self.panes.get(&pane.id) else { continue };
             let (left, top) = pane.frame.text_origin;
@@ -944,9 +1064,11 @@ impl WindowRenderer {
                 for (segment, shaped) in row.segments.iter().zip(&cached.segments) {
                     let x = left + segment.column as f32 * pane_cell.width;
                     let y = top + line as f32 * pane_cell.height;
-                    areas.push(text_area(&shaped.text, x, y, pane_bounds, default_color));
-                    if let Some(overstrike) = &shaped.overstrike {
-                        areas.push(text_area(overstrike, x + pane_offset, y, pane_bounds, default_color));
+                    for (offset, buffer) in &shaped.text {
+                        areas.push(text_area(buffer, x + offset, y, pane_bounds, default_color));
+                    }
+                    for (offset, buffer) in &shaped.overstrike {
+                        areas.push(text_area(buffer, x + offset + pane_offset, y, pane_bounds, default_color));
                     }
                 }
             }
@@ -967,9 +1089,16 @@ impl WindowRenderer {
             areas.extend(layer.labels.iter().flat_map(|label| label_areas(label, layer.clip)));
         }
         let overlay_areas: Vec<TextArea> = scene.overlay.labels.iter().flat_map(|label| label_areas(label, scene.overlay.clip)).collect();
-        if let Err(error) =
-            self.text.prepare(&gpu.device, &gpu.queue, &mut fonts.system, &mut self.atlas, &self.viewport, areas, &mut fonts.swash)
-        {
+        if let Err(error) = self.text.prepare_with_custom(
+            &gpu.device,
+            &gpu.queue,
+            &mut fonts.system,
+            &mut self.atlas,
+            &self.viewport,
+            areas,
+            &mut fonts.swash,
+            rasterize_cell_glyph,
+        ) {
             eprintln!("brisa: {error}");
         }
         if let Err(error) = self.overlay_text.prepare(
@@ -1137,7 +1266,10 @@ mod tests {
 
     fn prompt_row() -> Row {
         let span = |text: &str, bold| crate::frame::Span { text: text.to_string(), color: Rgb::new(200, 90, 90), bold, italic: false };
-        Row { segments: vec![Segment { column: 0, cells: 11, ascii: true, spans: vec![span("claud", true), span(" plain", false)] }] }
+        Row {
+            segments: vec![Segment { column: 0, cells: 11, ascii: true, spans: vec![span("claud", true), span(" plain", false)] }],
+            glyphs: Vec::new(),
+        }
     }
 
     fn glyphs(buffer: &Buffer) -> Vec<glyphon::LayoutGlyph> {
@@ -1150,10 +1282,11 @@ mod tests {
         let cell = fonts.measure(14.0);
         assert!(!fonts.lacks_bold());
         let shaped = shape_row(&mut fonts, &prompt_row(), cell);
-        assert!(shaped[0].overstrike.is_none());
-        assert!(fonts.drawn_by_family(&shaped[0].text));
+        assert!(shaped[0].overstrike.is_empty());
+        assert_eq!(shaped[0].text.len(), 1);
+        assert!(fonts.drawn_by_family(&shaped[0].text[0].1));
         let weights: Vec<Weight> =
-            glyphs(&shaped[0].text).iter().map(|glyph| fonts.system.db().face(glyph.font_id).unwrap().weight).collect();
+            glyphs(&shaped[0].text[0].1).iter().map(|glyph| fonts.system.db().face(glyph.font_id).unwrap().weight).collect();
         assert_eq!(weights.first(), Some(&Weight::BOLD));
         assert_eq!(weights.last(), Some(&Weight::NORMAL));
     }
@@ -1167,10 +1300,10 @@ mod tests {
         let cell = fonts.measure(14.0);
         assert!(fonts.lacks_bold());
         let shaped = shape_row(&mut fonts, &prompt_row(), cell);
-        assert!(fonts.drawn_by_family(&shaped[0].text));
-        let overstrike = shaped[0].overstrike.as_ref().expect("bold spans get a second pass");
+        assert!(fonts.drawn_by_family(&shaped[0].text[0].1));
+        let (_, overstrike) = shaped[0].overstrike.first().expect("bold spans get a second pass");
         assert!(fonts.drawn_by_family(overstrike));
-        let text = glyphs(&shaped[0].text);
+        let text = glyphs(&shaped[0].text[0].1);
         let second = glyphs(overstrike);
         assert_eq!(text.iter().map(|glyph| glyph.x).collect::<Vec<_>>(), second.iter().map(|glyph| glyph.x).collect::<Vec<_>>());
         let alphas: Vec<u8> = second.iter().map(|glyph| glyph.color_opt.map_or(u8::MAX, |color| color.a())).collect();
@@ -1180,5 +1313,72 @@ mod tests {
         let label = |text: &str| Label { x: 0.0, y: 0.0, width: 400.0, text: text.to_string(), color: Rgb::new(255, 255, 255), bold: true };
         assert!(shape_label(&mut fonts, &label("brisa"), cell).overstrike);
         assert!(!shape_label(&mut fonts, &label("brisa 🙂"), cell).overstrike);
+    }
+
+    #[test]
+    fn cell_glyphs_cover_whole_pixels_without_gaps_or_overlap() {
+        let cell = CellMetrics { width: 8.4, height: 17.0, font_size: 13.0 };
+        let glyph = |column| crate::frame::CellGlyph { column, character: '─', color: Rgb::new(1, 2, 3) };
+        let row = Row { segments: Vec::new(), glyphs: (0..5).map(glyph).collect() };
+        let frame = Frame {
+            rects: Vec::new(),
+            images: Vec::new(),
+            rows: vec![Arc::new(Row::default()), Arc::new(row)],
+            cursor_blinks: false,
+            cursor: None,
+            text_origin: (3.3, 4.6),
+        };
+        let glyphs = cell_glyphs(&frame, cell);
+        assert_eq!(glyphs.len(), 5);
+        for pair in glyphs.windows(2) {
+            assert_eq!(pair[0].left + pair[0].width, pair[1].left);
+        }
+        assert!(
+            glyphs.iter().all(|glyph| glyph.left.fract() == 0.0 && glyph.width.fract() == 0.0 && glyph.top == 22.0 && glyph.height == 17.0)
+        );
+        assert!(glyphs.iter().all(|glyph| glyph.width == 8.0 || glyph.width == 9.0));
+        let request = RasterizeCustomGlyphRequest {
+            id: '┼' as u16,
+            width: 9,
+            height: 17,
+            x_bin: glyphon::cosmic_text::SubpixelBin::Zero,
+            y_bin: glyphon::cosmic_text::SubpixelBin::Zero,
+            scale: 1.0,
+        };
+        assert_eq!(rasterize_cell_glyph(request).map(|glyph| glyph.data.len()), Some(9 * 17));
+        assert!(rasterize_cell_glyph(RasterizeCustomGlyphRequest { id: 'a' as u16, ..request }).is_none());
+    }
+
+    #[test]
+    fn features_parse_from_names_signs_and_values() {
+        let feature = |text: &str| parse_feature(text).map(|feature| (feature.tag, feature.value));
+        assert_eq!(feature("ss01"), Some((FeatureTag::new(b"ss01"), 1)));
+        assert_eq!(feature("+calt"), Some((FeatureTag::new(b"calt"), 1)));
+        assert_eq!(feature(" -liga "), Some((FeatureTag::new(b"liga"), 0)));
+        assert_eq!(feature("cv05=2"), Some((FeatureTag::new(b"cv05"), 2)));
+        assert_eq!(feature("toolong"), None);
+        assert_eq!(feature("cv05=x"), None);
+        assert_eq!(feature("a b "), None);
+        let mut fonts = Fonts::new("DM Mono");
+        fonts.set_features(false, &["ss01".to_string(), "bad".to_string()]);
+        let tags: Vec<_> = fonts.attrs().font_features.features.iter().map(|feature| (feature.tag, feature.value)).collect();
+        assert_eq!(tags.len(), 5);
+        assert!(tags.contains(&(FeatureTag::new(b"calt"), 0)) && tags.contains(&(FeatureTag::new(b"ss01"), 1)));
+    }
+
+    #[test]
+    fn runs_that_drift_off_the_cell_grid_are_drawn_cell_by_cell() {
+        let mut fonts = Fonts::new("DM Mono");
+        let cell = fonts.measure(14.0);
+        let shaped = shape_row(&mut fonts, &prompt_row(), cell);
+        assert_eq!(shaped[0].text.len(), 1);
+        assert!(on_grid(&shaped[0].text[0].1, cell));
+
+        let wider = CellMetrics { width: cell.width + 1.5, ..cell };
+        let shaped = shape_row(&mut fonts, &prompt_row(), wider);
+        let offsets: Vec<f32> = shaped[0].text.iter().map(|(offset, _)| *offset).collect();
+        let expected: Vec<f32> = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10].iter().map(|column| *column as f32 * wider.width).collect();
+        assert_eq!(offsets, expected);
+        assert!(shaped[0].text.iter().all(|(_, buffer)| on_grid(buffer, wider)));
     }
 }

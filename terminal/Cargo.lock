@@ -565,6 +565,7 @@ dependencies = [
  "signal-hook",
  "sys-locale",
  "ttf-parser",
+ "unicode-segmentation",
  "unicode-width",
  "wgpu",
  "windows",
