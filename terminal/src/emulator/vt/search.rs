@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::ops::RangeInclusive;
 
+use regex_automata::hybrid::LazyStateID;
 use regex_automata::hybrid::dfa::{Builder, Cache, Config, DFA};
 use regex_automata::nfa::thompson::Config as ThompsonConfig;
 use regex_automata::util::syntax::Config as SyntaxConfig;
@@ -11,6 +12,8 @@ use crate::emulator::{Point, Side};
 
 pub type Match = RangeInclusive<Point>;
 
+const LOOKAHEAD_AFTER_MATCH: usize = 256;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Left,
@@ -18,10 +21,8 @@ pub enum Direction {
 }
 
 pub struct RegexSearch {
-    left_search_start: LazyDfa,
-    left_search_end: LazyDfa,
-    right_search_end: LazyDfa,
-    right_search_start: LazyDfa,
+    match_end: LazyDfa,
+    match_start: LazyDfa,
 }
 
 impl RegexSearch {
@@ -30,53 +31,44 @@ impl RegexSearch {
         let syntax = SyntaxConfig::new().case_insensitive(!has_uppercase);
         let config = Config::new().minimum_cache_clear_count(Some(3)).minimum_bytes_per_state(Some(10));
         let thompson = ThompsonConfig::new().nfa_size_limit(Some(config.get_cache_capacity()));
-        let left_search_end = LazyDfa::new(pattern, &config, syntax, &thompson, Direction::Right, true)?;
-        let has_empty = left_search_end.dfa.get_nfa().has_empty();
-        let left_search_start = LazyDfa::new(pattern, &config, syntax, &thompson, Direction::Left, has_empty)?;
-        let right_search_end = LazyDfa::new(pattern, &config, syntax, &thompson, Direction::Right, has_empty)?;
-        let right_search_start = LazyDfa::new(pattern, &config, syntax, &thompson, Direction::Left, true)?;
-        Some(Self { left_search_start, left_search_end, right_search_end, right_search_start })
+        let match_start = LazyDfa::new(pattern, &config, syntax, &thompson, Pass::MatchStart, true)?;
+        let has_empty = match_start.dfa.get_nfa().has_empty();
+        let match_end = LazyDfa::new(pattern, &config, syntax, &thompson, Pass::MatchEnd, has_empty)?;
+        Some(Self { match_end, match_start })
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    MatchEnd,
+    MatchStart,
 }
 
 struct LazyDfa {
     dfa: DFA,
     cache: Cache,
-    direction: Direction,
+    pass: Pass,
     match_all: bool,
+    looks_around: bool,
 }
 
 impl LazyDfa {
-    fn new(
-        pattern: &str,
-        config: &Config,
-        syntax: SyntaxConfig,
-        thompson: &ThompsonConfig,
-        direction: Direction,
-        match_all: bool,
-    ) -> Option<Self> {
-        let thompson = thompson.clone().reverse(direction == Direction::Left);
+    fn new(pattern: &str, config: &Config, syntax: SyntaxConfig, thompson: &ThompsonConfig, pass: Pass, match_all: bool) -> Option<Self> {
+        let thompson = thompson.clone().reverse(pass == Pass::MatchStart);
         let match_kind = if match_all { MatchKind::All } else { MatchKind::LeftmostFirst };
         let config = config.clone().match_kind(match_kind);
         let dfa = Builder::new().configure(config).syntax(syntax).thompson(thompson).build(pattern).ok()?;
         let cache = dfa.create_cache();
-        Some(Self { dfa, cache, direction, match_all })
+        let looks_around = !dfa.get_nfa().look_set_any().is_empty();
+        Some(Self { dfa, cache, pass, match_all, looks_around })
     }
 }
 
-pub fn search_next(
-    terminal: &Terminal,
-    regex: &mut RegexSearch,
-    origin: Point,
-    direction: Direction,
-    side: Side,
-    max_lines: Option<usize>,
-) -> Option<Match> {
+pub fn search_next(terminal: &Terminal, regex: &mut RegexSearch, origin: Point, direction: Direction, side: Side) -> Option<Match> {
     let origin = expand_wide(terminal, origin, direction);
-    let max_lines = max_lines.filter(|max_lines| max_lines + 1 < total_lines(terminal));
     match direction {
-        Direction::Right => next_match_right(terminal, regex, origin, side, max_lines),
-        Direction::Left => next_match_left(terminal, regex, origin, side, max_lines),
+        Direction::Right => next_match_right(terminal, regex, origin, side),
+        Direction::Left => previous_match(terminal, regex, origin, side),
     }
 }
 
@@ -122,6 +114,10 @@ fn wrapped_line(terminal: &Terminal, line: i32) -> i32 {
 
 fn total_lines(terminal: &Terminal) -> usize {
     (terminal.screen_lines() as i32 - terminal.topmost_line()) as usize
+}
+
+fn row_above(terminal: &Terminal, line: i32) -> i32 {
+    if line == terminal.topmost_line() { terminal.bottommost_line() } else { line - 1 }
 }
 
 fn last_column(terminal: &Terminal) -> usize {
@@ -179,30 +175,43 @@ fn match_side(found: &Match, side: Side) -> Point {
     }
 }
 
-fn next_match_right(terminal: &Terminal, regex: &mut RegexSearch, origin: Point, side: Side, max_lines: Option<usize>) -> Option<Match> {
+fn next_match_right(terminal: &Terminal, regex: &mut RegexSearch, origin: Point, side: Side) -> Option<Match> {
     let start = line_start(terminal, origin);
-    let end = match max_lines {
-        Some(max_lines) => Point::new(wrapped_line(terminal, start.line + max_lines as i32), last_column(terminal)),
-        None => previous_point(terminal, start),
-    };
+    let end = previous_point(terminal, start);
     let beyond_origin = |found: &Match| {
         let point = match_side(found, side);
         point.line < start.line || point.line > origin.line || (point.line == origin.line && point.column >= origin.column)
     };
-    first_match_beyond_origin(Matches::new(terminal, regex, start, end, Direction::Right), beyond_origin)
+    first_match_beyond_origin(Matches::new(terminal, regex, start, end), beyond_origin)
 }
 
-fn next_match_left(terminal: &Terminal, regex: &mut RegexSearch, origin: Point, side: Side, max_lines: Option<usize>) -> Option<Match> {
-    let start = line_end(terminal, origin);
-    let end = match max_lines {
-        Some(max_lines) => Point::new(wrapped_line(terminal, start.line - max_lines as i32), 0),
-        None => next_point(terminal, start),
-    };
-    let beyond_origin = |found: &Match| {
-        let point = match_side(found, side);
-        point.line > start.line || point.line < origin.line || (point.line == origin.line && point.column <= origin.column)
-    };
-    first_match_beyond_origin(Matches::new(terminal, regex, start, end, Direction::Left), beyond_origin)
+fn previous_match(terminal: &Terminal, regex: &mut RegexSearch, origin: Point, side: Side) -> Option<Match> {
+    let origin_line = line_start(terminal, origin);
+    let before_origin = |found: &Match| match_side(found, side) <= origin;
+    if let Some(found) = last_match_in_line(terminal, regex, origin_line, before_origin) {
+        return Some(found);
+    }
+    let mut start = line_start(terminal, previous_point(terminal, origin_line));
+    while start != origin_line {
+        if let Some(found) = last_match_in_line(terminal, regex, start, |_| true) {
+            return Some(found);
+        }
+        start = line_start(terminal, previous_point(terminal, start));
+    }
+    last_match_in_line(terminal, regex, origin_line, |_| true)
+}
+
+fn last_match_in_line(terminal: &Terminal, regex: &mut RegexSearch, start: Point, accept: impl Fn(&Match) -> bool) -> Option<Match> {
+    let end = line_end(terminal, start);
+    let mut last: Option<Match> = None;
+    for found in Matches::new(terminal, regex, start, end) {
+        let after_last = last.as_ref().map_or(*found.start() >= start, |last| found.start() > last.end());
+        if !after_last || *found.end() > end || !accept(&found) {
+            break;
+        }
+        last = Some(found);
+    }
+    last
 }
 
 fn first_match_beyond_origin(mut matches: Matches, beyond_origin: impl Fn(&Match) -> bool) -> Option<Match> {
@@ -230,20 +239,18 @@ fn first_match_beyond_origin(mut matches: Matches, beyond_origin: impl Fn(&Match
     Some(first)
 }
 
-fn search_left(terminal: &Terminal, regex: &mut RegexSearch, start: Point, end: Point) -> Option<Match> {
-    let match_start = find_far_side(terminal, start, end, &mut regex.left_search_start)?;
-    let match_end = find_far_side(terminal, match_start, start, &mut regex.left_search_end)?;
-    Some(match_start..=match_end)
-}
-
 fn search_right(terminal: &Terminal, regex: &mut RegexSearch, start: Point, end: Point) -> Option<Match> {
-    let match_end = find_far_side(terminal, start, end, &mut regex.right_search_end)?;
-    let match_start = find_far_side(terminal, match_end, start, &mut regex.right_search_start)?;
+    let match_end = find_far_side(terminal, start, end, &mut regex.match_end)?;
+    let match_start = find_far_side(terminal, match_end, start, &mut regex.match_start)?;
     Some(match_start..=match_end)
 }
 
 fn find_far_side(terminal: &Terminal, start: Point, end: Point, automaton: &mut LazyDfa) -> Option<Point> {
-    walk(terminal, start, end, automaton).ok().flatten()
+    let walked = match automaton.looks_around {
+        true => walk::<true>(terminal, start, end, automaton),
+        false => walk::<false>(terminal, start, end, automaton),
+    };
+    walked.ok().flatten()
 }
 
 fn step(terminal: &Terminal, point: &mut Point, direction: Direction) -> bool {
@@ -298,45 +305,110 @@ fn skip_wide(terminal: &Terminal, position: &mut Point, character_point: &mut Po
     }
 }
 
-fn walk(terminal: &Terminal, start: Point, end: Point, automaton: &mut LazyDfa) -> Result<Option<Point>, Box<dyn Error>> {
+fn adjacent_character(terminal: &Terminal, point: Point, toward: Direction) -> Option<char> {
+    let mut neighbor = point;
+    loop {
+        let line = neighbor.line;
+        if !step(terminal, &mut neighbor, toward) {
+            return None;
+        }
+        let same_logical_line = match toward {
+            Direction::Right => neighbor.line == line || terminal.wraps(line),
+            Direction::Left => neighbor.line == line || terminal.wraps(neighbor.line),
+        };
+        if !same_logical_line {
+            return None;
+        }
+        let cell = terminal.cell(neighbor);
+        if !cell.is_spacer() {
+            return Some(cell.character());
+        }
+    }
+}
+
+#[inline]
+fn walked_bytes(character: char, direction: Direction, buffer: &mut [u8; 4]) -> &[u8] {
+    let length = character.encode_utf8(buffer).len();
+    let bytes = &mut buffer[..length];
+    if direction == Direction::Left {
+        bytes.reverse();
+    }
+    bytes
+}
+
+fn byte_before(terminal: &Terminal, character_point: Point, direction: Direction) -> Option<u8> {
+    let toward = if direction == Direction::Right { Direction::Left } else { Direction::Right };
+    let character = adjacent_character(terminal, character_point, toward)?;
+    walked_bytes(character, direction, &mut [0; 4]).last().copied()
+}
+
+fn byte_after(terminal: &Terminal, character_point: Point, direction: Direction) -> Option<u8> {
+    let character = adjacent_character(terminal, character_point, direction)?;
+    walked_bytes(character, direction, &mut [0; 4]).first().copied()
+}
+
+#[inline]
+fn start_state(dfa: &DFA, cache: &mut Cache, anchored: Anchored, context: Option<u8>) -> Result<LazyStateID, Box<dyn Error>> {
+    let state = match context {
+        Some(byte) => dfa.start_state_forward(cache, &Input::new(&[byte]).range(1..).anchored(anchored)),
+        None => dfa.start_state_forward(cache, &Input::new(&[]).anchored(anchored)),
+    };
+    Ok(state?)
+}
+
+fn walk<const LOOKS_AROUND: bool>(
+    terminal: &Terminal,
+    start: Point,
+    end: Point,
+    automaton: &mut LazyDfa,
+) -> Result<Option<Point>, Box<dyn Error>> {
     let topmost_line = terminal.topmost_line();
     let screen_lines = terminal.screen_lines() as i32;
     let last_column = last_column(terminal);
-    let direction = automaton.direction;
+    let searching = automaton.pass == Pass::MatchEnd;
+    let direction = if searching { Direction::Right } else { Direction::Left };
+    let lookahead_after_match = if searching { LOOKAHEAD_AFTER_MATCH } else { usize::MAX };
     let anchored = if automaton.match_all { Anchored::Yes } else { Anchored::No };
-    let input = Input::new(&[]).anchored(anchored);
+    let context_before = |point: Point| if LOOKS_AROUND { byte_before(terminal, point, direction) } else { None };
+    let context_after = |point: Point| if LOOKS_AROUND { byte_after(terminal, point, direction) } else { None };
     let LazyDfa { dfa, cache, .. } = automaton;
-    let mut state = dfa.start_state_forward(cache, &input)?;
 
     let mut position = start;
     let mut character_point = start;
     skip_wide(terminal, &mut position, &mut character_point, direction);
+    let mut state = start_state(dfa, cache, anchored, context_before(character_point))?;
     let mut character = terminal.cell(character_point).character();
-    let mut last_wrapped = terminal.wraps(position.line);
     let mut point = position;
     let mut last_point = point;
     let mut consumed_bytes = 0;
     let mut regex_match = None;
-    let mut done = false;
+    let mut done = start == end;
     let mut remaining_cells = total_lines(terminal) * terminal.columns();
+    let mut cells_since_match = 0;
+    let mut retry_at_next_character = false;
 
     'outer: loop {
-        let mut buffer = [0; 4];
-        let length = character.encode_utf8(&mut buffer).len();
-        let bytes = &mut buffer[..length];
-        if direction == Direction::Left {
-            bytes.reverse();
+        if std::mem::take(&mut retry_at_next_character) {
+            state = start_state(dfa, cache, anchored, context_before(character_point))?;
+            consumed_bytes = 0;
         }
+        let mut buffer = [0; 4];
+        let bytes = walked_bytes(character, direction, &mut buffer);
         for (index, &byte) in bytes.iter().enumerate() {
             state = dfa.next_state(cache, state, byte)?;
             consumed_bytes += 1;
             if index == 0 && state.is_match() {
                 regex_match = Some(last_point);
+                cells_since_match = 0;
             } else if state.is_dead() {
+                if searching && regex_match.is_none() && consumed_bytes != 2 {
+                    retry_at_next_character = true;
+                    break;
+                }
                 if consumed_bytes != 2 {
                     break 'outer;
                 }
-                state = dfa.start_state_forward(cache, &input)?;
+                state = start_state(dfa, cache, anchored, context_before(character_point))?;
                 consumed_bytes = 0;
                 regex_match = None;
                 if index == 0 {
@@ -346,13 +418,22 @@ fn walk(terminal: &Terminal, start: Point, end: Point, automaton: &mut LazyDfa) 
         }
 
         if point == end || done || remaining_cells == 0 {
-            state = dfa.next_eoi_state(cache, state)?;
+            state = match context_after(character_point) {
+                Some(byte) => dfa.next_state(cache, state, byte)?,
+                None => dfa.next_eoi_state(cache, state)?,
+            };
             if state.is_match() {
                 regex_match = Some(point);
-            } else if state.is_dead() && consumed_bytes == 1 {
+            } else if consumed_bytes == 1 {
                 regex_match = None;
             }
             break;
+        }
+        if regex_match.is_some() {
+            cells_since_match += 1;
+            if cells_since_match > lookahead_after_match {
+                break;
+            }
         }
 
         remaining_cells -= 1;
@@ -363,12 +444,18 @@ fn walk(terminal: &Terminal, start: Point, end: Point, automaton: &mut LazyDfa) 
         character_point = position;
         skip_wide(terminal, &mut position, &mut character_point, direction);
         character = terminal.cell(character_point).character();
-        let wrapped = terminal.wraps(position.line);
         last_point = std::mem::replace(&mut point, position);
 
-        let crossed_right = last_point.column == last_column && point.column == 0 && !last_wrapped;
-        let crossed_left = last_point.column == 0 && point.column == last_column && !wrapped;
-        if crossed_right || crossed_left {
+        let same_row = point.line == last_point.line
+            && match direction {
+                Direction::Right => point.column > last_point.column,
+                Direction::Left => point.column < last_point.column,
+            };
+        let line_breaks = || match direction {
+            Direction::Right => !terminal.wraps(last_point.line),
+            Direction::Left => !terminal.wraps(row_above(terminal, last_point.line)),
+        };
+        if !same_row && line_breaks() {
             state = dfa.next_eoi_state(cache, state)?;
             if state.is_match() {
                 regex_match = Some(last_point);
@@ -376,14 +463,12 @@ fn walk(terminal: &Terminal, start: Point, end: Point, automaton: &mut LazyDfa) 
             match regex_match {
                 Some(_) if (!state.is_dead() || consumed_bytes > 1) && consumed_bytes != 0 => break,
                 _ => {
-                    state = dfa.start_state_forward(cache, &input)?;
+                    state = start_state(dfa, cache, anchored, None)?;
                     consumed_bytes = 0;
                     regex_match = None;
                 }
             }
         }
-
-        last_wrapped = wrapped;
     }
 
     Ok(regex_match)
@@ -394,13 +479,12 @@ pub struct Matches<'a> {
     regex: &'a mut RegexSearch,
     point: Point,
     end: Point,
-    direction: Direction,
     done: bool,
 }
 
 impl<'a> Matches<'a> {
-    pub fn new(terminal: &'a Terminal, regex: &'a mut RegexSearch, start: Point, end: Point, direction: Direction) -> Self {
-        Self { terminal, regex, point: start, end, direction, done: false }
+    pub fn new(terminal: &'a Terminal, regex: &'a mut RegexSearch, start: Point, end: Point) -> Self {
+        Self { terminal, regex, point: start, end, done: false }
     }
 }
 
@@ -414,19 +498,12 @@ impl Iterator for Matches<'_> {
         if self.point == self.end {
             self.done = true;
         }
-        let found = match self.direction {
-            Direction::Right => search_right(self.terminal, self.regex, self.point, self.end),
-            Direction::Left => search_left(self.terminal, self.regex, self.point, self.end),
-        }?;
+        let found = search_right(self.terminal, self.regex, self.point, self.end)?;
         self.point = *found.end();
-        if self.point == self.end {
+        if found.contains(&self.end) {
             self.done = true;
         } else {
-            let expanded = expand_wide(self.terminal, self.point, self.direction);
-            self.point = match self.direction {
-                Direction::Right => next_point(self.terminal, expanded),
-                Direction::Left => previous_point(self.terminal, expanded),
-            };
+            self.point = next_point(self.terminal, expand_wide(self.terminal, self.point, Direction::Right));
         }
         Some(found)
     }
@@ -439,6 +516,7 @@ mod tests {
 
     use alacritty_terminal::index::Direction as AlacrittyDirection;
     use alacritty_terminal::term::search::RegexSearch as AlacrittyRegexSearch;
+    use regex_automata::hybrid::regex::{Cache as HybridCache, Regex as HybridRegex};
 
     use super::*;
     use crate::emulator::{Emulator, GridSize, Regex, Screen, Settings};
@@ -590,6 +668,9 @@ mod tests {
         ".*", "\\d*",
     ];
 
+    const LONG_LINE_PATTERNS: [&str; 14] =
+        ["a", "[a-z]+", "界", "e\u{301}", "(ab|ba)*c?", "\\w+\\s", ".", "^$", "\\w+", ".+", "x*", "o+", "\\p{Han}+", "👍."];
+
     struct Random(u64);
 
     impl Random {
@@ -622,17 +703,117 @@ mod tests {
         alacritty: Option<Regex>,
         direct_alacritty: Option<AlacrittyRegexSearch>,
         native: Option<RegexSearch>,
+        lines: Option<LineRegex>,
     }
 
     impl Pattern {
         fn new(text: String) -> Self {
+            let native = RegexSearch::new(&text);
             Self {
                 alacritty: Regex::new(&text),
                 direct_alacritty: AlacrittyRegexSearch::new(&text).ok(),
-                native: RegexSearch::new(&text),
+                lines: native.as_ref().filter(|native| !matches_empty_without_looking_around(native)).and_then(|_| LineRegex::new(&text)),
+                native,
                 text,
             }
         }
+    }
+
+    fn matches_empty_without_looking_around(native: &RegexSearch) -> bool {
+        let nfa = native.match_start.dfa.get_nfa();
+        nfa.has_empty() && nfa.look_set_any().is_empty()
+    }
+
+    fn alacritty_misses_line_breaks(terminal: &Terminal) -> bool {
+        (terminal.topmost_line()..=terminal.bottommost_line()).any(|line| {
+            let next = if line == terminal.bottommost_line() { terminal.topmost_line() } else { line + 1 };
+            let ends_wide = terminal.cell(Point::new(line, last_column(terminal))).is_trailing_spacer();
+            !terminal.wraps(line) && (ends_wide || terminal.cell(Point::new(next, 0)).is_wide())
+        }) || terminal.columns() == 2
+    }
+
+    struct LineText {
+        bytes: Vec<u8>,
+        characters: Vec<(usize, Point)>,
+    }
+
+    impl LineText {
+        fn new(terminal: &Terminal, start: Point, end: Point) -> Self {
+            let mut text = Self { bytes: Vec::new(), characters: Vec::new() };
+            for line in start.line..=end.line {
+                for column in 0..terminal.columns() {
+                    let point = Point::new(line, column);
+                    let cell = terminal.cell(point);
+                    if !cell.is_spacer() {
+                        text.characters.push((text.bytes.len(), point));
+                        text.bytes.extend(cell.character().to_string().bytes());
+                    }
+                }
+            }
+            text
+        }
+
+        fn byte_at_or_after(&self, point: Point) -> usize {
+            self.characters.iter().find(|(_, cell)| *cell >= point).map_or(self.bytes.len(), |(byte, _)| *byte)
+        }
+
+        fn byte_after(&self, point: Point) -> usize {
+            let next = self.characters.partition_point(|(_, cell)| *cell <= point);
+            self.characters.get(next).map_or(self.bytes.len(), |(byte, _)| *byte)
+        }
+
+        fn cells(&self, terminal: &Terminal, start: usize, end: usize) -> Match {
+            let first = self.characters.iter().find(|(byte, _)| *byte == start).map(|(_, cell)| *cell).unwrap();
+            let last = self.characters.iter().rev().find(|(byte, _)| *byte < end).map(|(_, cell)| *cell).unwrap();
+            let last = if terminal.cell(last).is_wide() { Point::new(last.line, last.column + 1) } else { last };
+            let leading_spacer = Point::new(first.line - 1, last_column(terminal));
+            let first = if first.column == 0 && first.line > terminal.topmost_line() && is_leading_spacer(terminal, leading_spacer) {
+                leading_spacer
+            } else {
+                first
+            };
+            first..=last
+        }
+    }
+
+    struct LineRegex {
+        regex: HybridRegex,
+        cache: HybridCache,
+    }
+
+    impl LineRegex {
+        fn new(pattern: &str) -> Option<Self> {
+            let syntax = SyntaxConfig::new().case_insensitive(!pattern.chars().any(char::is_uppercase));
+            let regex = HybridRegex::builder().syntax(syntax).build(pattern).ok()?;
+            let cache = regex.create_cache();
+            Some(Self { regex, cache })
+        }
+
+        fn matches(&mut self, terminal: &Terminal, start: Point, end: Point) -> Vec<Match> {
+            let mut found = Vec::new();
+            let mut line = line_start(terminal, start);
+            loop {
+                let last = line_end(terminal, line);
+                let text = LineText::new(terminal, line, last);
+                let range = text.byte_at_or_after(start)..text.byte_after(end);
+                if range.start < range.end {
+                    for bytes in self.regex.find_iter(&mut self.cache, Input::new(&text.bytes).range(range)) {
+                        if !bytes.is_empty() {
+                            found.push(text.cells(terminal, bytes.start(), bytes.end()));
+                        }
+                    }
+                }
+                if last >= end || last.line >= terminal.bottommost_line() {
+                    return found;
+                }
+                line = Point::new(last.line + 1, 0);
+            }
+        }
+    }
+
+    enum Reference<'a> {
+        Alacritty(&'a mut Regex, Option<&'a mut AlacrittyRegexSearch>),
+        Lines(&'a mut LineRegex),
     }
 
     struct Comparison<'a> {
@@ -647,11 +828,7 @@ mod tests {
             if expected == actual {
                 return true;
             }
-            self.failures.push(format!(
-                "{}\n    alacritty: {expected:?}\n    native:    {actual:?}\n    input: {}",
-                operation(),
-                self.input
-            ));
+            self.failures.push(format!("{}\n    expected: {expected:?}\n    native:   {actual:?}\n    input: {}", operation(), self.input));
             false
         }
     }
@@ -674,13 +851,85 @@ mod tests {
 
     fn native_search(terminal: &Terminal, regex: &mut RegexSearch, origin: Point, upward: bool) -> Option<Match> {
         let (direction, side) = if upward { (Direction::Left, Side::Right) } else { (Direction::Right, Side::Left) };
-        search_next(terminal, regex, origin, direction, side, None)
+        search_next(terminal, regex, origin, direction, side)
     }
 
-    fn alacritty_direction(direction: Direction) -> AlacrittyDirection {
-        match direction {
-            Direction::Left => AlacrittyDirection::Left,
-            Direction::Right => AlacrittyDirection::Right,
+    fn matches_by_logical_line(comparison: &Comparison, reference: &mut Reference) -> Vec<Match> {
+        let terminal = comparison.terminal;
+        let (top, bottom) = (Point::new(terminal.topmost_line(), 0), Point::new(terminal.bottommost_line(), last_column(terminal)));
+        if let Reference::Lines(lines) = reference {
+            return lines.matches(terminal, top, bottom);
+        }
+        let mut found = Vec::new();
+        let mut start = top;
+        loop {
+            let end = line_end(terminal, start);
+            found.extend(expected_matches(comparison, reference, start, end).unwrap_or_default());
+            if end.line >= terminal.bottommost_line() {
+                return found;
+            }
+            start = Point::new(end.line + 1, 0);
+        }
+    }
+
+    fn expected_matches(comparison: &Comparison, reference: &mut Reference, start: Point, end: Point) -> Option<Vec<Match>> {
+        match reference {
+            Reference::Alacritty(regex, _) => (start < end).then(|| {
+                let mut expected = Vec::new();
+                for found in comparison.screen.matches(regex, start, end).take(MATCH_LIMIT) {
+                    let reaches_end = found.contains(&end);
+                    expected.push(found);
+                    if reaches_end {
+                        break;
+                    }
+                }
+                expected
+            }),
+            Reference::Lines(lines) => {
+                let terminal = comparison.terminal;
+                let ordinary = |point: Point| !terminal.cell(point).is_spacer();
+                (start <= end && ordinary(start) && ordinary(end) && !has_broken_wide_cell(terminal))
+                    .then(|| lines.matches(terminal, start, end).into_iter().take(MATCH_LIMIT).collect())
+            }
+        }
+    }
+
+    fn expected_previous_match(terminal: &Terminal, all: &[Match], origin: Point, side: Side) -> Option<Match> {
+        let origin = expand_wide(terminal, origin, Direction::Left);
+        all.iter().rev().find(|found| match_side(found, side) <= origin).or(all.last()).cloned()
+    }
+
+    fn expected_next_match(terminal: &Terminal, all: &[Match], origin: Point, side: Side) -> Option<Match> {
+        let origin = expand_wide(terminal, origin, Direction::Right);
+        all.iter().find(|found| match_side(found, side) >= origin).or(all.first()).cloned()
+    }
+
+    fn expected_search_next(
+        comparison: &Comparison,
+        reference: &mut Reference,
+        all: &[Match],
+        origin: Point,
+        direction: Direction,
+        side: Side,
+    ) -> Option<Option<Match>> {
+        match (direction, reference) {
+            (Direction::Left, _) => Some(expected_previous_match(comparison.terminal, all, origin, side)),
+            (Direction::Right, Reference::Lines(_)) => Some(expected_next_match(comparison.terminal, all, origin, side)),
+            (Direction::Right, Reference::Alacritty(_, direct)) => direct.as_mut().map(|direct| {
+                comparison
+                    .screen
+                    .alacritty()
+                    .search_next(direct, origin.to_term(), AlacrittyDirection::Right, side.to_term(), None)
+                    .map(|found| Point::from_term(*found.start())..=Point::from_term(*found.end()))
+            }),
+        }
+    }
+
+    fn expected_search(comparison: &Comparison, reference: &mut Reference, all: &[Match], origin: Point, upward: bool) -> Option<Match> {
+        let (direction, side) = if upward { (Direction::Left, Side::Right) } else { (Direction::Right, Side::Left) };
+        match (upward, reference) {
+            (false, Reference::Alacritty(regex, _)) => comparison.screen.search(regex, origin, false),
+            (_, reference) => expected_search_next(comparison, reference, all, origin, direction, side).flatten(),
         }
     }
 
@@ -693,11 +942,6 @@ mod tests {
         point.column == 0
             && point.line > terminal.topmost_line()
             && terminal.cell(Point::new(point.line - 1, last_column(terminal))).is_leading_spacer()
-    }
-
-    fn has_leading_spacer(terminal: &Terminal) -> bool {
-        (terminal.topmost_line()..=terminal.bottommost_line())
-            .any(|line| terminal.cell(Point::new(line, last_column(terminal))).is_leading_spacer())
     }
 
     fn is_broken_wide_cell(terminal: &Terminal, point: Point) -> bool {
@@ -719,10 +963,6 @@ mod tests {
 
     fn wraps_from_top_to_bottom(terminal: &Terminal) -> bool {
         (terminal.topmost_line()..terminal.bottommost_line()).all(|line| terminal.wraps(line))
-    }
-
-    fn has_wide_character_at_line_start(terminal: &Terminal) -> bool {
-        (terminal.topmost_line()..=terminal.bottommost_line()).any(|line| terminal.cell(Point::new(line, 0)).is_wide())
     }
 
     fn generated_content(random: &mut Random) -> Vec<u8> {
@@ -795,10 +1035,11 @@ mod tests {
         }
     }
 
-    fn compare_stepping(comparison: &mut Comparison, random: &mut Random, text: &str, alacritty: &mut Regex, native: &mut RegexSearch) {
+    fn compare_stepping(comparison: &mut Comparison, random: &mut Random, text: &str, reference: &mut Reference, native: &mut RegexSearch) {
         let (screen, terminal) = (comparison.screen, comparison.terminal);
+        let all = matches_by_logical_line(comparison, reference);
         let bottom = Point::new(terminal.screen_lines() as i32 - 1, last_column(terminal));
-        let mut expected = screen.search(alacritty, bottom, true);
+        let mut expected = expected_search(comparison, reference, &all, bottom, true);
         let mut actual = native_search(terminal, native, bottom, true);
         if !comparison.check(|| format!("pattern {text:?}: first search upward from {bottom:?}"), &expected, &actual) {
             return;
@@ -811,7 +1052,7 @@ mod tests {
             } else {
                 (screen.next_point(*current.end()), next_point(terminal, *current.end()))
             };
-            expected = screen.search(alacritty, expected_origin, upward);
+            expected = expected_search(comparison, reference, &all, expected_origin, upward);
             actual = native_search(terminal, native, actual_origin, upward);
             let operation = || format!("pattern {text:?}: step upward={upward} from {current:?}");
             if !comparison.check(operation, &expected, &actual) {
@@ -821,20 +1062,28 @@ mod tests {
     }
 
     fn compare_pattern(comparison: &mut Comparison, random: &mut Random, pattern: &mut Pattern) {
-        let Pattern { text, alacritty, direct_alacritty, native } = pattern;
+        let Pattern { text, alacritty, direct_alacritty, native, lines } = pattern;
         if !comparison.check(|| format!("pattern {text:?} builds"), alacritty.is_some(), native.is_some()) {
             return;
         }
         let (Some(alacritty), Some(native)) = (alacritty, native) else { return };
-        let (screen, terminal) = (comparison.screen, comparison.terminal);
+        let terminal = comparison.terminal;
+        let mut reference = match lines {
+            Some(lines) => Reference::Lines(lines),
+            None if matches_empty_without_looking_around(native) && !alacritty_misses_line_breaks(terminal) => {
+                Reference::Alacritty(alacritty, direct_alacritty.as_mut())
+            }
+            None => return,
+        };
         let search_can_loop_forever = has_broken_wide_cell(terminal) || wraps_from_top_to_bottom(terminal);
 
         if !search_can_loop_forever {
-            compare_stepping(comparison, random, text, alacritty, native);
+            compare_stepping(comparison, random, text, &mut reference, native);
+            let all = matches_by_logical_line(comparison, &mut reference);
             for _ in 0..6 {
                 let origin = random_point(random, terminal);
                 let upward = random.one_in(2);
-                let expected = screen.search(alacritty, origin, upward);
+                let expected = expected_search(comparison, &mut reference, &all, origin, upward);
                 let actual = native_search(terminal, native, origin, upward);
                 comparison.check(|| format!("pattern {text:?}: search upward={upward} from {origin:?}"), expected, actual);
             }
@@ -852,35 +1101,36 @@ mod tests {
         }
         ranges.retain(|&(start, end)| !follows_leading_spacer(terminal, start) && !follows_leading_spacer(terminal, end));
         for (start, end) in ranges {
-            let expected: Vec<Match> = screen.matches(alacritty, start, end).take(MATCH_LIMIT).collect();
-            let actual: Vec<Match> = Matches::new(terminal, native, start, end, Direction::Right).take(MATCH_LIMIT).collect();
+            let Some(expected) = expected_matches(comparison, &mut reference, start, end) else { continue };
+            let actual: Vec<Match> = Matches::new(terminal, native, start, end).take(MATCH_LIMIT).collect();
             comparison.check(|| format!("pattern {text:?}: matches from {start:?} to {end:?}"), expected, actual);
         }
 
-        let Some(direct_alacritty) = direct_alacritty else { return };
         if search_can_loop_forever {
             return;
         }
+        let all = matches_by_logical_line(comparison, &mut reference);
         for _ in 0..4 {
             let origin = random_point(random, terminal);
             let direction = *random.pick(&[Direction::Left, Direction::Right]);
             let side = *random.pick(&[Side::Left, Side::Right]);
-            let mut max_lines = if random.one_in(2) { None } else { Some(random.below(total_lines(terminal) + 3)) };
-            let end_can_be_skipped = match direction {
-                Direction::Left => has_wide_character_at_line_start(terminal),
-                Direction::Right => has_leading_spacer(terminal),
-            };
-            if end_can_be_skipped {
-                max_lines = None;
-            }
-            let expected = screen
-                .alacritty()
-                .search_next(direct_alacritty, origin.to_term(), alacritty_direction(direction), side.to_term(), max_lines)
-                .map(|found| Point::from_term(*found.start())..=Point::from_term(*found.end()));
-            let actual = search_next(terminal, native, origin, direction, side, max_lines);
-            let operation = || format!("pattern {text:?}: search_next from {origin:?} {direction:?} {side:?} max_lines {max_lines:?}");
+            let Some(expected) = expected_search_next(comparison, &mut reference, &all, origin, direction, side) else { continue };
+            let actual = search_next(terminal, native, origin, direction, side);
+            let operation = || format!("pattern {text:?}: search_next from {origin:?} {direction:?} {side:?}");
             comparison.check(operation, expected, actual);
         }
+    }
+
+    fn compared_screens(seed: u64, columns: usize, lines: usize, bytes: &[u8], compare: impl FnOnce(&mut Comparison)) -> Vec<String> {
+        let emulator = alacritty_emulator(columns, lines, bytes);
+        let screen = emulator.lock();
+        let terminal = native_terminal(columns, lines, bytes);
+        let input = format!("seed {seed}, {columns}x{lines}, bytes \"{}\"", bytes.escape_ascii());
+        let mut comparison = Comparison { screen: &screen, terminal: &terminal, input, failures: Vec::new() };
+        if comparison.check(|| "topmost line".to_string(), screen.topmost_line(), terminal.topmost_line()) {
+            compare(&mut comparison);
+        }
+        comparison.failures
     }
 
     fn compared_case(seed: u64, pool: &mut [Pattern]) -> Vec<String> {
@@ -888,26 +1138,46 @@ mod tests {
         let columns = 2 + random.below(29);
         let lines = 1 + random.below(8);
         let bytes = generated_content(&mut random);
-        let emulator = alacritty_emulator(columns, lines, &bytes);
-        let screen = emulator.lock();
-        let terminal = native_terminal(columns, lines, &bytes);
-        let input = format!("seed {seed}, {columns}x{lines}, bytes \"{}\"", bytes.escape_ascii());
-        let mut comparison = Comparison { screen: &screen, terminal: &terminal, input, failures: Vec::new() };
-        if !comparison.check(|| "topmost line".to_string(), screen.topmost_line(), terminal.topmost_line()) {
-            return comparison.failures;
+        compared_screens(seed, columns, lines, &bytes, |comparison| {
+            compare_points(comparison, &mut random);
+            for _ in 0..2 {
+                let index = random.below(pool.len());
+                compare_pattern(comparison, &mut random, &mut pool[index]);
+            }
+            let mut literal = Pattern::new(literal_from_grid(&mut random, comparison.terminal));
+            compare_pattern(comparison, &mut random, &mut literal);
+        })
+    }
+
+    fn long_line_content(random: &mut Random) -> Vec<u8> {
+        let mut output = String::from("top\r\n");
+        for _ in 0..1 + random.below(3) {
+            output.push_str(&random.pick::<&str>(&WORDS).repeat(40 + random.below(120)));
+            if random.one_in(2) {
+                output.push_str(random.pick::<&str>(&PUNCTUATION));
+            }
+            if random.one_in(3) {
+                output.push(' ');
+            }
         }
-        compare_points(&mut comparison, &mut random);
-        for _ in 0..2 {
-            let index = random.below(pool.len());
-            compare_pattern(&mut comparison, &mut random, &mut pool[index]);
-        }
-        let mut literal = Pattern::new(literal_from_grid(&mut random, &terminal));
-        compare_pattern(&mut comparison, &mut random, &mut literal);
-        comparison.failures
+        output.push_str("\r\nend");
+        output.into_bytes()
+    }
+
+    fn compared_long_line_case(seed: u64, pool: &mut [Pattern]) -> Vec<String> {
+        let mut random = Random::new(seed);
+        let columns = 4 + random.below(20);
+        let lines = 2 + random.below(5);
+        let bytes = long_line_content(&mut random);
+        compared_screens(seed, columns, lines, &bytes, |comparison| {
+            for pattern in pool {
+                compare_pattern(comparison, &mut random, pattern);
+            }
+        })
     }
 
     #[test]
-    fn native_search_matches_alacritty_on_generated_screens() {
+    fn native_search_matches_references_on_generated_screens() {
         let cases: u64 = std::env::var("BRISA_SEARCH_CASES").ok().and_then(|value| value.parse().ok()).unwrap_or(2000);
         let mut pool = pattern_pool();
         let mut failures = Vec::new();
@@ -935,7 +1205,54 @@ mod tests {
         let terminal = native_terminal(4, 3, "abc👍\r\x1b[Kxy".as_bytes());
         let mut regex = RegexSearch::new("..").unwrap();
         let found = native_search(&terminal, &mut regex, Point::new(0, 1), true);
-        assert_eq!(found, Some(Point::new(1, 2)..=Point::new(1, 3)));
+        assert_eq!(found, Some(Point::new(0, 0)..=Point::new(0, 1)));
+    }
+
+    fn found(terminal: &Terminal, pattern: &str, start: Point, end: Point) -> Vec<Match> {
+        Matches::new(terminal, &mut RegexSearch::new(pattern).unwrap(), start, end).collect()
+    }
+
+    fn cell(line: i32, column: usize) -> Match {
+        Point::new(line, column)..=Point::new(line, column)
+    }
+
+    #[test]
+    fn anchors_hold_only_at_logical_line_boundaries() {
+        let terminal = native_terminal(10, 3, b"aaa\r\nab cd\r\nfoo");
+        let (top, bottom) = (Point::new(0, 0), Point::new(2, 9));
+        assert_eq!(found(&terminal, "^a", top, bottom), [cell(0, 0), cell(1, 0)]);
+        assert_eq!(found(&terminal, "^.", top, bottom), [cell(0, 0), cell(1, 0), cell(2, 0)]);
+        assert_eq!(found(&terminal, "(?-u:\\b)\\w", top, bottom), [cell(0, 0), cell(1, 0), cell(1, 3), cell(2, 0)]);
+        assert_eq!(found(&terminal, "a$", Point::new(1, 0), Point::new(1, 0)), []);
+        assert_eq!(found(&terminal, "a$", Point::new(0, 0), Point::new(0, 2)), []);
+    }
+
+    #[test]
+    fn line_breaks_stop_matches_next_to_wide_characters_and_in_two_columns() {
+        let terminal = native_terminal(4, 3, "fo\r\n日".as_bytes());
+        assert_eq!(found(&terminal, "o\\s*日", Point::new(0, 0), Point::new(2, 3)), []);
+        let terminal = native_terminal(2, 3, b"ab\r\ncd");
+        let words = found(&terminal, "\\w+", Point::new(0, 0), Point::new(2, 1));
+        assert_eq!(words, [Point::new(0, 0)..=Point::new(0, 1), Point::new(1, 0)..=Point::new(1, 1)]);
+    }
+
+    #[test]
+    fn matches_stop_at_an_end_inside_a_wide_character() {
+        let terminal = native_terminal(6, 2, "ab日本\r\ncd".as_bytes());
+        assert_eq!(found(&terminal, "\\w+", Point::new(0, 0), Point::new(0, 2)), [Point::new(0, 0)..=Point::new(0, 3)]);
+        assert_eq!(found(&terminal, "\\w+", Point::new(0, 2), Point::new(0, 2)), [Point::new(0, 2)..=Point::new(0, 3)]);
+    }
+
+    #[test]
+    fn upward_search_finds_whole_matches_like_the_highlights() {
+        let terminal = native_terminal(20, 3, b"foo bar baz");
+        let mut regex = RegexSearch::new("[a-z]+").unwrap();
+        let from_inside_bar = native_search(&terminal, &mut regex, Point::new(0, 5), true);
+        assert_eq!(from_inside_bar, Some(Point::new(0, 0)..=Point::new(0, 2)));
+        let from_the_end = native_search(&terminal, &mut regex, Point::new(2, 19), true);
+        assert_eq!(from_the_end, Some(Point::new(0, 8)..=Point::new(0, 10)));
+        let wrapped_around = native_search(&terminal, &mut regex, Point::new(0, 1), true);
+        assert_eq!(wrapped_around, Some(Point::new(0, 8)..=Point::new(0, 10)));
     }
 
     #[test]
@@ -992,7 +1309,7 @@ mod tests {
         let start = Point::new(0, 0);
         let end = Point::new(29, 299);
         let expected: Vec<Match> = screen.matches(&mut alacritty, start, end).collect();
-        let actual: Vec<Match> = Matches::new(&terminal, &mut native, start, end, Direction::Right).collect();
+        let actual: Vec<Match> = Matches::new(&terminal, &mut native, start, end).collect();
         assert_eq!(expected, actual);
     }
 
@@ -1000,17 +1317,17 @@ mod tests {
     fn matches_continue_across_wrapped_lines_and_stop_at_line_breaks() {
         let terminal = native_terminal(5, 4, b"hello world\r\nfoo");
         let mut regex = RegexSearch::new("lo w").unwrap();
-        let found = search_next(&terminal, &mut regex, Point::new(0, 0), Direction::Right, Side::Left, None);
+        let found = search_next(&terminal, &mut regex, Point::new(0, 0), Direction::Right, Side::Left);
         assert_eq!(found, Some(Point::new(0, 3)..=Point::new(1, 1)));
         let mut regex = RegexSearch::new("d.*foo").unwrap();
-        assert_eq!(search_next(&terminal, &mut regex, Point::new(0, 0), Direction::Right, Side::Left, None), None);
+        assert_eq!(search_next(&terminal, &mut regex, Point::new(0, 0), Direction::Right, Side::Left), None);
     }
 
     #[test]
     fn wide_characters_cover_both_cells_of_a_match() {
         let terminal = native_terminal(6, 2, "a日本b".as_bytes());
         let mut regex = RegexSearch::new("日本").unwrap();
-        let found: Vec<Match> = Matches::new(&terminal, &mut regex, Point::new(0, 0), Point::new(1, 5), Direction::Right).collect();
+        let found: Vec<Match> = Matches::new(&terminal, &mut regex, Point::new(0, 0), Point::new(1, 5)).collect();
         assert_eq!(found, vec![Point::new(0, 1)..=Point::new(0, 4)]);
     }
 
@@ -1019,10 +1336,56 @@ mod tests {
         let terminal = native_terminal(20, 2, b"Foo foo FOO");
         let count = |pattern: &str| {
             let mut regex = RegexSearch::new(pattern).unwrap();
-            Matches::new(&terminal, &mut regex, Point::new(0, 0), Point::new(1, 19), Direction::Right).count()
+            Matches::new(&terminal, &mut regex, Point::new(0, 0), Point::new(1, 19)).count()
         };
         assert_eq!(count("foo"), 3);
         assert_eq!(count("Foo"), 1);
+    }
+
+    fn one_long_wrapped_line(columns: usize, lines: usize, scrollback: usize, bytes: &[u8]) -> Terminal {
+        let mut terminal = Terminal::new(&Settings { scrollback, ..Settings::default() }, grid_size(columns, lines));
+        terminal.advance(bytes);
+        terminal
+    }
+
+    #[test]
+    fn search_through_one_very_long_wrapped_line_stays_fast() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let terminal = one_long_wrapped_line(34, 25, 1000, b"d\x1b[65535b");
+            let origin = Point::new(-200, 10);
+            let mut found = Vec::new();
+            for pattern in ["[a-z]+", "d", "d+e|d", "(ab|ba)*c?", "\\w+\\s", "^$"] {
+                let mut regex = RegexSearch::new(pattern).unwrap();
+                for upward in [true, false] {
+                    found.push(native_search(&terminal, &mut regex, origin, upward));
+                }
+            }
+            let _ = sender.send((terminal.topmost_line(), found));
+        });
+        let (topmost_line, found) = receiver.recv_timeout(Duration::from_secs(5)).expect("search through the long line took too long");
+        let whole_line = Some(Point::new(topmost_line, 0)..=Point::new(24, 17));
+        let origin_cell = Some(Point::new(-200, 10)..=Point::new(-200, 10));
+        assert_eq!(
+            found[..6],
+            [whole_line.clone(), whole_line, origin_cell.clone(), origin_cell.clone(), origin_cell.clone(), origin_cell]
+        );
+    }
+
+    #[test]
+    fn native_search_matches_references_on_long_wrapped_lines() {
+        let cases: u64 = std::env::var("BRISA_LONG_LINE_CASES").ok().and_then(|value| value.parse().ok()).unwrap_or(12);
+        let mut pool: Vec<Pattern> = LONG_LINE_PATTERNS.iter().map(|pattern| Pattern::new(pattern.to_string())).collect();
+        let mut failures = Vec::new();
+        for seed in 0..cases {
+            failures.extend(compared_long_line_case(seed, &mut pool));
+        }
+        assert!(
+            failures.is_empty(),
+            "{} search difference(s):\n{}",
+            failures.len(),
+            failures.iter().take(5).cloned().collect::<Vec<_>>().join("\n")
+        );
     }
 
     fn timed<T>(work: impl FnOnce() -> T) -> (T, Duration) {
@@ -1052,7 +1415,7 @@ mod tests {
             let mut alacritty = Regex::new(pattern).unwrap();
             let mut native = RegexSearch::new(pattern).unwrap();
             let (expected, alacritty_time) = timed(|| screen.matches(&mut alacritty, start, end).count());
-            let (actual, native_time) = timed(|| Matches::new(&terminal, &mut native, start, end, Direction::Right).count());
+            let (actual, native_time) = timed(|| Matches::new(&terminal, &mut native, start, end).count());
             assert_eq!(expected, actual, "pattern {pattern:?}");
             println!("{pattern:>16}: {actual:>7} matches, alacritty {alacritty_time:>10.2?}, native {native_time:>10.2?}");
         }
