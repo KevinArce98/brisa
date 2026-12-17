@@ -69,7 +69,9 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 
 - Cada comando es un bloque: Cmd+↑/↓ salta entre comandos y las salidas fallidas se marcan en rojo.
 - Una barra de desplazamiento marca cada prompt, y en rojo cada comando que falló; haz clic o arrastra en ella para moverte por el historial.
+- Cuando el prompt de un comando sale de la vista, una barra arriba del panel muestra el comando; un clic en ella vuelve al prompt. Se apaga con `sticky_command_header`.
 - Salida sincronizada (modo 2026): los programas que dibujan una pantalla en varios pasos la muestran solo cuando está completa.
+- Agrupación de grafemas (modo 2027) para los programas que la activan: las secuencias de emoji, las banderas y los keycaps ocupan su ancho real. `grapheme_clustering` la activa en todas las terminales desde el inicio.
 - Cmd+Shift+C copia la última salida y Cmd+Shift+E repite el último comando.
 - Clic derecho sobre un comando para copiarlo, repetirlo, o copiar o seleccionar su salida.
 - Aviso cuando termina un comando largo, y avisos que envían los programas con OSC 9 y OSC 777. Al hacer clic en uno vas a su panel.
@@ -89,6 +91,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 
 - Paleta de comandos (Cmd+Shift+P) con búsqueda aproximada en acciones, temas, ajustes, snippets, perfiles, colores de pestaña, pestañas, carpetas, hosts SSH de `~/.ssh/config` y tu historial.
 - Búsqueda en pantalla (Cmd+F), con expresiones regulares (`.*`, Alt+R) y distinción de mayúsculas (`Aa`, Alt+C).
+- Selección rápida (Cmd+Shift+Space) etiqueta las URLs, rutas, hashes de git y direcciones IP de la pantalla. Escribe una etiqueta para copiar ese texto, o escríbela en mayúsculas para copiarlo y pegarlo en la línea de comandos.
 - Cmd+clic (Ctrl+clic en Windows y Linux) abre enlaces y rutas; al mantener la tecla se subrayan. Una ruta `archivo:línea:columna` se abre en VS Code, Cursor, Zed, Sublime Text o Xcode en esa línea.
 - Arrastra archivos a un panel para pegar sus rutas escapadas. Imágenes en línea con `imgcat`.
 
@@ -101,6 +104,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 - Los perfiles dan a una pestaña su propio tema, fuente, tamaño de texto, comando inicial y carpeta, elegidos desde la paleta o al entrar en una carpeta.
 - Los snippets son comandos guardados que lanzas desde la paleta o con un atajo.
 - Opción como Meta en macOS, copiar al seleccionar y estilo de campana.
+- Brisa dibuja los caracteres de cajas, bloques y Powerline a la medida de la celda, así las líneas y los segmentos del prompt se unen con cualquier fuente. Las ligaduras se apagan en Ajustes, y `font.features` activa o desactiva funciones OpenType como `ss01`.
 
 ### Seguridad
 
@@ -132,6 +136,7 @@ Ajustes cubre las opciones habituales. El resto vive en `~/.config/brisa/config.
 ```json
 {
   "shell": "/opt/homebrew/bin/fish",
+  "font": { "family": "JetBrains Mono", "features": ["ss01", "-calt"] },
   "editor": "code",
   "option_as_meta": "left",
   "tab_position": "side",

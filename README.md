@@ -71,7 +71,9 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 
 - Every command is a block: Cmd+↑/↓ jumps between commands, failed output is marked in red.
 - A scrollbar marks every prompt, and every failed command in red; click or drag on it to jump through the history.
+- When a command's prompt scrolls out of view, a bar at the top of the pane shows the command; click it to jump back to the prompt. Turn it off with `sticky_command_header`.
 - Synchronized output (mode 2026): programs that draw a screen in several steps show it only when it is complete.
+- Grapheme clustering (mode 2027) for programs that turn it on: emoji sequences, flags and keycaps take their real width. `grapheme_clustering` starts every terminal with it on.
 - Cmd+Shift+C copies the last output and Cmd+Shift+E runs the last command again.
 - Right-click a command to copy it, run it again, or copy or select its output.
 - Notification when a long command finishes, and notifications that programs send with OSC 9 and OSC 777. Clicking one takes you to its pane.
@@ -91,6 +93,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 
 - Command palette (Cmd+Shift+P) with fuzzy search over actions, themes, settings, snippets, profiles, tab colors, tabs, folders, SSH hosts from `~/.ssh/config` and your shell history.
 - On-screen search (Cmd+F), with regular expressions (`.*`, Alt+R) and match case (`Aa`, Alt+C).
+- Quick Select (Cmd+Shift+Space) labels the URLs, paths, git hashes and IP addresses on screen. Type a label to copy that text, or type it in uppercase to copy it and paste it at the prompt.
 - Cmd+click (Ctrl+click on Windows and Linux) opens links and paths; holding the key underlines them. A `file:line:column` path opens in VS Code, Cursor, Zed, Sublime Text or Xcode at that line.
 - Drag files onto a pane to paste their escaped paths. Inline images with `imgcat`.
 
@@ -103,6 +106,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 - Profiles give a tab its own theme, font, text size, start command and folder, chosen from the palette or applied when you enter a folder.
 - Snippets are saved commands you run from the palette or bind to a shortcut.
 - Option as Meta on macOS, copy on select and bell style.
+- Box drawing, block and Powerline characters are drawn by Brisa to fit the cell, so lines and prompt segments join with any font. Ligatures can be turned off in Settings, and `font.features` turns OpenType features such as `ss01` on or off.
 
 ### Safety
 
@@ -134,6 +138,7 @@ Settings covers the common options. Everything else lives in `~/.config/brisa/co
 ```json
 {
   "shell": "/opt/homebrew/bin/fish",
+  "font": { "family": "JetBrains Mono", "features": ["ss01", "-calt"] },
   "editor": "code",
   "option_as_meta": "left",
   "tab_position": "side",
