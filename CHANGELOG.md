@@ -4,6 +4,10 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- The update banner no longer lets the mouse through to the pane under it. Scrolling over the banner no longer scrolls the pane, and programs that track the mouse, such as vim, no longer get its movement while the pointer is over the banner. The pointer also turns into an arrow, or back into the text cursor, when the banner appears or closes under a pointer that is not moving.
+
 ## [1.1.0] - 2026-12-16
 
 Brisa 1.1 brings the full kitty keyboard protocol, synchronized output, a scrollbar with prompt and failure marks, regular-expression search, and programs that follow the light or dark theme.
