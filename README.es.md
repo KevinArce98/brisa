@@ -43,6 +43,7 @@ La app está firmada con Developer ID y notarizada por Apple, así que abre sin 
 
 ```sh
 brew tap kevinarce98/brisa https://github.com/KevinArce98/brisa
+brew trust --cask kevinarce98/brisa/brisa
 brew install --cask kevinarce98/brisa/brisa
 ```
 
@@ -57,7 +58,7 @@ Cuando Microsoft acepte el paquete en winget-pkgs:
 winget install KevinArias.Brisa
 ```
 
-Homebrew también enlaza el comando `brisa`, y Scoop añade Brisa al menú Inicio. winget lo instala como app portable: ábrelo con `brisa` desde el cuadro Ejecutar o una terminal. Brisa se sigue actualizando sola en todos los casos. Cómo se mantienen al día estos paquetes está en [packaging/README.md](packaging/README.md).
+Homebrew 7 solo carga casks de taps en los que confías; para eso es la línea `brew trust`. Homebrew también enlaza el comando `brisa`, y Scoop añade Brisa al menú Inicio. winget lo instala como app portable: ábrelo con `brisa` desde el cuadro Ejecutar o una terminal. Brisa se sigue actualizando sola en todos los casos. Cómo se mantienen al día estos paquetes está en [packaging/README.md](packaging/README.md).
 
 ### Windows y Linux
 

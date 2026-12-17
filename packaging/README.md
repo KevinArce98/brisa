@@ -4,11 +4,11 @@ Brisa reaches users through three package managers besides the GitHub releases:
 
 | Manager | Where the manifest lives | How users install |
 | --- | --- | --- |
-| Homebrew (macOS) | [`Casks/brisa.rb`](../Casks/brisa.rb), in this repository, which works as a tap | `brew tap kevinarce98/brisa https://github.com/KevinArce98/brisa` then `brew install --cask kevinarce98/brisa/brisa` |
+| Homebrew (macOS) | [`Casks/brisa.rb`](../Casks/brisa.rb), in this repository, which works as a tap | `brew tap kevinarce98/brisa https://github.com/KevinArce98/brisa`, `brew trust --cask kevinarce98/brisa/brisa`, then `brew install --cask kevinarce98/brisa/brisa` |
 | Scoop (Windows) | [`bucket/brisa.json`](../bucket/brisa.json), in this repository, which works as a bucket | `scoop bucket add brisa https://github.com/KevinArce98/brisa` then `scoop install brisa/brisa` |
 | winget (Windows) | [`packaging/winget`](winget), copied into [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) | `winget install KevinArias.Brisa` |
 
-The official Homebrew cask list and Scoop's Extras bucket only take projects with enough GitHub stars or forks, so Brisa keeps its own tap and bucket in this repository until it qualifies. Moving later only means copying the same file into those repositories.
+`brew audit --cask --strict --new` passes except for the notability rule. The official Homebrew cask list and Scoop's Extras bucket only take projects with enough GitHub stars or forks, so Brisa keeps its own tap and bucket in this repository until it qualifies. Moving later only means copying the same file into those repositories.
 
 ## After each release
 
