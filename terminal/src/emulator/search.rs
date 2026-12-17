@@ -56,7 +56,7 @@ impl Screen<'_> {
                 } else {
                     (vt::search::Direction::Right, super::Side::Left)
                 };
-                vt::search::search_next(terminal, &mut regex.native, origin, direction, side, None)
+                vt::search::search_next(terminal, &mut regex.native, origin, direction, side)
             }
         }
     }
@@ -70,9 +70,7 @@ impl Screen<'_> {
                 }
                 None => Box::new(std::iter::empty()),
             },
-            ScreenKind::Native(terminal, _) => {
-                Box::new(vt::search::Matches::new(terminal, &mut regex.native, start, end, vt::search::Direction::Right))
-            }
+            ScreenKind::Native(terminal, _) => Box::new(vt::search::Matches::new(terminal, &mut regex.native, start, end)),
         }
     }
 
