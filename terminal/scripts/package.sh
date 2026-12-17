@@ -13,7 +13,9 @@ architecture=${target%%-*}
 name="Brisa-$version-$platform-$architecture"
 
 cd "$root"
-cargo build --release --locked --target "$target"
+if [[ -z ${BRISA_SKIP_BUILD-} ]]; then
+  cargo build --release --locked --target "$target"
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/Brisa/resources" dist
