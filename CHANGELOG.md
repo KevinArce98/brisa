@@ -4,6 +4,10 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-18
+
+Brisa 1.2 brings pictures and animations through the kitty graphics protocol, a sticky command header, Quick Select, grapheme clustering, box drawing that fits the cell, font features, and Homebrew, Scoop and winget packages.
+
 ### Added
 
 - A sticky command header. When the prompt of a command scrolls out of view, a bar at the top of the pane shows the command that produced the output under it, with a red mark if it failed. Click the bar to jump to the prompt. It works while scrolling through the history and while a long output is still running. Turn it off with "Pin the command above its output" in Settings, or `"sticky_command_header": false` in config.json.
@@ -251,7 +255,8 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
-[Unreleased]: https://github.com/KevinArce98/brisa/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/KevinArce98/brisa/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.2.0
 [1.1.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.1.0
 [1.0.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0
 [1.0.0-beta.3]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0-beta.3
