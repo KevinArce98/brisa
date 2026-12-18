@@ -4,6 +4,10 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- Brisa no longer quits while the Tab completion menu, the history menu or another overlay is open. When the text drawn on top needed more room for glyphs and the screen showed box drawing, block elements or Powerline separators, the overlay could not redraw them in the bigger glyph cache and the app crashed. Since 1.2.0.
+
 ## [1.2.0] - 2026-12-18
 
 Brisa 1.2 brings pictures and animations through the kitty graphics protocol, a sticky command header, Quick Select, grapheme clustering, box drawing that fits the cell, font features, and Homebrew, Scoop and winget packages.

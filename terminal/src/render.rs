@@ -735,6 +735,22 @@ fn rasterize_cell_glyph(request: RasterizeCustomGlyphRequest) -> Option<Rasteriz
     Some(RasterizedCustomGlyph { data, content_type: ContentType::Mask })
 }
 
+fn prepare_text<'a>(
+    renderer: &mut TextRenderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    fonts: &mut Fonts,
+    atlas: &mut TextAtlas,
+    viewport: &Viewport,
+    areas: impl IntoIterator<Item = TextArea<'a>>,
+) {
+    if let Err(error) =
+        renderer.prepare_with_custom(device, queue, &mut fonts.system, atlas, viewport, areas, &mut fonts.swash, rasterize_cell_glyph)
+    {
+        eprintln!("brisa: {error}");
+    }
+}
+
 impl WindowRenderer {
     pub fn new(gpu: &Gpu, window: Arc<Window>, surface: wgpu::Surface<'static>, opacity: f32) -> Self {
         let size = window.inner_size();
@@ -1103,29 +1119,8 @@ impl WindowRenderer {
             areas.extend(layer.labels.iter().flat_map(|label| label_areas(label, layer.clip)));
         }
         let overlay_areas: Vec<TextArea> = scene.overlay.labels.iter().flat_map(|label| label_areas(label, scene.overlay.clip)).collect();
-        if let Err(error) = self.text.prepare_with_custom(
-            &gpu.device,
-            &gpu.queue,
-            &mut fonts.system,
-            &mut self.atlas,
-            &self.viewport,
-            areas,
-            &mut fonts.swash,
-            rasterize_cell_glyph,
-        ) {
-            eprintln!("brisa: {error}");
-        }
-        if let Err(error) = self.overlay_text.prepare(
-            &gpu.device,
-            &gpu.queue,
-            &mut fonts.system,
-            &mut self.atlas,
-            &self.viewport,
-            overlay_areas,
-            &mut fonts.swash,
-        ) {
-            eprintln!("brisa: {error}");
-        }
+        prepare_text(&mut self.text, &gpu.device, &gpu.queue, fonts, &mut self.atlas, &self.viewport, areas);
+        prepare_text(&mut self.overlay_text, &gpu.device, &gpu.queue, fonts, &mut self.atlas, &self.viewport, overlay_areas);
 
         let view = frame_texture.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("brisa frame") });
@@ -1394,5 +1389,56 @@ mod tests {
         let expected: Vec<f32> = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10].iter().map(|column| *column as f32 * wider.width).collect();
         assert_eq!(offsets, expected);
         assert!(shaped[0].text.iter().all(|(_, buffer)| on_grid(buffer, wider)));
+    }
+
+    #[test]
+    fn overlay_text_can_grow_an_atlas_that_holds_cell_glyphs() {
+        let instance = wgpu::Instance::default();
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) else { return };
+        let Ok((device, queue)) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())) else { return };
+        let mut fonts = Fonts::new("DM Mono");
+        let cache = Cache::new(&device);
+        let mut viewport = Viewport::new(&device, &cache);
+        viewport.update(&queue, Resolution { width: 4096, height: 4096 });
+        let mut atlas = TextAtlas::new(&device, &queue, &cache, wgpu::TextureFormat::Rgba8Unorm);
+        let mut text = TextRenderer::new(&mut atlas, &device, wgpu::MultisampleState::default(), None);
+        let mut overlay = TextRenderer::new(&mut atlas, &device, wgpu::MultisampleState::default(), None);
+        let everywhere = TextBounds { left: 0, top: 0, right: 4096, bottom: 4096 };
+        let color = TextColor::rgb(255, 255, 255);
+
+        let blank = Buffer::new(&mut fonts.system, Metrics::new(1.0, 1.0));
+        let powerline: Vec<CustomGlyph> = ['\u{E0B0}', '\u{2500}', '\u{2588}']
+            .into_iter()
+            .enumerate()
+            .map(|(index, character)| CustomGlyph {
+                id: character as u32 as u16,
+                left: index as f32 * 40.0,
+                top: 0.0,
+                width: 40.0,
+                height: 80.0,
+                color: None,
+                snap_to_physical_pixel: true,
+                metadata: 0,
+            })
+            .collect();
+        let cells = TextArea {
+            buffer: &blank,
+            left: 0.0,
+            top: 0.0,
+            scale: 1.0,
+            bounds: everywhere,
+            default_color: color,
+            custom_glyphs: &powerline,
+        };
+        prepare_text(&mut text, &device, &queue, &mut fonts, &mut atlas, &viewport, [cells]);
+
+        let mut menu = Buffer::new(&mut fonts.system, Metrics::new(96.0, 120.0));
+        menu.set_size(Some(4096.0), Some(4096.0));
+        let characters: String = ('!'..='~').chain('À'..='ÿ').collect();
+        menu.set_text(&characters, &fonts.attrs().weight(Weight::BOLD), Shaping::Advanced, None);
+        menu.shape_until_scroll(&mut fonts.system, false);
+        let labels =
+            TextArea { buffer: &menu, left: 0.0, top: 200.0, scale: 1.0, bounds: everywhere, default_color: color, custom_glyphs: &[] };
+        prepare_text(&mut overlay, &device, &queue, &mut fonts, &mut atlas, &viewport, [labels]);
     }
 }
