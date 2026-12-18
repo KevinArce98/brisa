@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: KevinArias.Brisa
-PackageVersion: 1.1.0
+PackageVersion: 1.2.0
 PackageLocale: en-US
 Publisher: Kevin Arias
 PublisherUrl: https://github.com/KevinArce98
@@ -22,6 +22,6 @@ Tags:
 - shell
 - terminal
 - terminal-emulator
-ReleaseNotesUrl: https://github.com/KevinArce98/brisa/releases/tag/v1.1.0
+ReleaseNotesUrl: https://github.com/KevinArce98/brisa/releases/tag/v1.2.0
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0

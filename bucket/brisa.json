@@ -1,12 +1,12 @@
 {
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "Terminal with its own fast engine, line editing, autosuggestions and a git prompt",
     "homepage": "https://brisa.kevinarias.dev/",
     "license": "GPL-3.0-only",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/KevinArce98/brisa/releases/download/v1.1.0/Brisa-1.1.0-windows-x86_64.zip",
-            "hash": "4fc790ac5bd5ac1db1352e58aecebe82db9b383864a92a7b008f006095b35239"
+            "url": "https://github.com/KevinArce98/brisa/releases/download/v1.2.0/Brisa-1.2.0-windows-x86_64.zip",
+            "hash": "2941b2b23faee12bc4efc7cdd9f63cff54b0f8e129d304842b8ae039604e6baa"
         }
     },
     "extract_dir": "Brisa",
