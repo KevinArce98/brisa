@@ -70,7 +70,7 @@ fn csi(random: &mut Random, output: &mut Vec<u8>) {
 }
 
 fn string_payload(random: &mut Random, output: &mut Vec<u8>) {
-    const PREFIXES: [&str; 16] = [
+    const PREFIXES: [&str; 19] = [
         "0;",
         "2;",
         "4;1;rgb:ff/00/00",
@@ -86,6 +86,9 @@ fn string_payload(random: &mut Random, output: &mut Vec<u8>) {
         "133;A",
         "1337;File=inline=1:",
         "7771;3;4;0;brisa:image/1/",
+        "7772;1;c;0;0;brisa:image/1/",
+        "7772;0;x;99999;2;brisa:image/1/,brisa:image/2/",
+        "7772;0;y;0;3;",
         "7771;",
     ];
     output.extend_from_slice(random.pick(&PREFIXES).as_bytes());

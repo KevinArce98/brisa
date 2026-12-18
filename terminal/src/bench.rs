@@ -504,7 +504,7 @@ mod pty {
 
     use super::{PARSE_COLUMNS, PARSE_LINES, colored_output, grid, measure, plain_output, report_throughput};
     use crate::emulator::{Command, Emulator, Event, Settings};
-    use crate::images::{Geometry, ImageStore};
+    use crate::images::{Geometry, Images};
     use crate::shell_stream::ShellFilter;
 
     const RUNS: usize = 3;
@@ -534,7 +534,7 @@ mod pty {
             }
         });
         let geometry = Geometry { columns: PARSE_COLUMNS, lines: PARSE_LINES, cell_width: 8.0, cell_height: 16.0, scale: 1.0 };
-        let mut filter = ShellFilter::new("bench".to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())));
+        let mut filter = ShellFilter::new("bench".to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(Images::default())));
         let command = Command {
             program: "/bin/sh".to_string(),
             args: vec![

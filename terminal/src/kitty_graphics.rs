@@ -2,21 +2,25 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
-use image::RgbaImage;
 use image::imageops::FilterType;
+use image::{Rgba, RgbaImage};
 
 use crate::emulator::Color;
 use crate::images::{self, Geometry, ImageStore, StoredImage};
 
 pub const PLACEMENT_OSC: &[u8] = b"7771;";
+pub const DELETE_OSC: &[u8] = b"7772;";
 const REGISTRY_BUDGET: usize = 320 * 1024 * 1024;
 const MAX_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 const TEMPORARY_MARKER: &str = "tty-graphics-protocol";
 const MAX_PLACEMENTS: usize = 1024;
+const MAX_FRAMES: usize = 4096;
+const DEFAULT_GAP: u32 = 40;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Command {
     action: u8,
     quiet: u8,
@@ -121,12 +125,14 @@ enum Failure {
     BadFile,
     NoData,
     TooLarge,
+    NoFrame,
 }
 
 impl Failure {
     fn message(self) -> String {
         match self {
             Failure::NotFound => "ENOENT:no image with this id or number".to_string(),
+            Failure::NoFrame => "ENOENT:no frame with this number".to_string(),
             Failure::Invalid(reason) => format!("EINVAL:{reason}"),
             Failure::BadFile => "EBADF:cannot read the image file".to_string(),
             Failure::NoData => "ENODATA:not enough image data".to_string(),
@@ -140,14 +146,150 @@ struct Placed {
     store: u64,
     z: i32,
     virtual_placement: bool,
+    command: Command,
+    geometry: Geometry,
+}
+
+struct Frame {
+    pixels: Arc<RgbaImage>,
+    gap: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Playback {
+    #[default]
+    Stopped,
+    Loading,
+    Running,
+}
+
+#[derive(Default)]
+struct Animation {
+    playback: Playback,
+    loops: u32,
+    finished_loops: u32,
+    due: Option<Instant>,
 }
 
 struct Image {
-    pixels: Arc<RgbaImage>,
+    frames: Vec<Frame>,
+    current: usize,
+    animation: Animation,
     number: u32,
     anonymous: bool,
     serial: u64,
     placements: Vec<Placed>,
+}
+
+impl Image {
+    fn bytes(&self) -> usize {
+        self.frames.iter().map(|frame| frame.pixels.as_raw().len()).sum()
+    }
+
+    fn shown(&self) -> &RgbaImage {
+        &self.frames[self.current].pixels
+    }
+
+    fn frame_index(&self, number: u32) -> Result<usize, Failure> {
+        let index = (number as usize).checked_sub(1).ok_or(Failure::NoFrame)?;
+        if index < self.frames.len() { Ok(index) } else { Err(Failure::NoFrame) }
+    }
+
+    fn refresh(&self, store: &mut ImageStore) {
+        for placed in &self.placements {
+            let picture = if placed.virtual_placement {
+                render_virtual(self.shown(), &placed.command, &placed.geometry)
+            } else {
+                render(self.shown(), &placed.command, &placed.geometry).map(|shown| shown.image)
+            };
+            if let Ok(picture) = picture {
+                store.replace(placed.store, picture);
+            }
+        }
+    }
+
+    fn remove_placements(&mut self, doomed: impl Fn(&Placed) -> bool, store: &mut ImageStore) {
+        self.placements.retain(|placed| {
+            let removed = doomed(placed);
+            if removed {
+                store.remove(placed.store);
+            }
+            !removed
+        });
+    }
+
+    fn cycle(&self) -> Duration {
+        Duration::from_millis(self.frames.iter().map(|frame| u64::from(frame.gap)).sum())
+    }
+
+    fn gap(&self) -> Duration {
+        Duration::from_millis(u64::from(self.frames[self.current].gap))
+    }
+
+    fn waiting_for_frames(&self) -> bool {
+        self.animation.playback == Playback::Loading && self.current + 1 == self.frames.len()
+    }
+
+    fn animated(&self) -> bool {
+        let animation = &self.animation;
+        animation.playback != Playback::Stopped
+            && self.frames.len() > 1
+            && !self.placements.is_empty()
+            && !self.cycle().is_zero()
+            && (animation.loops == 0 || animation.finished_loops < animation.loops)
+            && !self.waiting_for_frames()
+    }
+
+    fn advance(&mut self, now: Instant) -> bool {
+        if self.waiting_for_frames() {
+            return false;
+        }
+        if !self.animated() {
+            self.animation.due = None;
+            return false;
+        }
+        let Some(mut due) = self.animation.due else {
+            self.animation.due = Some(now + self.gap());
+            return false;
+        };
+        if now.saturating_duration_since(due) > self.cycle() {
+            due = now;
+        }
+        let start = self.current;
+        while due <= now {
+            if self.current + 1 < self.frames.len() {
+                self.current += 1;
+            } else if self.animation.playback == Playback::Loading {
+                break;
+            } else {
+                self.current = 0;
+                self.animation.finished_loops += 1;
+                if self.animation.loops != 0 && self.animation.finished_loops >= self.animation.loops {
+                    self.animation.due = None;
+                    return self.current != start;
+                }
+            }
+            due += self.gap();
+        }
+        self.animation.due = Some(due);
+        self.current != start
+    }
+}
+
+fn frame_gap(z: i32, unchanged: u32) -> u32 {
+    match z {
+        0 => unchanged,
+        gap if gap < 0 => 0,
+        gap => gap as u32,
+    }
+}
+
+fn paint(canvas: &mut RgbaImage, data: &RgbaImage, x: u32, y: u32, overwrite: bool) {
+    if overwrite {
+        image::imageops::replace(canvas, data, i64::from(x), i64::from(y));
+    } else {
+        image::imageops::overlay(canvas, data, i64::from(x), i64::from(y));
+    }
 }
 
 #[derive(Default)]
@@ -172,33 +314,78 @@ impl Registry {
         self.images.iter().filter(|(_, image)| image.number == number).max_by_key(|(_, image)| image.serial).map(|(id, _)| *id)
     }
 
+    fn find(&self, command: &Command) -> Option<u32> {
+        if command.id != 0 {
+            self.images.contains_key(&command.id).then_some(command.id)
+        } else if command.number != 0 {
+            self.by_number(command.number)
+        } else {
+            None
+        }
+    }
+
     fn remove_image(&mut self, id: u32, store: &mut ImageStore) {
         if let Some(image) = self.images.remove(&id) {
-            self.bytes -= image.pixels.as_raw().len();
+            self.bytes -= image.bytes();
             for placed in image.placements {
                 store.remove(placed.store);
             }
         }
     }
 
+    fn make_room(&mut self, keep: u32, extra: usize, store: &mut ImageStore) -> Result<(), Failure> {
+        while self.bytes + extra > REGISTRY_BUDGET {
+            let oldest = self.images.iter().filter(|(known, _)| **known != keep).min_by_key(|(_, image)| image.serial).map(|(id, _)| *id);
+            self.remove_image(oldest.ok_or(Failure::TooLarge)?, store);
+        }
+        Ok(())
+    }
+
     fn insert(&mut self, id: u32, number: u32, anonymous: bool, pixels: RgbaImage, store: &mut ImageStore) {
         self.remove_image(id, store);
-        self.bytes += pixels.as_raw().len();
+        let size = pixels.as_raw().len();
+        let _ = self.make_room(id, size, store);
+        self.bytes += size;
         self.serial += 1;
-        self.images.insert(id, Image { pixels: Arc::new(pixels), number, anonymous, serial: self.serial, placements: Vec::new() });
-        while self.bytes > REGISTRY_BUDGET && self.images.len() > 1 {
-            let Some(oldest) =
-                self.images.iter().filter(|(known, _)| **known != id).min_by_key(|(_, image)| image.serial).map(|(id, _)| *id)
-            else {
-                break;
-            };
-            self.remove_image(oldest, store);
-        }
+        self.images.insert(
+            id,
+            Image {
+                frames: vec![Frame { pixels: Arc::new(pixels), gap: 0 }],
+                current: 0,
+                animation: Animation::default(),
+                number,
+                anonymous,
+                serial: self.serial,
+                placements: Vec::new(),
+            },
+        );
     }
 
     fn clear(&mut self, store: &mut ImageStore) {
         let ids: Vec<u32> = self.images.keys().copied().collect();
         for id in ids {
+            self.remove_image(id, store);
+        }
+    }
+
+    fn remove_placements(
+        &mut self,
+        chosen: impl Fn(u32, &Image) -> bool,
+        doomed: impl Fn(&Placed) -> bool,
+        free: bool,
+        store: &mut ImageStore,
+    ) {
+        let mut emptied = Vec::new();
+        for (&id, image) in &mut self.images {
+            if !chosen(id, image) {
+                continue;
+            }
+            image.remove_placements(&doomed, store);
+            if image.placements.is_empty() && (free || image.anonymous) {
+                emptied.push(id);
+            }
+        }
+        for id in emptied {
             self.remove_image(id, store);
         }
     }
@@ -214,6 +401,7 @@ pub struct KittyGraphics {
     screens: [Registry; 2],
     alternate: bool,
     pending: Option<Pending>,
+    changed: bool,
 }
 
 impl KittyGraphics {
@@ -234,6 +422,37 @@ impl KittyGraphics {
         }
         self.alternate = false;
         self.pending = None;
+    }
+
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
+    pub fn next_frame(&self, now: Instant) -> Option<Instant> {
+        self.screens[usize::from(self.alternate)]
+            .images
+            .values()
+            .filter(|image| image.animated())
+            .map(|image| image.animation.due.unwrap_or(now))
+            .min()
+    }
+
+    pub fn animate(&mut self, now: Instant, store: &mut ImageStore) -> bool {
+        let mut changed = false;
+        for image in self.screens[usize::from(self.alternate)].images.values_mut() {
+            if image.advance(now) {
+                image.refresh(store);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn remove_placements(&mut self, stores: &[u64], free: bool, store: &mut ImageStore) {
+        for registry in &mut self.screens {
+            let hit = |placed: &Placed| stores.contains(&placed.store);
+            registry.remove_placements(|_, image| image.placements.iter().any(hit), hit, free, store);
+        }
     }
 
     pub fn handle(&mut self, body: &[u8], geometry: &Geometry, store: &mut ImageStore, output: &mut Vec<u8>) -> Option<Vec<u8>> {
@@ -257,7 +476,7 @@ impl KittyGraphics {
             }
             return self.run(pending.command, &pending.payload, geometry, store, output);
         }
-        if command.more && command.medium == b'd' && matches!(command.action, b't' | b'T' | b'q') {
+        if command.more && command.medium == b'd' && matches!(command.action, b't' | b'T' | b'q' | b'f') {
             self.pending = Some(Pending { command, payload: payload.to_vec() });
             return None;
         }
@@ -279,6 +498,7 @@ impl KittyGraphics {
                     Ok(pixels) => pixels,
                     Err(failure) => return reply(&command, command.id, Err(failure)),
                 };
+                self.changed = true;
                 let registry = self.registry();
                 let id = if command.id != 0 { command.id } else { registry.unused_id() };
                 registry.insert(id, command.number, command.id == 0 && command.number == 0, pixels, store);
@@ -286,26 +506,25 @@ impl KittyGraphics {
                 let reported = if command.id != 0 || command.number != 0 { id } else { 0 };
                 reply(&command, reported, shown)
             }
-            b'p' => {
-                let registry = self.registry();
-                let found = if command.id != 0 {
-                    registry.images.contains_key(&command.id).then_some(command.id)
-                } else if command.number != 0 {
-                    registry.by_number(command.number)
-                } else {
-                    None
-                };
-                let result = match found {
-                    Some(id) => self.place(id, &command, geometry, store, output),
-                    None => Err(Failure::NotFound),
-                };
-                reply(&command, found.unwrap_or(command.id), result)
-            }
             b'd' => {
-                self.delete(&command, store);
+                self.delete(&command, store, output);
+                self.changed = true;
                 None
             }
-            b'f' | b'a' | b'c' => reply(&command, command.id, Err(Failure::Invalid("animation is not supported"))),
+            b'p' | b'f' | b'a' | b'c' => {
+                let found = self.registry().find(&command);
+                let result = match found {
+                    Some(id) => match command.action {
+                        b'p' => self.place(id, &command, geometry, store, output),
+                        b'f' => self.add_frame(id, &command, payload, store),
+                        b'a' => self.control(id, &command, store),
+                        _ => self.compose_frames(id, &command, store),
+                    },
+                    None => Err(Failure::NotFound),
+                };
+                self.changed |= result.is_ok();
+                reply(&command, found.unwrap_or(command.id), result)
+            }
             _ => reply(&command, command.id, Err(Failure::Invalid("unknown action"))),
         }
     }
@@ -321,9 +540,9 @@ impl KittyGraphics {
         let registry = self.registry();
         let image = registry.images.get_mut(&id).ok_or(Failure::NotFound)?;
         let (picture, marks) = if command.virtual_placement {
-            (render_virtual(&image.pixels, command, geometry)?, None)
+            (render_virtual(image.shown(), command, geometry)?, None)
         } else {
-            let shown = render(&image.pixels, command, geometry)?;
+            let shown = render(image.shown(), command, geometry)?;
             (shown.image, Some(Marks { rows: shown.rows, columns: shown.columns }))
         };
         let replaced = |placed: &Placed| {
@@ -341,6 +560,8 @@ impl KittyGraphics {
             store: stored,
             z: command.z,
             virtual_placement: command.virtual_placement,
+            command: *command,
+            geometry: *geometry,
         });
         match marks {
             Some(marks) => output.extend_from_slice(&placement_osc(stored, &marks, command.keep_cursor)),
@@ -349,34 +570,145 @@ impl KittyGraphics {
         Ok(())
     }
 
-    fn delete(&mut self, command: &Command, store: &mut ImageStore) {
-        let free = command.delete.is_ascii_uppercase();
+    fn add_frame(&mut self, id: u32, command: &Command, payload: &[u8], store: &mut ImageStore) -> Result<(), Failure> {
+        let data = load(command, payload)?;
         let registry = self.registry();
-        let targets: Vec<u32> = match command.delete.to_ascii_lowercase() {
-            b'a' | b'z' => registry.images.keys().copied().collect(),
-            b'i' => registry.images.contains_key(&command.id).then_some(command.id).into_iter().collect(),
-            b'n' => registry.by_number(command.number).into_iter().collect(),
-            b'r' => {
-                let (first, last) = (command.source[0], command.source[1]);
-                registry.images.keys().copied().filter(|id| (first..=last).contains(id)).collect()
+        let image = registry.images.get(&id).ok_or(Failure::NotFound)?;
+        let edited = if command.rows != 0 { Some(image.frame_index(command.rows)?) } else { None };
+        if edited.is_none() && image.frames.len() >= MAX_FRAMES {
+            return Err(Failure::TooLarge);
+        }
+        let mut canvas = match (edited, command.columns) {
+            (Some(index), _) => image.frames[index].pixels.as_ref().clone(),
+            (None, 0) => {
+                let (width, height) = image.frames[0].pixels.dimensions();
+                RgbaImage::from_pixel(width, height, Rgba(command.cell_offset[1].to_be_bytes()))
             }
-            _ => Vec::new(),
+            (None, base) => image.frames[image.frame_index(base)?].pixels.as_ref().clone(),
         };
-        let only_placement = matches!(command.delete.to_ascii_lowercase(), b'i' | b'n').then_some(command.placement).filter(|p| *p != 0);
-        let only_z = command.delete.eq_ignore_ascii_case(&b'z').then_some(command.z);
-        for id in targets {
-            let Some(image) = registry.images.get_mut(&id) else { continue };
-            image.placements.retain(|placed| {
-                let doomed = only_placement.is_none_or(|placement| placed.placement == placement) && only_z.is_none_or(|z| placed.z == z);
-                if doomed {
-                    store.remove(placed.store);
+        paint(&mut canvas, &data, command.source[0], command.source[1], command.cell_offset[0] == 1);
+        let pixels = Arc::new(canvas);
+        match edited {
+            Some(index) => {
+                let image = registry.images.get_mut(&id).ok_or(Failure::NotFound)?;
+                let gap = frame_gap(command.z, image.frames[index].gap);
+                image.frames[index] = Frame { pixels, gap };
+                if index == image.current {
+                    image.refresh(store);
                 }
-                !doomed
-            });
-            if (free || image.anonymous) && image.placements.is_empty() {
-                registry.remove_image(id, store);
+            }
+            None => {
+                let size = pixels.as_raw().len();
+                registry.make_room(id, size, store)?;
+                registry.bytes += size;
+                let image = registry.images.get_mut(&id).ok_or(Failure::NotFound)?;
+                image.frames.push(Frame { pixels, gap: frame_gap(command.z, DEFAULT_GAP) });
             }
         }
+        Ok(())
+    }
+
+    fn control(&mut self, id: u32, command: &Command, store: &mut ImageStore) -> Result<(), Failure> {
+        let image = self.registry().images.get_mut(&id).ok_or(Failure::NotFound)?;
+        let timed = if command.rows != 0 && command.z != 0 { Some(image.frame_index(command.rows)?) } else { None };
+        let current = if command.columns != 0 { Some(image.frame_index(command.columns)?) } else { None };
+        if let Some(index) = timed {
+            image.frames[index].gap = frame_gap(command.z, image.frames[index].gap);
+        }
+        if let Some(index) = current {
+            image.animation.due = None;
+            if index != image.current {
+                image.current = index;
+                image.refresh(store);
+            }
+        }
+        let playback = match command.data_width {
+            1 => Some(Playback::Stopped),
+            2 => Some(Playback::Loading),
+            3 => Some(Playback::Running),
+            _ => None,
+        };
+        if let Some(playback) = playback {
+            if playback != image.animation.playback {
+                image.animation.due = None;
+            }
+            image.animation.playback = playback;
+            image.animation.finished_loops = 0;
+        }
+        if command.data_height != 0 {
+            image.animation.loops = command.data_height - 1;
+            image.animation.finished_loops = 0;
+        }
+        Ok(())
+    }
+
+    fn compose_frames(&mut self, id: u32, command: &Command, store: &mut ImageStore) -> Result<(), Failure> {
+        let image = self.registry().images.get_mut(&id).ok_or(Failure::NotFound)?;
+        let source = image.frame_index(command.rows)?;
+        let target = image.frame_index(command.columns)?;
+        let (width, height) = image.frames[0].pixels.dimensions();
+        let [x, y, wanted_width, wanted_height] = command.source;
+        let [from_x, from_y] = command.cell_offset;
+        if from_x >= width || from_y >= height || x >= width || y >= height {
+            return Err(Failure::Invalid("rectangle is outside the frame"));
+        }
+        let fitting = |wanted: u32, limit: u32| if wanted == 0 { limit } else { wanted.min(limit) };
+        let piece_width = fitting(wanted_width, (width - from_x).min(width - x));
+        let piece_height = fitting(wanted_height, (height - from_y).min(height - y));
+        let piece = image::imageops::crop_imm(image.frames[source].pixels.as_ref(), from_x, from_y, piece_width, piece_height).to_image();
+        paint(Arc::make_mut(&mut image.frames[target].pixels), &piece, x, y, command.keep_cursor);
+        if target == image.current {
+            image.refresh(store);
+        }
+        Ok(())
+    }
+
+    fn delete(&mut self, command: &Command, store: &mut ImageStore, output: &mut Vec<u8>) {
+        let free = command.delete.is_ascii_uppercase();
+        let kind = command.delete.to_ascii_lowercase();
+        if matches!(kind, b'c' | b'p' | b'q' | b'x' | b'y') {
+            self.delete_at(command, kind, free, output);
+            return;
+        }
+        let registry = self.registry();
+        let only_placement = matches!(kind, b'i' | b'n').then_some(command.placement).filter(|placement| *placement != 0);
+        let only_z = (kind == b'z').then_some(command.z);
+        let target = match kind {
+            b'i' => registry.images.contains_key(&command.id).then_some(command.id),
+            b'n' => registry.by_number(command.number),
+            _ => None,
+        };
+        let (first, last) = (command.source[0], command.source[1]);
+        let chosen = |id: u32| match kind {
+            b'a' | b'z' => true,
+            b'i' | b'n' => target == Some(id),
+            b'r' => (first..=last).contains(&id),
+            _ => false,
+        };
+        registry.remove_placements(
+            |id, _| chosen(id),
+            |placed| only_placement.is_none_or(|placement| placed.placement == placement) && only_z.is_none_or(|z| placed.z == z),
+            free,
+            store,
+        );
+    }
+
+    fn delete_at(&mut self, command: &Command, kind: u8, free: bool, output: &mut Vec<u8>) {
+        let only_z = (kind == b'q').then_some(command.z);
+        let links: Vec<String> = self
+            .registry()
+            .images
+            .values()
+            .flat_map(|image| &image.placements)
+            .filter(|placed| !placed.virtual_placement && only_z.is_none_or(|z| placed.z == z))
+            .map(|placed| format!("{}{}/", images::IMAGE_URI, placed.store))
+            .collect();
+        if links.is_empty() {
+            return;
+        }
+        let mode = if kind == b'q' { 'p' } else { kind as char };
+        let [x, y, ..] = command.source;
+        output.extend_from_slice(format!("\x1b]7772;{};{mode};{x};{y};{}\x07", u8::from(free), links.join(",")).as_bytes());
     }
 }
 
@@ -1347,10 +1679,197 @@ mod tests {
         }
     }
 
+    fn rgba(pixels: &[[u8; 4]]) -> String {
+        encode(&pixels.concat())
+    }
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+    impl Harness {
+        fn image(&self, id: u32) -> &Image {
+            &self.graphics.screens[0].images[&id]
+        }
+
+        fn frame(&self, id: u32, number: usize) -> Vec<u8> {
+            self.image(id).frames[number - 1].pixels.as_raw().clone()
+        }
+
+        fn shown(&self, store: u64) -> Vec<u8> {
+            self.store.get(store).unwrap().rgba.clone()
+        }
+
+        fn animate(&mut self, now: Instant) -> bool {
+            self.graphics.animate(now, &mut self.store)
+        }
+    }
+
     #[test]
-    fn animation_is_refused_politely() {
+    fn frames_are_painted_over_a_background_color_or_a_base_frame() {
         let mut harness = Harness::new();
-        assert!(harness.send("a=f,i=1", b"").0.unwrap().contains("EINVAL"));
+        harness.send("a=t,f=32,s=2,v=1,i=1", rgba(&[RED, RED]).as_bytes());
+        let (reply, _) = harness.send("a=f,i=1,f=32,s=1,v=1,x=1,Y=65535", rgba(&[GREEN]).as_bytes());
+        assert_eq!(reply.as_deref(), Some("\x1b_Gi=1;OK\x1b\\"));
+        assert_eq!(harness.frame(1, 2), [BLUE, GREEN].concat());
+        harness.send("a=f,i=1,f=32,s=1,v=1,c=1,z=100", rgba(&[[0, 0, 0, 0]]).as_bytes());
+        assert_eq!(harness.frame(1, 3), [RED, RED].concat(), "alpha blending keeps what is under transparent pixels");
+        harness.send("a=f,i=1,f=32,s=1,v=1,r=3,X=1,z=-1", rgba(&[[0, 0, 0, 0]]).as_bytes());
+        assert_eq!(harness.frame(1, 3), [[0, 0, 0, 0], RED].concat(), "overwrite replaces the pixels");
+        let gaps: Vec<u32> = harness.image(1).frames.iter().map(|frame| frame.gap).collect();
+        assert_eq!(gaps, [0, DEFAULT_GAP, 0]);
+    }
+
+    #[test]
+    fn frames_need_an_existing_image_and_frame() {
+        let mut harness = Harness::new();
+        harness.send("a=t,f=32,s=1,v=1,i=1", rgba(&[RED]).as_bytes());
+        assert!(harness.send("a=f,i=9,f=32,s=1,v=1", rgba(&[RED]).as_bytes()).0.unwrap().contains("ENOENT:no image"));
+        assert!(harness.send("a=f,i=1,f=32,s=1,v=1,r=2", rgba(&[RED]).as_bytes()).0.unwrap().contains("ENOENT:no frame"));
+        assert!(harness.send("a=f,i=1,f=32,s=1,v=1,c=5", rgba(&[RED]).as_bytes()).0.unwrap().contains("ENOENT:no frame"));
+        assert!(harness.send("a=a,i=1,c=3", b"").0.unwrap().contains("ENOENT:no frame"));
+        assert_eq!(harness.image(1).frames.len(), 1);
+    }
+
+    #[test]
+    fn frame_data_can_arrive_in_chunks() {
+        let mut harness = Harness::new();
+        harness.send("a=t,f=32,s=1,v=1,i=1", rgba(&[RED]).as_bytes());
+        let data = rgba(&[GREEN]);
+        let (first, second) = data.as_bytes().split_at(4);
+        assert_eq!(harness.send("a=f,i=1,f=32,s=1,v=1,m=1", first).0, None);
+        assert_eq!(harness.send("m=0", second).0.as_deref(), Some("\x1b_Gi=1;OK\x1b\\"));
+        assert_eq!(harness.frame(1, 2), GREEN);
+    }
+
+    #[test]
+    fn a_running_animation_shows_each_frame_for_its_gap_and_loops() {
+        let mut harness = Harness::new();
+        harness.send("a=T,f=32,s=1,v=1,i=1", rgba(&[RED]).as_bytes());
+        harness.send("a=f,i=1,f=32,s=1,v=1,z=100", rgba(&[GREEN]).as_bytes());
+        harness.send("a=a,i=1,r=1,z=50", b"");
+        let start = Instant::now();
+        assert_eq!(harness.graphics.next_frame(start), None, "stopped until the program starts it");
+        harness.send("a=a,i=1,s=3", b"");
+        assert_eq!(harness.graphics.next_frame(start), Some(start));
+        assert!(!harness.animate(start));
+        assert_eq!(harness.graphics.next_frame(start), Some(start + Duration::from_millis(50)));
+        assert!(!harness.animate(start + Duration::from_millis(49)));
+        assert!(harness.animate(start + Duration::from_millis(50)));
+        assert_eq!(harness.shown(1), GREEN);
+        assert!(harness.animate(start + Duration::from_millis(150)));
+        assert_eq!(harness.shown(1), RED);
+        assert!(!harness.animate(start + Duration::from_millis(160)));
+        harness.send("a=a,i=1,s=1", b"");
+        assert_eq!(harness.graphics.next_frame(start), None);
+    }
+
+    #[test]
+    fn gapless_frames_are_skipped_and_animations_without_placements_wait() {
+        let mut harness = Harness::new();
+        harness.send("a=t,f=32,s=1,v=1,i=1", rgba(&[RED]).as_bytes());
+        harness.send("a=f,i=1,f=32,s=1,v=1,z=-1", rgba(&[GREEN]).as_bytes());
+        harness.send("a=f,i=1,f=32,s=1,v=1,z=30", rgba(&[BLUE]).as_bytes());
+        harness.send("a=a,i=1,s=3", b"");
+        let start = Instant::now();
+        assert_eq!(harness.graphics.next_frame(start), None, "nothing to animate until it is placed");
+        harness.send("a=p,i=1", b"");
+        harness.animate(start);
+        assert!(harness.animate(start));
+        assert_eq!(harness.shown(1), BLUE, "the root frame has no gap and the green one is gapless");
+    }
+
+    #[test]
+    fn loops_end_on_the_root_frame() {
+        let mut harness = Harness::new();
+        harness.send("a=T,f=32,s=1,v=1,i=1", rgba(&[RED]).as_bytes());
+        harness.send("a=f,i=1,f=32,s=1,v=1", rgba(&[GREEN]).as_bytes());
+        harness.send("a=a,i=1,r=1,z=40,s=3,v=2", b"");
+        let start = Instant::now();
+        harness.animate(start);
+        assert!(harness.animate(start + Duration::from_millis(40)));
+        assert_eq!(harness.shown(1), GREEN);
+        assert!(harness.animate(start + Duration::from_millis(80)));
+        assert_eq!(harness.shown(1), RED);
+        assert_eq!(harness.graphics.next_frame(start), None);
+    }
+
+    #[test]
+    fn loading_mode_waits_on_the_last_frame_for_more() {
+        let mut harness = Harness::new();
+        harness.send("a=T,f=32,s=1,v=1,i=1", rgba(&[RED]).as_bytes());
+        harness.send("a=f,i=1,f=32,s=1,v=1", rgba(&[GREEN]).as_bytes());
+        harness.send("a=a,i=1,r=1,z=40,s=2", b"");
+        let start = Instant::now();
+        harness.animate(start);
+        assert!(harness.animate(start + Duration::from_millis(40)));
+        assert_eq!(harness.graphics.next_frame(start), None);
+        assert!(!harness.animate(start + Duration::from_millis(500)));
+        harness.send("a=f,i=1,f=32,s=1,v=1", rgba(&[BLUE]).as_bytes());
+        let later = start + Duration::from_secs(1);
+        assert_eq!(harness.graphics.next_frame(later), Some(start + Duration::from_millis(80)), "the green frame's time is already up");
+        assert!(harness.animate(later));
+        assert_eq!(harness.shown(1), BLUE);
+    }
+
+    #[test]
+    fn choosing_the_current_frame_redraws_every_placement() {
+        let mut harness = Harness::new();
+        harness.send("a=T,f=32,s=1,v=1,i=1", rgba(&[RED]).as_bytes());
+        harness.send("a=p,i=1,p=2,U=1", b"");
+        harness.send("a=f,i=1,f=32,s=1,v=1", rgba(&[GREEN]).as_bytes());
+        let (reply, _) = harness.send("a=a,i=1,c=2", b"");
+        assert_eq!(reply.as_deref(), Some("\x1b_Gi=1;OK\x1b\\"));
+        assert_eq!(harness.shown(1), GREEN);
+        let virtual_placement = harness.store.virtual_image(1, 2).unwrap();
+        assert!(harness.store.get(virtual_placement).unwrap().rgba.chunks(4).any(|pixel| pixel == GREEN));
+        harness.send("a=f,i=1,f=32,s=1,v=1,r=2,X=1", rgba(&[BLUE]).as_bytes());
+        assert_eq!(harness.shown(1), BLUE, "editing the frame on screen shows the change");
+    }
+
+    #[test]
+    fn composing_copies_a_rectangle_between_frames() {
+        let mut harness = Harness::new();
+        harness.send("a=T,f=32,s=2,v=1,i=1", rgba(&[RED, RED]).as_bytes());
+        harness.send("a=f,i=1,f=32,s=2,v=1", rgba(&[GREEN, BLUE]).as_bytes());
+        let (reply, _) = harness.send("a=c,i=1,r=2,c=1,X=1,w=1,h=1,C=1", b"");
+        assert_eq!(reply.as_deref(), Some("\x1b_Gi=1;OK\x1b\\"));
+        assert_eq!(harness.frame(1, 1), [BLUE, RED].concat());
+        assert_eq!(harness.shown(1), [BLUE, RED].concat());
+        harness.send("a=c,i=1,r=1,c=1,x=1", b"");
+        assert_eq!(harness.frame(1, 1), [BLUE, BLUE].concat(), "a frame can be composed onto itself");
+        assert!(harness.send("a=c,i=1,r=1,c=2,X=2", b"").0.unwrap().contains("EINVAL"));
+        assert!(harness.send("a=c,i=1,r=3,c=1", b"").0.unwrap().contains("ENOENT"));
+    }
+
+    #[test]
+    fn deleting_by_position_asks_the_core_about_the_placements_it_may_hit() {
+        let mut harness = Harness::new();
+        harness.send("a=T,f=32,s=1,v=1,i=1", rgba(&[RED]).as_bytes());
+        harness.send("a=T,f=32,s=1,v=1,i=2,z=5", rgba(&[RED]).as_bytes());
+        harness.send("a=p,i=2,U=1,z=5", b"");
+        let (_, output) = harness.send("a=d,d=p,x=3,y=2", b"");
+        let (head, links) = output.strip_suffix('\x07').unwrap().rsplit_once(';').unwrap();
+        assert_eq!(head, "\x1b]7772;0;p;3;2");
+        let mut links: Vec<&str> = links.split(',').collect();
+        links.sort_unstable();
+        assert_eq!(links, ["brisa:image/1/", "brisa:image/2/"], "virtual placements are never on the grid");
+        assert_eq!(harness.send("a=d,d=Q,x=1,y=1,z=5", b"").1, "\x1b]7772;1;p;1;1;brisa:image/2/\x07");
+        assert!(harness.send("a=d,d=c", b"").1.starts_with("\x1b]7772;0;c;0;0;"));
+        assert_eq!(harness.send("a=d,d=q,z=9", b"").1, "", "nothing to ask when no placement has that z-index");
+    }
+
+    #[test]
+    fn placements_found_by_the_core_are_removed_and_uppercase_frees_the_image() {
+        let mut harness = Harness::new();
+        harness.send("a=T,f=32,s=1,v=1,i=1", rgba(&[RED]).as_bytes());
+        harness.send("a=T,f=32,s=1,v=1,i=2", rgba(&[RED]).as_bytes());
+        harness.send("a=T,f=32,s=1,v=1", rgba(&[RED]).as_bytes());
+        harness.graphics.remove_placements(&[1], false, &mut harness.store);
+        assert!(!harness.store.contains(1) && harness.store.contains(2));
+        assert!(harness.graphics.screens[0].images.contains_key(&1), "lowercase keeps the image");
+        harness.graphics.remove_placements(&[2, 3], true, &mut harness.store);
+        assert_eq!(harness.graphics.screens[0].images.keys().collect::<Vec<_>>(), [&1]);
     }
 
     #[test]

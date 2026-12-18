@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::blocks;
 use crate::emulator::{Command, Emulator, GridSize, Pty, Settings};
-use crate::images::{Geometry, ImageStore};
+use crate::images::{Geometry, Images};
 use crate::menu::{self, Candidate, Menu, MenuKey, MenuOutcome};
 use crate::shell::{EditorRequest, LineEditor, POWERSHELL_INTEGRATION};
 use crate::shell_stream::{ShellEvent, ShellFilter};
@@ -177,8 +177,7 @@ impl Harness {
         let size = GridSize { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0 };
         let term = Emulator::new(&Settings::default(), size, |_| {});
         let geometry = Geometry { columns: COLUMNS, lines: LINES, cell_width: 8.0, cell_height: 16.0, scale: 1.0 };
-        let mut filter =
-            ShellFilter::new("harness".to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())));
+        let mut filter = ShellFilter::new("harness".to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(Images::default())));
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink_events = events.clone();
         let sink = Box::new(move |input: &[u8], output: &mut Vec<u8>| {

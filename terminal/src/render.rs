@@ -1,6 +1,6 @@
 use std::cell::OnceCell;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use bytemuck::{Pod, Zeroable};
 use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit, Feature, FeatureTag, FontFeatures, fontdb};
@@ -14,7 +14,7 @@ use winit::window::Window;
 
 use crate::config::Rgb;
 use crate::frame::{CellMetrics, Frame, Rect, Row, Segment, TileSource};
-use crate::images::{ImageStore, StoredImage};
+use crate::images::{Images, StoredImage};
 use crate::layout::{self, PaneId};
 
 const EMBEDDED_FONTS: [&[u8]; 4] = [
@@ -519,7 +519,7 @@ pub struct PaneDraw<'a> {
     pub cell: CellMetrics,
     pub frame: &'a Frame,
     pub clip: layout::Rect,
-    pub images: &'a Mutex<ImageStore>,
+    pub images: &'a Mutex<Images>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -585,7 +585,7 @@ pub struct WindowRenderer {
     rect_capacity: usize,
     panes: HashMap<PaneId, PaneCache>,
     labels: HashMap<LabelKey, ShapedLabel>,
-    textures: HashMap<(PaneId, u64), wgpu::BindGroup>,
+    textures: HashMap<(PaneId, u64), (wgpu::BindGroup, Weak<StoredImage>)>,
     image_instances: wgpu::Buffer,
     image_capacity: usize,
     window: Arc<Window>,
@@ -922,7 +922,8 @@ impl WindowRenderer {
         let mut alive = Vec::new();
         for pane in &scene.panes {
             let cell = pane.cell;
-            let Ok(store) = pane.images.lock() else { continue };
+            let Ok(images) = pane.images.lock() else { continue };
+            let store = &images.store;
             for tile in &pane.frame.images {
                 let (id, column) = match tile.source {
                     TileSource::Mark(id) => (id, None),
@@ -943,7 +944,10 @@ impl WindowRenderer {
                 let width = if column.is_some() { (total_width - left).min(cell.width) } else { total_width - left };
                 let visible = width.min(pane.clip.right() - tile.x).max(0.0);
                 let key = (pane.id, id);
-                self.textures.entry(key).or_insert_with(|| Self::upload_image(gpu, &image));
+                let current = self.textures.get(&key).is_some_and(|(_, shown)| Weak::ptr_eq(shown, &Arc::downgrade(&image)));
+                if !current {
+                    self.textures.insert(key, (Self::upload_image(gpu, &image), Arc::downgrade(&image)));
+                }
                 alive.push(key);
                 draws.push((
                     key,
@@ -1170,7 +1174,7 @@ impl WindowRenderer {
                 pass.set_bind_group(0, &self.uniform_group, &[]);
                 pass.set_vertex_buffer(0, self.image_instances.slice(..));
                 for (index, (key, _)) in image_draws.iter().enumerate() {
-                    if let Some(group) = self.textures.get(key) {
+                    if let Some((group, _)) = self.textures.get(key) {
                         pass.set_bind_group(1, group, &[]);
                         let instance = index as u32;
                         pass.draw(0..6, instance..instance + 1);

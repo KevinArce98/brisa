@@ -1,12 +1,15 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::Cursor;
 use std::sync::Arc;
+use std::time::Instant;
 
 use base64::Engine;
 use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use image::imageops::FilterType;
 use image::{ImageReader, Limits};
+
+use crate::kitty_graphics::KittyGraphics;
 
 pub const IMAGE_URI: &str = "brisa:image/";
 const STORE_BUDGET: usize = 256 * 1024 * 1024;
@@ -75,6 +78,13 @@ impl ImageStore {
         self.virtual_placements.iter().filter(|((known, _), _)| *known == image).map(|(_, id)| *id).max()
     }
 
+    pub(crate) fn replace(&mut self, id: u64, image: StoredImage) {
+        if let Some(slot) = self.images.get_mut(&id) {
+            self.bytes = self.bytes - slot.rgba.len() + image.rgba.len();
+            *slot = Arc::new(image);
+        }
+    }
+
     pub(crate) fn insert(&mut self, image: StoredImage) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
@@ -90,6 +100,43 @@ impl ImageStore {
             }
         }
         id
+    }
+}
+
+#[derive(Default)]
+pub struct Images {
+    pub store: ImageStore,
+    kitty: KittyGraphics,
+}
+
+impl Images {
+    pub fn kitty_command(&mut self, body: &[u8], geometry: &Geometry, output: &mut Vec<u8>) -> Option<Vec<u8>> {
+        self.kitty.handle(body, geometry, &mut self.store, output)
+    }
+
+    pub fn take_kitty_changes(&mut self) -> bool {
+        self.kitty.take_changed()
+    }
+
+    pub fn use_screen(&mut self, alternate: bool) {
+        self.kitty.use_screen(alternate, &mut self.store);
+    }
+
+    pub fn reset(&mut self) {
+        self.kitty.reset(&mut self.store);
+    }
+
+    pub fn next_frame(&self, now: Instant) -> Option<Instant> {
+        self.kitty.next_frame(now)
+    }
+
+    pub fn animate(&mut self, now: Instant) -> bool {
+        self.kitty.animate(now, &mut self.store)
+    }
+
+    pub fn delete_placements(&mut self, links: &[String], free: bool) {
+        let ids: Vec<u64> = links.iter().filter_map(|link| link.strip_prefix(IMAGE_URI)?.strip_suffix('/')?.parse().ok()).collect();
+        self.kitty.remove_placements(&ids, free, &mut self.store);
     }
 }
 

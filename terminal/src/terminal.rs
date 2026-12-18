@@ -6,7 +6,7 @@ use winit::event_loop::EventLoopProxy;
 
 use crate::config::{self, Config};
 use crate::emulator::{CursorShape, Emulator, Event, GridSize, Pty, Settings};
-use crate::images::{Geometry, ImageStore};
+use crate::images::{Geometry, Images};
 use crate::layout::PaneId;
 use crate::saved_screen::Replay;
 use crate::shell::{self, ShellKind};
@@ -63,10 +63,18 @@ pub struct Session {
     pub term: Emulator,
     pty: Pty,
     pub size: GridSize,
-    pub images: Arc<Mutex<ImageStore>>,
+    pub images: Arc<Mutex<Images>>,
     pub zsh: bool,
     pub kind: ShellKind,
     geometry: Arc<Mutex<Geometry>>,
+}
+
+fn handle_image_event(images: &Mutex<Images>, event: &Event) -> bool {
+    let Event::DeleteImages { links, free } = event else { return false };
+    if let Ok(mut images) = images.lock() {
+        images.delete_placements(links, *free);
+    }
+    true
 }
 
 fn geometry(size: GridSize, scale: f32) -> Geometry {
@@ -86,15 +94,18 @@ impl Session {
         replay: Option<&Replay>,
     ) -> std::io::Result<Self> {
         let terminal_events = proxy.clone();
+        let images = Arc::new(Mutex::new(Images::default()));
+        let marked_images = images.clone();
         let term = Emulator::new(&settings(config), size, move |event| {
-            let _ = terminal_events.send_event(UserEvent::Terminal(pane, event));
+            if !handle_image_event(&marked_images, &event) {
+                let _ = terminal_events.send_event(UserEvent::Terminal(pane, event));
+            }
         });
         if let Some(replay) = replay {
             term.feed(replay.text.as_bytes());
         }
         let command = shell::launch(config, working_directory, token);
         let geometry = Arc::new(Mutex::new(geometry(size, scale)));
-        let images = Arc::new(Mutex::new(ImageStore::default()));
         let mut filter = ShellFilter::new(token.to_string(), geometry.clone(), images.clone());
         filter.set_language(config.resolved_language());
         if let Some(replay) = replay {
@@ -163,6 +174,37 @@ mod tests {
     }
 
     #[test]
+    fn kitty_deletes_by_position_go_through_the_core_and_free_the_pictures() {
+        let images = Arc::new(Mutex::new(Images::default()));
+        let shared = images.clone();
+        let term = Emulator::new(&settings(&Config::default()), SIZE, move |event| {
+            handle_image_event(&shared, &event);
+        });
+        let mut filter = ShellFilter::new("t".into(), Arc::new(Mutex::new(geometry(SIZE, 1.0))), images.clone());
+        let mut feed = |bytes: &[u8]| {
+            let mut filtered = Vec::new();
+            filter.feed(bytes, &mut filtered);
+            term.feed(&filtered);
+            filter.take_events()
+        };
+        feed(b"\x1b_Ga=T,f=24,s=1,v=1,i=1;AAAA\x1b\\\x1b_Ga=T,f=24,s=1,v=1,i=2;AAAA\x1b\\");
+        assert!(images.lock().unwrap().store.contains(1) && images.lock().unwrap().store.contains(2));
+        feed(b"\x1b_Ga=d,d=P,x=2,y=1\x1b\\");
+        assert!(images.lock().unwrap().store.contains(1) && !images.lock().unwrap().store.contains(2));
+        let events = feed(b"\x1b_Ga=p,i=2\x1b\\\x1b_Ga=p,i=1,p=7\x1b\\");
+        assert_eq!(
+            events,
+            [
+                ShellEvent::Reply(b"\x1b_Gi=2;ENOENT:no image with this id or number\x1b\\".to_vec()),
+                ShellEvent::Reply(b"\x1b_Gi=1,p=7;OK\x1b\\".to_vec()),
+                ShellEvent::ImagesChanged
+            ]
+        );
+        feed(b"\x1b[1;1H\x1b_Ga=d,d=c\x1b\\");
+        assert!(!images.lock().unwrap().store.contains(1) && images.lock().unwrap().store.contains(3));
+    }
+
+    #[test]
     fn a_theme_change_reaches_programs_that_asked_for_color_scheme_updates() {
         let (term, replies) = recording();
         term.lock().set_color_scheme(false);
@@ -175,7 +217,7 @@ mod tests {
     #[test]
     fn endless_keyboard_protocol_pushes_through_the_shell_filter_do_not_crash_the_terminal() {
         let geometry = Geometry { columns: 40, lines: 10, cell_width: 10.0, cell_height: 20.0, scale: 1.0 };
-        let mut filter = ShellFilter::new("t".into(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())));
+        let mut filter = ShellFilter::new("t".into(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(Images::default())));
         let mut filtered = Vec::new();
         filter.feed(&b"\x1b[>1u".repeat(5000), &mut filtered);
         filter.feed(b"\x1b[?1049h", &mut filtered);

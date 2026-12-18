@@ -139,6 +139,7 @@ fn describe(event: Event, size: GridSize) -> Option<String> {
         }
         Event::TextAreaSizeRequest(reply) => format!("size request {:?}", reply.answer(size)),
         Event::CursorBlinkingChange => "cursor blinking change".to_string(),
+        Event::DeleteImages { links, free } => format!("delete images {links:?} free {free}"),
         Event::Wakeup | Event::Exit => return None,
     })
 }

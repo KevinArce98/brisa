@@ -4,12 +4,13 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 
 use crate::i18n::Language;
-use crate::images::{self, Geometry, ImageStore, Inline};
-use crate::kitty_graphics::{self, KittyGraphics};
+use crate::images::{self, Geometry, Images, Inline};
+use crate::kitty_graphics;
 use crate::shell::LineEditor;
 
 pub const BLOCK_URI: &str = "brisa:block/";
-const PREFIXES: [&[u8]; 8] = [b"133;", b"7770;", kitty_graphics::PLACEMENT_OSC, b"1337;", b"7;", b"8;", b"9;", b"777;"];
+const PREFIXES: [&[u8]; 9] =
+    [b"133;", b"7770;", kitty_graphics::PLACEMENT_OSC, kitty_graphics::DELETE_OSC, b"1337;", b"7;", b"8;", b"9;", b"777;"];
 const SMALL_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 64 * 1024 * 1024;
 const INTERRUPTED: [i32; 4] = [130, 146, 147, 148];
@@ -39,6 +40,7 @@ pub enum ShellEvent {
     Notify { title: Option<String>, body: String },
     Progress(Option<Progress>),
     Reply(Vec<u8>),
+    ImagesChanged,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,15 +237,14 @@ pub struct ShellFilter {
     integrated_block: Option<u64>,
     token: String,
     geometry: Arc<Mutex<Geometry>>,
-    images: Arc<Mutex<ImageStore>>,
-    graphics: KittyGraphics,
+    images: Arc<Mutex<Images>>,
     apc: Option<Vec<u8>>,
     unreadable_image: &'static str,
     events: Vec<ShellEvent>,
 }
 
 impl ShellFilter {
-    pub fn new(token: String, geometry: Arc<Mutex<Geometry>>, images: Arc<Mutex<ImageStore>>) -> Self {
+    pub fn new(token: String, geometry: Arc<Mutex<Geometry>>, images: Arc<Mutex<Images>>) -> Self {
         Self {
             state: State::Ground,
             decision: Decision::Pending,
@@ -257,7 +258,6 @@ impl ShellFilter {
             token,
             geometry,
             images,
-            graphics: KittyGraphics::default(),
             apc: None,
             unreadable_image: Language::English.tr(UNREADABLE_IMAGE),
             events: Vec::new(),
@@ -309,7 +309,7 @@ impl ShellFilter {
                         _ => {
                             if byte == b'c' {
                                 self.keyboard = KeyboardDepth::default();
-                                self.graphics.reset(&mut self.images.lock().expect("images"));
+                                self.images.lock().expect("images").reset();
                             }
                             output.extend_from_slice(&[0x1b, byte]);
                             self.state = State::Ground;
@@ -400,7 +400,7 @@ impl ShellFilter {
             (b'?', b'h' | b'l') => {
                 if params.split(|&byte| byte == b';').any(|mode| mode == b"1049") {
                     self.keyboard.use_screen(final_byte == b'h');
-                    self.graphics.use_screen(final_byte == b'h', &mut self.images.lock().expect("images"));
+                    self.images.lock().expect("images").use_screen(final_byte == b'h');
                 }
                 true
             }
@@ -447,9 +447,12 @@ impl ShellFilter {
             return;
         }
         let geometry = *self.geometry.lock().expect("geometry");
-        let mut store = self.images.lock().expect("images");
-        if let Some(reply) = self.graphics.handle(&body, &geometry, &mut store, output) {
+        let mut images = self.images.lock().expect("images");
+        if let Some(reply) = images.kitty_command(&body, &geometry, output) {
             self.events.push(ShellEvent::Reply(reply));
+        }
+        if images.take_kitty_changes() && !self.events.contains(&ShellEvent::ImagesChanged) {
+            self.events.push(ShellEvent::ImagesChanged);
         }
     }
 
@@ -534,8 +537,8 @@ impl ShellFilter {
         }
         if let Some(image) = body.strip_prefix(b"1337;") {
             let geometry = *self.geometry.lock().expect("geometry");
-            let mut store = self.images.lock().expect("images");
-            match images::handle_osc(image, &geometry, &mut store) {
+            let mut shared = self.images.lock().expect("images");
+            match images::handle_osc(image, &geometry, &mut shared.store) {
                 Some(Inline::Shown(bytes)) => output.extend_from_slice(&bytes),
                 Some(Inline::Unreadable) => output.extend_from_slice(format!("[{}]", self.unreadable_image).as_bytes()),
                 None => {}
@@ -684,7 +687,7 @@ mod tests {
 
     fn filter(token: &str) -> ShellFilter {
         let geometry = Geometry { columns: 80, lines: 24, cell_width: 10.0, cell_height: 20.0, scale: 1.0 };
-        ShellFilter::new(token.to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())))
+        ShellFilter::new(token.to_string(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(Images::default())))
     }
 
     fn run(filter: &mut ShellFilter, chunks: &[&[u8]]) -> Vec<u8> {
@@ -702,7 +705,11 @@ mod tests {
         assert_eq!(output, b"ab\x1b]7771;1;1;0;brisa:image/1/\x07c");
         assert_eq!(
             filter.take_events(),
-            vec![ShellEvent::Reply(b"\x1b_Gi=31;OK\x1b\\".to_vec()), ShellEvent::Reply(b"\x1b_Gi=2;OK\x1b\\".to_vec())]
+            vec![
+                ShellEvent::Reply(b"\x1b_Gi=31;OK\x1b\\".to_vec()),
+                ShellEvent::Reply(b"\x1b_Gi=2;OK\x1b\\".to_vec()),
+                ShellEvent::ImagesChanged
+            ]
         );
     }
 
@@ -711,6 +718,7 @@ mod tests {
         let mut filter = filter("t");
         assert_eq!(run(&mut filter, &[b"x\x1b_", b"Xyz\x1b", b"\\y"]), b"x\x1b_Xyz\x1b\\y");
         assert_eq!(run(&mut filter, &[b"\x1b]7771;1;1;0;brisa:image/1/\x07z"]), b"z");
+        assert_eq!(run(&mut filter, &[b"\x1b]7772;1;c;0;0;brisa:image/1/\x07z"]), b"z");
         assert_eq!(run(&mut filter, &[b"\x1b_Ga=T\x1b[31mq"]), b"\x1b[31mq");
         assert!(filter.take_events().is_empty());
     }
