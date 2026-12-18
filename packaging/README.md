@@ -24,6 +24,8 @@ winget installs the zip as a portable app: it extracts it under `%LOCALAPPDATA%\
 
 SignPath Foundation signs open-source projects for free with its own certificate, which SmartScreen trusts. The certificate names "SignPath Foundation", not the author. The Terminal workflow already has the steps; they stay off until the repository variable `SIGNPATH_ORGANIZATION_ID` exists.
 
+Status: SignPath Foundation turned down Brisa's application on December 18, 2026 because the project does not yet have enough public visibility (stars, forks, contributors, outside articles or discussions), and invited a new application later. The Windows build ships unsigned until then. The same steps also work with a paid SignPath subscription.
+
 ### What the project has to meet
 
 - An OSI license (GPL-3.0-only), no proprietary code, actively maintained, and already released in the form to sign (the Windows zip).
