@@ -1,6 +1,6 @@
 cask "brisa" do
-  version "1.1.0"
-  sha256 "cce0b836da3db433abb86e76d1a8432c5b57717c0eaa3d1f973cecb3ca203f20"
+  version "1.2.0"
+  sha256 "fdd1a4241ff4257c51964f6ad0fbe7a06b6c1af423916536e8380b57c63b5ed7"
 
   url "https://github.com/KevinArce98/brisa/releases/download/v#{version}/Brisa-#{version}.dmg"
   name "Brisa"
