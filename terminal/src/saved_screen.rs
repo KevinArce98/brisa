@@ -352,12 +352,12 @@ mod tests {
     use super::*;
     use crate::blocks::{RowKind, classify};
     use crate::emulator::{Emulator, Rgb};
-    use crate::images::{Geometry, ImageStore};
+    use crate::images::{Geometry, Images};
     use crate::shell_stream::ShellFilter;
 
     fn filter(columns: usize, lines: usize) -> ShellFilter {
         let geometry = Geometry { columns, lines, cell_width: 10.0, cell_height: 20.0, scale: 1.0 };
-        ShellFilter::new("t".into(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(ImageStore::default())))
+        ShellFilter::new("t".into(), Arc::new(Mutex::new(geometry)), Arc::new(Mutex::new(Images::default())))
     }
 
     fn shell_terminal(filter: &mut ShellFilter, term: &Emulator, script: &[u8]) {

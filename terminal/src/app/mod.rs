@@ -64,6 +64,7 @@ const RESIZE_STEP: f32 = 0.05;
 const SESSION_DELAY: Duration = Duration::from_secs(2);
 const PROGRESS_TIMEOUT: Duration = Duration::from_secs(15);
 const ACTIVITY_FRAME: Duration = Duration::from_millis(120);
+const ANIMATION_FRAME_MINIMUM: Duration = Duration::from_millis(10);
 const BELL_FLASH: Duration = Duration::from_millis(150);
 const ACCESS_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -602,6 +603,19 @@ impl ApplicationHandler<UserEvent> for App {
                     window.window.request_redraw();
                 }
                 wake = Some(wake.map_or(next, |soonest| soonest.min(next)));
+            }
+            for (pane_id, pane) in &window.panes {
+                if !Self::pane_visible(window, *pane_id) {
+                    continue;
+                }
+                let Ok(mut images) = pane.session.images.try_lock() else { continue };
+                if images.next_frame(now).is_some_and(|due| due <= now) && images.animate(now) {
+                    window.window.request_redraw();
+                }
+                if let Some(due) = images.next_frame(now) {
+                    let next = due.max(now + ANIMATION_FRAME_MINIMUM);
+                    wake = Some(wake.map_or(next, |soonest| soonest.min(next)));
+                }
             }
             for pane in window.panes.values() {
                 let synchronized = pane.synchronized_since.map(|since| since + pane::SYNCHRONIZED_UPDATE_LIMIT);

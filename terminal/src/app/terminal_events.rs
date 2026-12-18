@@ -139,6 +139,7 @@ impl App {
                     }
                     ShellEvent::Region(active) => pane.region_active = active,
                     ShellEvent::Reply(bytes) => pane.session.write(bytes),
+                    ShellEvent::ImagesChanged => {}
                     ShellEvent::Directory(directory) => {
                         if !directory.is_dir() {
                             continue;

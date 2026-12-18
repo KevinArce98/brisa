@@ -354,6 +354,7 @@ pub enum Event {
     ClipboardLoad(Reply<String>),
     ColorRequest(usize, Reply<Rgb>),
     TextAreaSizeRequest(Reply<GridSize>),
+    DeleteImages { links: Vec<String>, free: bool },
 }
 
 impl Event {

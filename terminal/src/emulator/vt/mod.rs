@@ -4,7 +4,7 @@ mod resize;
 pub mod search;
 pub mod selection;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::{Range, RangeBounds};
 
 use base64::Engine;
@@ -1524,6 +1524,30 @@ impl State {
         }
     }
 
+    fn delete_images_at(&mut self, mode: &[u8], x: usize, y: usize, wanted: &HashSet<&[u8]>, free: bool) {
+        let (lines, columns) = (self.lines(), self.columns());
+        let cells: Vec<(usize, usize)> = match mode {
+            b"c" => vec![(self.grid.cursor.line, self.grid.cursor.column.min(columns.saturating_sub(1)))],
+            b"p" if (1..=columns).contains(&x) && (1..=lines).contains(&y) => vec![(y - 1, x - 1)],
+            b"x" if (1..=columns).contains(&x) => (0..lines).map(|line| (line, x - 1)).collect(),
+            b"y" if (1..=lines).contains(&y) => (0..columns).map(|column| (y - 1, column)).collect(),
+            _ => return,
+        };
+        let mut links: Vec<String> = Vec::new();
+        for (line, column) in cells {
+            let Some(cell) = self.grid.row(line as i32).cells.get(column) else { continue };
+            let uri = &self.links[self.styles.get(cell.style).hyperlink as usize].uri;
+            let Some(end) = uri.rfind('/') else { continue };
+            let prefix = &uri[..=end];
+            if wanted.contains(prefix.as_bytes()) && !links.iter().any(|known| known == prefix) {
+                links.push(prefix.to_string());
+            }
+        }
+        if !links.is_empty() {
+            self.send(Event::DeleteImages { links, free });
+        }
+    }
+
     fn sgr(&mut self, arguments: &mut Arguments) {
         let mut id = self.grid.cursor.template.id;
         while let Some(param) = arguments.next_raw() {
@@ -1845,6 +1869,12 @@ impl Perform for State {
                 let Ok(prefix) = std::str::from_utf8(params[4]) else { return };
                 self.mark_image(rows, columns, keep == 1, prefix);
             }
+            b"7772" if params.len() == 6 => {
+                let number = |param: &[u8]| std::str::from_utf8(param).ok().and_then(|text| text.parse::<usize>().ok());
+                let (Some(x), Some(y)) = (number(params[3]), number(params[4])) else { return };
+                let wanted: HashSet<&[u8]> = params[5].split(|&byte| byte == b',').filter(|link| !link.is_empty()).collect();
+                self.delete_images_at(params[2], x, y, &wanted, params[1] == b"1");
+            }
             b"10" | b"11" | b"12" => {
                 if params.len() < 2 {
                     return;
@@ -2014,6 +2044,37 @@ mod tests {
         terminal.advance(b"\x1b[3;1H\x1b]7771;5;1;1;brisa:image/8/\x07");
         assert_eq!(terminal.cell(Point::new(2, 0)).hyperlink(), Some("brisa:image/8/0"));
         assert_eq!(terminal.cursor_point(), Point::new(2, 0));
+    }
+
+    #[test]
+    fn image_deletion_by_position_reports_the_wanted_images_under_the_cells() {
+        let mut terminal = terminal(6, 3, b"\x1b]7771;2;2;1;brisa:image/1/\x07\x1b[1;4H\x1b]7771;1;2;1;brisa:image/2/\x07");
+        terminal.advance(b"\x1b[3;1H\x1b]8;;https://x.io/a/\x07z\x1b]8;;\x07");
+        terminal.take_events();
+        fn deleted(terminal: &mut Terminal, osc: &str) -> Vec<(Vec<String>, bool)> {
+            terminal.advance(format!("\x1b]7772;{osc}\x07").as_bytes());
+            terminal
+                .take_events()
+                .into_iter()
+                .filter_map(|event| match event {
+                    Event::DeleteImages { links, free } => Some((links, free)),
+                    _ => None,
+                })
+                .collect()
+        }
+        let wanted = "brisa:image/1/,brisa:image/2/,https://x.io/a/";
+        let one = || vec!["brisa:image/1/".to_string()];
+        let two = || vec!["brisa:image/2/".to_string()];
+        assert_eq!(deleted(&mut terminal, &format!("0;p;2;2;{wanted}")), [(one(), false)]);
+        assert_eq!(deleted(&mut terminal, &format!("1;y;0;1;{wanted}")), [([one(), two()].concat(), true)]);
+        assert_eq!(deleted(&mut terminal, &format!("0;x;5;0;{wanted}")), [(two(), false)]);
+        assert_eq!(deleted(&mut terminal, &format!("0;x;3;0;{wanted}")), []);
+        assert_eq!(deleted(&mut terminal, "0;p;1;1;brisa:image/2/"), [], "only the images Brisa asks about");
+        assert_eq!(deleted(&mut terminal, &format!("0;p;9;9;{wanted}")), []);
+        assert_eq!(deleted(&mut terminal, &format!("0;q;1;1;{wanted}")), []);
+        assert_eq!(deleted(&mut terminal, "0;p;1;3;https://x.io/a/").len(), 1, "the core only matches links, Brisa only sends images");
+        terminal.advance(b"\x1b[2;2H");
+        assert_eq!(deleted(&mut terminal, &format!("0;c;0;0;{wanted}")), [(one(), false)]);
     }
 
     #[test]
