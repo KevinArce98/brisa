@@ -7,6 +7,7 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 ### Fixed
 
 - Brisa no longer quits while the Tab completion menu, the history menu or another overlay is open. When the text drawn on top needed more room for glyphs and the screen showed box drawing, block elements or Powerline separators, the overlay could not redraw them in the bigger glyph cache and the app crashed. Since 1.2.0.
+- In zsh, the prompt shows only the branch in a clean git repository, and each mark appears only for its own kind of change. Before, the staged `+` and modified `●` marks were always there, because the line break at the end of git's output counted as a changed file. Since 1.0.0.
 
 ## [1.2.0] - 2026-12-18
 

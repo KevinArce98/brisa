@@ -472,6 +472,40 @@ mod git_filters {
     }
 }
 
+mod git_marks {
+    use super::*;
+    use std::process::Command;
+
+    fn marks(program: &Path, integration: &str, status: &str) -> String {
+        let script = format!("source \"$1/{integration}\" 2>/dev/null\n_brisa_git_parse \"$2\"\nprintf %s \"$_brisa_git_marks\"");
+        let output = Command::new(program)
+            .args(["-c", &script, "shell", RESOURCES, status])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", std::env::temp_dir())
+            .env("BRISA_DIRS_FILE", "/no/such/dirs")
+            .output()
+            .expect("shell");
+        String::from_utf8_lossy(&output.stdout).chars().filter(|character| "+●?".contains(*character)).collect()
+    }
+
+    #[test]
+    fn each_mark_needs_its_own_kind_of_change() {
+        let mut shells: Vec<(PathBuf, &str)> = zsh().into_iter().map(|program| (program, "zsh/prompt.zsh")).collect();
+        shells.extend(bash_programs().iter().map(|(program, _)| (program.clone(), "shell/brisa.bash")));
+        for (program, integration) in shells {
+            for (status, expected) in [
+                ("## main...origin/main\n", ""),
+                ("## main...origin/main\n M changed.txt\n", "●"),
+                ("## main...origin/main\nM  staged.txt\n", "+"),
+                ("## main...origin/main\n?? new.txt\n", "?"),
+            ] {
+                assert_eq!(marks(&program, integration, status), expected, "{} after {status:?}", program.display());
+            }
+        }
+    }
+}
+
 mod messages {
     use super::*;
     use std::process::Command;

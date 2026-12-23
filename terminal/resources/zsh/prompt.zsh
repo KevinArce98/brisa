@@ -15,7 +15,7 @@ _brisa_git_parse() {
   _brisa_git_marks=
 
   local -a status_lines
-  status_lines=("${(@f)1}")
+  status_lines=(${(f)1})
   [[ $status_lines[1] == '## '* ]] || return
 
   local header=${status_lines[1]#\#\# }
