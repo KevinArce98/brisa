@@ -1774,7 +1774,7 @@ mod line_editing {
     fn tab_in_history_search_puts_the_match_on_the_line() {
         let Some(shell) = zsh_with("", false) else { return };
         shell.write("echo remembered\r");
-        assert!(shell.finished(1));
+        assert!(shell.finished(1) && shell.buffer(""));
         shell.write("\x12remem");
         shell.settle(0.3);
         shell.write("\x1b[7774~token;");
@@ -1788,6 +1788,7 @@ mod line_editing {
             shell.write(&format!("{command}\r"));
             assert!(shell.finished(count + 1));
         }
+        assert!(shell.buffer(""));
         shell.write("\x12");
         assert!(wait_until(Duration::from_secs(5), || shell.screen().contains("❯ echo third")), "{}", shell.screen());
         assert!(shell.screen().contains("history (3) ›  "), "{}", shell.screen());
@@ -1813,6 +1814,7 @@ mod line_editing {
             shell.write(&format!("{command}\r"));
             assert!(shell.finished(count + 1));
         }
+        assert!(shell.buffer(""));
         for (query, command) in searches {
             shell.write(&format!("\x12{query}"));
             let found = wait_until(Duration::from_secs(5), || shell.screen().contains(&format!("❯ {command}")));
