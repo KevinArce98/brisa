@@ -4,7 +4,7 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-## [1.2.1] - 2026-12-27
+## [1.2.1] - 2026-12-28
 
 Brisa 1.2.1 fixes two crashes, several ways to lose saved tabs or scrollback, high CPU use while a command runs, and problems in zsh and on Windows.
 
