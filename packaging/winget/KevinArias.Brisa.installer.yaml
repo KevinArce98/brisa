@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 PackageIdentifier: KevinArias.Brisa
-PackageVersion: 1.2.0
+PackageVersion: 1.2.1
 MinimumOSVersion: 10.0.17763.0
 InstallerType: zip
 NestedInstallerType: portable
@@ -9,10 +9,10 @@ NestedInstallerFiles:
   PortableCommandAlias: brisa
 ArchiveBinariesDependOnPath: true
 UpgradeBehavior: install
-ReleaseDate: 2026-12-18
+ReleaseDate: 2026-12-28
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/KevinArce98/brisa/releases/download/v1.2.0/Brisa-1.2.0-windows-x86_64.zip
-  InstallerSha256: 2941B2B23FAEE12BC4EFC7CDD9F63CFF54B0F8E129D304842B8AE039604E6BAA
+  InstallerUrl: https://github.com/KevinArce98/brisa/releases/download/v1.2.1/Brisa-1.2.1-windows-x86_64.zip
+  InstallerSha256: FD17ED8FCCBAD9319FBE16EF82696D7F7C77C827ADEAEBA73F98E3534493CD0F
 ManifestType: installer
 ManifestVersion: 1.28.0
