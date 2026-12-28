@@ -1497,6 +1497,91 @@ harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\
     }
 }
 
+mod folders {
+    use super::*;
+
+    #[test]
+    fn folders_visited_by_subshells_and_redirected_groups_stay_out_of_the_output() {
+        let Some(shell) = Harness::start(Setup::default()) else { return };
+        shell.write("cd /usr/share; echo \"$(cd /usr/bin && pwd)\" > ~/substitution; (cd /usr/lib; pwd) > ~/subshell\r");
+        assert!(shell.finished(1), "{}", shell.screen());
+        shell.write("{ cd /usr; pwd } > ~/group; (cd /usr/lib; pwd) | (cd /usr/bin; cat) > ~/pipe\r");
+        assert!(shell.finished(2), "{}", shell.screen());
+        let written = |name: &str| std::fs::read_to_string(shell.home.join(name)).unwrap_or_default();
+        assert_eq!(written("substitution"), "/usr/bin\n");
+        assert_eq!(written("subshell"), "/usr/lib\n");
+        assert_eq!(written("group"), "/usr\n");
+        assert_eq!(written("pipe"), "/usr/lib\n");
+        let visited: Vec<PathBuf> = shell
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| match event {
+                ShellEvent::Directory(directory) => Some(directory.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(visited, [shell.home.clone(), PathBuf::from("/usr/share"), PathBuf::from("/usr")]);
+        let remembered = written(".local/share/brisa/dirs");
+        assert!(remembered.contains("|/usr/share\n") && !remembered.contains("/usr/lib"), "{remembered}");
+    }
+
+    #[test]
+    fn z_finds_folders_with_special_characters() {
+        let Some(shell) = Harness::start(Setup::default()) else { return };
+        shell.write("mkdir -p ~/'site (copy) [2]'; cd ~/'site (copy) [2]'; cd ~; z '(copy)' '[2]'; pwd > ~/arrived\r");
+        assert!(shell.finished(1), "{}", shell.screen());
+        let arrived = std::fs::read_to_string(shell.home.join("arrived")).unwrap_or_default();
+        assert!(arrived.ends_with("/site (copy) [2]\n"), "{arrived}\n{}", shell.screen());
+    }
+}
+
+mod prompt {
+    use super::*;
+
+    #[test]
+    fn git_runs_only_inside_a_repository() {
+        let zshrc = "mkdir -p ~/shim ~/project/.git ~/project/deep
+print -l '#!/bin/sh' 'echo call >> ~/git-calls' 'exit 1' > ~/shim/git
+chmod +x ~/shim/git
+path=(~/shim $path)";
+        let Some(shell) = Harness::start(Setup { zshrc, brisa_prompt: true, ..Setup::default() }) else { return };
+        let calls = shell.home.join("git-calls");
+        shell.write("true\r");
+        assert!(shell.finished(1));
+        shell.settle(0.3);
+        assert!(!calls.exists(), "{}", shell.screen());
+        shell.write("cd project/deep\r");
+        assert!(wait_until(Duration::from_secs(5), || calls.exists()), "{}", shell.screen());
+    }
+
+    #[test]
+    fn the_active_python_environment_is_shown() {
+        let mut shells: Vec<Harness> = Harness::start(Setup { brisa_prompt: true, ..Setup::default() }).into_iter().collect();
+        for (program, _) in bash_programs() {
+            shells.push(Harness::start(Setup { bash: Some((program, "")), brisa_prompt: true, ..Setup::default() }).expect("prompt"));
+        }
+        for shell in shells {
+            let last_prompt = || shell.screen().lines().rfind(|line| line.contains('╭')).unwrap_or_default().trim_end().to_string();
+            for (count, (command, ending)) in [
+                ("export VIRTUAL_ENV=/srv/app/.venv", "│ .venv"),
+                ("export VIRTUAL_ENV_PROMPT='(data) '", "│ data"),
+                ("export VIRTUAL_ENV_DISABLE_PROMPT=1", "~"),
+                ("unset VIRTUAL_ENV VIRTUAL_ENV_PROMPT; export CONDA_PROMPT_MODIFIER='(base) '", "│ base"),
+                ("unset CONDA_PROMPT_MODIFIER", "~"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                shell.write(&format!("{command}\r"));
+                assert!(shell.finished(count + 1), "{}", shell.screen());
+                assert!(wait_until(Duration::from_secs(5), || last_prompt().ends_with(ending)), "{command}:\n{}", shell.screen());
+            }
+        }
+    }
+}
+
 mod line_editing {
     use super::*;
     use crate::shell::ShellKind;
@@ -1697,6 +1782,66 @@ mod line_editing {
     }
 
     #[test]
+    fn history_search_on_an_empty_line_lists_the_latest_commands_first() {
+        let Some(shell) = zsh_with("", false) else { return };
+        for (count, command) in ["echo first", "echo second", "echo third"].into_iter().enumerate() {
+            shell.write(&format!("{command}\r"));
+            assert!(shell.finished(count + 1));
+        }
+        shell.write("\x12");
+        assert!(wait_until(Duration::from_secs(5), || shell.screen().contains("❯ echo third")), "{}", shell.screen());
+        assert!(shell.screen().contains("history (3) ›  "), "{}", shell.screen());
+        shell.write("\x1b[B");
+        assert!(wait_until(Duration::from_secs(5), || shell.screen().contains("❯ echo second")), "{}", shell.screen());
+        shell.write("\r");
+        assert!(shell.buffer("echo second"));
+    }
+
+    #[test]
+    fn history_search_finds_commands_with_special_characters() {
+        let Some(shell) = zsh_with("", false) else { return };
+        let searches = [
+            ("|", "echo piped | cat"),
+            ("*.txt", "echo '*.txt'"),
+            ("~/down", "echo '~/Downloads'"),
+            ("(x)", "echo '(x)'"),
+            ("[y]", "echo '[y]'"),
+            ("#z", "echo '#z'"),
+            ("\\w", "echo '\\w'"),
+        ];
+        for (count, (_, command)) in searches.iter().enumerate() {
+            shell.write(&format!("{command}\r"));
+            assert!(shell.finished(count + 1));
+        }
+        for (query, command) in searches {
+            shell.write(&format!("\x12{query}"));
+            let found = wait_until(Duration::from_secs(5), || shell.screen().contains(&format!("❯ {command}")));
+            assert!(found, "{query}:\n{}", shell.screen());
+            shell.write("\r");
+            assert!(shell.buffer(command), "{query}");
+            shell.write("\x15");
+            assert!(shell.buffer(""));
+        }
+    }
+
+    #[test]
+    fn commands_too_long_to_report_whole_keep_no_text() {
+        let long = format!("echo {}", "x".repeat(2100));
+        let mut shells: Vec<Harness> = zsh_with("", false).into_iter().collect();
+        for (program, _) in bash_programs() {
+            shells.push(Harness::start(Setup { bash: Some((program, "")), ..Setup::default() }).expect("prompt"));
+        }
+        for shell in shells {
+            shell.write("echo short\r");
+            assert!(shell.finished(1));
+            shell.replace_input(&long);
+            shell.write("\r");
+            assert!(shell.finished(2), "{}", shell.screen());
+            assert_eq!(shell.command_texts(), ["echo short"]);
+        }
+    }
+
+    #[test]
     fn a_custom_ctrl_r_binding_is_kept() {
         let zshrc = "my-search() { BUFFER=custom-search }\nzle -N my-search\nbindkey '^R' my-search";
         let Some(shell) = zsh_with(zshrc, false) else { return };
@@ -1856,6 +2001,18 @@ mod fish {
         assert!(shell.finished(3), "{}", shell.screen());
         assert_eq!(shell.command_texts(), ["true", "false", "echo hi"]);
         assert_eq!(shell.statuses(), [0, 1, 0]);
+    }
+
+    #[test]
+    fn commands_that_cannot_be_reported_whole_keep_no_text() {
+        let Some(shell) = Fish::start(None) else { return };
+        shell.run("for word in one two\recho $word\rend");
+        assert!(shell.finished(1), "{}", shell.screen());
+        shell.run(&format!("echo {}", "x".repeat(2100)));
+        assert!(shell.finished(2), "{}", shell.screen());
+        shell.run("echo short");
+        assert!(shell.finished(3), "{}", shell.screen());
+        assert_eq!(shell.command_texts(), ["echo short"]);
     }
 
     #[test]

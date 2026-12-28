@@ -4,11 +4,11 @@ end
 
 function _brisa_preexec --on-event fish_preexec
     set -g _brisa_started (date +%s)
-    set -l text (string join ' ' -- $argv)
-    if not string match -rq '[[:cntrl:]]' -- "$text"
+    set -l text "$argv"
+    if not string match -rq '[[:cntrl:]]' -- "$text"; and test (string length -- "$text") -le 2000
         set -l token_prefix
         set -q BRISA_TOKEN; and set token_prefix "$BRISA_TOKEN;"
-        printf '\e]7770;command;%s%s\a' "$token_prefix" (string sub -l 2000 -- "$text")
+        printf '\e]7770;command;%s%s\a' "$token_prefix" "$text"
     end
     set text (string replace -ra '[[:cntrl:]]' ' ' -- "$text")
     printf '\e]7770;start;%s\a\e]133;C\a' (string sub -l 120 -- "$text")

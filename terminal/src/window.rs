@@ -125,6 +125,7 @@ pub struct BrisaWindow {
     pub badge_due: Option<std::time::Instant>,
     pub badges: Vec<String>,
     pub animation_phase: f32,
+    pub next_animation_frame: Option<std::time::Instant>,
     pub applied_appearance: Option<Option<winit::window::Theme>>,
     pub tab_first: usize,
     pub access: Option<accesskit_winit::Adapter>,
@@ -321,7 +322,15 @@ impl BrisaWindow {
         }
     }
 
+    pub fn has_no_area(&self) -> bool {
+        let size = self.window.inner_size();
+        size.width == 0 || size.height == 0
+    }
+
     pub fn relayout(&mut self) {
+        if self.has_no_area() {
+            return;
+        }
         let padding = self.padding();
         let scale = self.scale();
         for (id, rect) in self.placements() {
@@ -1251,6 +1260,13 @@ pub struct Dialog {
     pub cancel: usize,
 }
 
+impl Dialog {
+    pub fn highlight(&mut self, step: isize) {
+        let buttons = self.buttons.len().max(1) as isize;
+        self.default = (self.default as isize + step).rem_euclid(buttons) as usize;
+    }
+}
+
 pub fn dialog_overlay(window: &BrisaWindow, dialog: &Dialog, layer: &mut Layer) -> Vec<(Rect, usize)> {
     let theme = &window.theme;
     let cell = window.cell;
@@ -1373,6 +1389,27 @@ mod tests {
         let root =
             Node::Split { axis: Axis::Horizontal, ratio: 0.5, first: Box::new(Node::Leaf(first)), second: Box::new(Node::Leaf(second)) };
         Tab::with_root(root, first)
+    }
+
+    #[test]
+    fn the_highlighted_dialog_button_moves_and_wraps_around() {
+        let mut dialog = Dialog {
+            title: String::new(),
+            message: Vec::new(),
+            preview: Vec::new(),
+            buttons: vec!["Cancel".into(), "Paste".into()],
+            default: 0,
+            cancel: 0,
+        };
+        dialog.highlight(1);
+        assert_eq!((dialog.default, dialog.cancel), (1, 0));
+        dialog.highlight(1);
+        assert_eq!(dialog.default, 0);
+        dialog.highlight(-1);
+        assert_eq!(dialog.default, 1);
+        dialog.buttons.truncate(1);
+        dialog.highlight(1);
+        assert_eq!(dialog.default, 0);
     }
 
     #[test]

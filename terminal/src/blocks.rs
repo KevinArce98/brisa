@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::emulator::{Point, Screen};
-use crate::shell::LineEditor;
+use crate::shell::{LineEditor, ShellKind};
 use crate::shell_stream::{ShellEvent, is_failure, parse_block_uri};
 
 pub const BLOCK_LIMIT: usize = 1000;
@@ -86,7 +86,19 @@ impl ShellState {
     }
 
     pub fn last_command(&self) -> Option<&str> {
-        self.commands().next()
+        self.blocks.values().next_back()?.command.as_deref()
+    }
+
+    pub fn command_to_run_again(&self, kind: ShellKind) -> Option<&str> {
+        let Some((latest, block)) = self.blocks.last_key_value() else {
+            return match kind {
+                ShellKind::Zsh => Some("fc -e -"),
+                ShellKind::Bash => Some("fc -s"),
+                _ => None,
+            };
+        };
+        let ran_in_this_shell = self.last_finished == Some(*latest);
+        block.command.as_deref().or((kind == ShellKind::Zsh && ran_in_this_shell).then_some("fc -e -"))
     }
 
     pub fn commands(&self) -> impl Iterator<Item = &str> {
@@ -350,6 +362,7 @@ mod suggestion_tests {
 mod tests {
     use super::*;
     use crate::emulator::Emulator;
+    use crate::shell::ShellKind;
     use crate::shell_stream::ShellFilter;
     use std::sync::{Arc, Mutex};
 
@@ -483,6 +496,33 @@ mod tests {
         assert_eq!(state.last_command(), Some("make"));
         state.apply(ShellEvent::CommandFinished { block: 5, status: 130, seconds: None });
         assert!(!state.failed(5));
+    }
+
+    #[test]
+    fn running_again_never_picks_an_older_command() {
+        let mut state = ShellState::default();
+        assert_eq!(state.command_to_run_again(ShellKind::Zsh), Some("fc -e -"));
+        assert_eq!(state.command_to_run_again(ShellKind::Bash), Some("fc -s"));
+        assert_eq!(state.command_to_run_again(ShellKind::Fish), None);
+        state.apply(ShellEvent::CommandText { block: 1, text: "rm -rf build".into() });
+        state.apply(ShellEvent::CommandStarted { block: 1 });
+        state.apply(ShellEvent::CommandFinished { block: 1, status: 0, seconds: None });
+        assert_eq!(state.command_to_run_again(ShellKind::Bash), Some("rm -rf build"));
+        state.apply(ShellEvent::CommandStarted { block: 2 });
+        state.apply(ShellEvent::CommandFinished { block: 2, status: 0, seconds: None });
+        assert_eq!(state.last_command(), None);
+        assert_eq!(state.command_to_run_again(ShellKind::Zsh), Some("fc -e -"));
+        assert_eq!(state.command_to_run_again(ShellKind::Bash), None);
+        assert_eq!(state.command_to_run_again(ShellKind::Fish), None);
+    }
+
+    #[test]
+    fn a_restored_command_without_text_is_not_replaced_by_the_shell_history() {
+        let mut state = ShellState::default();
+        state.blocks.insert(3, Block { command: Some("make".into()), status: Some(0) });
+        assert_eq!(state.command_to_run_again(ShellKind::Zsh), Some("make"));
+        state.blocks.insert(4, Block { command: None, status: Some(0) });
+        assert_eq!(state.command_to_run_again(ShellKind::Zsh), None);
     }
 
     #[test]

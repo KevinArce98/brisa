@@ -203,6 +203,8 @@ fn write_scrollback_in(directory: &Path, id: &str, screen: &SavedScreen) -> bool
 pub struct SessionMemory {
     pub scrollback: HashMap<PaneId, String>,
     kept_when_last_window_closed: bool,
+    has_stored_windows: bool,
+    shown_frames: HashMap<u64, Frame>,
 }
 
 impl SessionMemory {
@@ -213,9 +215,22 @@ impl SessionMemory {
     pub fn should_store(&mut self, window_count: usize) -> bool {
         if window_count > 0 {
             self.kept_when_last_window_closed = false;
+            self.has_stored_windows = true;
             return true;
         }
-        !self.kept_when_last_window_closed
+        self.has_stored_windows && !self.kept_when_last_window_closed
+    }
+
+    pub fn waits_to_be_reopened(&self) -> bool {
+        self.kept_when_last_window_closed
+    }
+
+    pub fn frame_to_save(&mut self, window: u64, frame: Frame) -> Frame {
+        if frame.width > 0.0 && frame.height > 0.0 {
+            self.shown_frames.insert(window, frame);
+            return frame;
+        }
+        self.shown_frames.get(&window).copied().unwrap_or(frame)
     }
 }
 
@@ -457,9 +472,40 @@ mod tests {
     #[test]
     fn a_window_whose_shells_all_exited_is_not_restored() {
         let mut memory = SessionMemory::default();
+        assert!(memory.should_store(1));
         memory.last_window_closing(true);
         memory.last_window_closing(false);
         assert!(memory.should_store(0));
+    }
+
+    #[test]
+    fn a_launch_that_never_showed_a_tab_leaves_the_saved_session_alone() {
+        let mut memory = SessionMemory::default();
+        assert!(!memory.should_store(0));
+        memory.last_window_closing(false);
+        assert!(!memory.should_store(0));
+    }
+
+    #[test]
+    fn a_session_kept_when_its_last_window_closed_waits_to_be_reopened() {
+        let mut memory = SessionMemory::default();
+        assert!(!memory.waits_to_be_reopened());
+        assert!(memory.should_store(1));
+        memory.last_window_closing(true);
+        assert!(memory.waits_to_be_reopened());
+        assert!(memory.should_store(1));
+        assert!(!memory.waits_to_be_reopened());
+    }
+
+    #[test]
+    fn a_minimized_window_is_saved_where_it_was() {
+        let mut memory = SessionMemory::default();
+        let shown = Frame { x: 40.0, y: 60.0, width: 920.0, height: 580.0 };
+        let minimized = Frame { x: -32000.0, y: -32000.0, width: 0.0, height: 0.0 };
+        assert_eq!(memory.frame_to_save(1, minimized), minimized);
+        assert_eq!(memory.frame_to_save(1, shown), shown);
+        assert_eq!(memory.frame_to_save(1, minimized), shown);
+        assert_eq!(memory.frame_to_save(2, minimized), minimized);
     }
 
     #[test]

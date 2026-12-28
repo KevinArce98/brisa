@@ -18,10 +18,11 @@ ZSH_HIGHLIGHT_STYLES[suffix-alias]=fg=green
 
 _brisa_report_directory() {
   emulate -L zsh
+  (( ZSH_SUBSHELL == 0 )) && [[ -w $TTY ]] || return 0
   local encoded=${PWD//\%/%25}
   encoded=${encoded// /%20}
   encoded=${encoded//$'\n'/%0A}
-  builtin printf '\e]7;file://%s\a' "${encoded//[[:cntrl:]]/}"
+  builtin printf '\e]7;file://%s\a' "${encoded//[[:cntrl:]]/}" > $TTY
 }
 chpwd_functions+=(_brisa_report_directory)
 _brisa_report_directory

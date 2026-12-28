@@ -314,14 +314,29 @@ pub fn verify_signature(archive: &Path, signature: &str, file_name: &str, public
     Ok(())
 }
 
+fn without_verbatim_prefix(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match (text.strip_prefix(r"\\?\UNC\"), text.strip_prefix(r"\\?\")) {
+        (Some(share), _) => PathBuf::from(format!(r"\\{share}")),
+        (None, Some(plain)) => PathBuf::from(plain),
+        (None, None) => path.to_path_buf(),
+    }
+}
+
+fn holds_only_brisa(directory: &Path) -> bool {
+    const SHIPPED: [&str; 5] = ["brisa", "brisa.exe", "resources", "conpty.dll", "OpenConsole.exe"];
+    let shipped = |name: &std::ffi::OsStr| SHIPPED.iter().any(|known| name.eq_ignore_ascii_case(known));
+    std::fs::read_dir(directory).is_ok_and(|mut entries| entries.all(|entry| entry.is_ok_and(|entry| shipped(&entry.file_name()))))
+}
+
 pub fn install_location() -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let executable = without_verbatim_prefix(&std::env::current_exe().ok()?.canonicalize().ok()?);
     if cfg!(target_os = "macos") {
         let app = executable.parent()?.parent()?.parent()?.to_path_buf();
         return (app.extension().and_then(|extension| extension.to_str()) == Some("app")).then_some(app);
     }
     let directory = executable.parent()?.to_path_buf();
-    directory.join("resources").join("zsh").is_dir().then_some(directory)
+    (directory.join("resources").join("zsh").is_dir() && holds_only_brisa(&directory)).then_some(directory)
 }
 
 fn writable(directory: &Path) -> bool {
@@ -362,8 +377,15 @@ fn staging_path(destination: &Path) -> Option<PathBuf> {
 }
 
 pub fn clean_stale_staging() {
-    if let Some(staging) = install_location().and_then(|location| staging_path(&location)) {
+    let Some(location) = install_location() else { return };
+    if let Some(staging) = staging_path(&location) {
         let _ = std::fs::remove_dir_all(staging);
+    }
+    #[cfg(windows)]
+    for entry in location.parent().and_then(|parent| parent.read_dir().ok()).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(REPLACED_FOLDER) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
     }
 }
 
@@ -470,34 +492,46 @@ exit 0"#;
 }
 
 #[cfg(any(windows, test))]
+const REPLACED_FOLDER: &str = ".Brisa-old-";
+
+#[cfg(any(windows, test))]
 fn windows_install_script(staged: &Staged, relaunch: bool, pid: u32) -> String {
-    let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
+    let quote = |path: &Path| without_verbatim_prefix(path).to_string_lossy().replace('\'', "''");
+    let destination = quote(&staged.destination);
+    let parent = destination.rsplit_once('\\').map_or("", |(parent, _)| parent);
     format!(
         "$ErrorActionPreference = 'Stop'; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
          Get-Process -Name OpenConsole -ErrorAction SilentlyContinue | \
-         Where-Object {{ $_.Path -and $_.Path.StartsWith('{dest}\\', [StringComparison]::OrdinalIgnoreCase) }} | \
-         Wait-Process -Timeout 10 -ErrorAction SilentlyContinue; $old = '{dest}.old'; \
-         Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue; $movedAside = $false; \
-         try {{ Move-Item -LiteralPath '{dest}' -Destination $old -ErrorAction Stop; $movedAside = $true; \
-         Move-Item -LiteralPath '{new}' -Destination '{dest}' -ErrorAction Stop; \
+         Where-Object {{ $_.Path -and $_.Path.StartsWith('{destination}\\', [StringComparison]::OrdinalIgnoreCase) }} | \
+         Wait-Process -Timeout 10 -ErrorAction SilentlyContinue; \
+         $old = '{parent}\\{REPLACED_FOLDER}{pid}'; $movedAside = $false; \
+         for ($attempt = 0; -not $movedAside -and $attempt -lt 20; $attempt++) {{ \
+         try {{ Move-Item -LiteralPath '{destination}' -Destination $old; $movedAside = $true }} \
+         catch {{ Start-Sleep -Milliseconds 500 }} }}; \
+         if ($movedAside) {{ try {{ Move-Item -LiteralPath '{new}' -Destination '{destination}'; \
          Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }} \
-         catch {{ if ($movedAside) {{ Move-Item -LiteralPath $old -Destination '{dest}' -ErrorAction SilentlyContinue }} }}; \
-         if ({relaunch}) {{ Start-Process -FilePath '{dest}\\brisa.exe' }}",
-        dest = quote(&staged.destination),
+         catch {{ Move-Item -LiteralPath $old -Destination '{destination}' -ErrorAction SilentlyContinue }} }}; \
+         if ({relaunch}) {{ Start-Process -FilePath '{destination}\\brisa.exe' }}",
         new = quote(&staged.path),
         relaunch = if relaunch { "$true" } else { "$false" },
     )
 }
 
 #[cfg(windows)]
-pub fn install_on_exit(staged: &Staged, relaunch: bool) {
-    let script = windows_install_script(staged, relaunch, std::process::id());
-    let _ = console_free("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+fn windows_install_command(staged: &Staged, relaunch: bool, pid: u32) -> Command {
+    let mut command = console_free("powershell.exe");
+    command
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &windows_install_script(staged, relaunch, pid)])
+        .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+        .stderr(Stdio::null());
+    command
+}
+
+#[cfg(windows)]
+pub fn install_on_exit(staged: &Staged, relaunch: bool) {
+    let _ = windows_install_command(staged, relaunch, std::process::id()).spawn();
 }
 
 pub fn open_url(url: &str) {
@@ -682,14 +716,75 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_with_anything_else_in_it_is_never_replaced() {
+        let folder = std::env::temp_dir().join(format!("brisa-shared-folder-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("resources").join("zsh")).unwrap();
+        for shipped in ["brisa", "brisa.exe", "conpty.dll", "OpenConsole.exe"] {
+            let _ = std::fs::remove_file(folder.join("brisa"));
+            std::fs::write(folder.join(shipped), b"").unwrap();
+            assert!(holds_only_brisa(&folder), "{shipped}");
+        }
+        for foreign in ["uv", "manifest.json"] {
+            std::fs::write(folder.join(foreign), b"").unwrap();
+            assert!(!holds_only_brisa(&folder), "{foreign}");
+            std::fs::remove_file(folder.join(foreign)).unwrap();
+        }
+        assert!(holds_only_brisa(&folder));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(!holds_only_brisa(&folder));
+    }
+
+    #[test]
+    fn windows_paths_lose_the_prefix_other_programs_do_not_understand() {
+        let plain = |text: &str| without_verbatim_prefix(Path::new(text)).to_string_lossy().into_owned();
+        assert_eq!(plain(r"\\?\C:\Tools\Brisa"), r"C:\Tools\Brisa");
+        assert_eq!(plain(r"\\?\UNC\server\share\Brisa"), r"\\server\share\Brisa");
+        assert_eq!(plain(r"C:\Tools\Brisa"), r"C:\Tools\Brisa");
+        assert_eq!(plain("/opt/Brisa"), "/opt/Brisa");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_build_carries_its_own_c_runtime() {
+        const { assert!(cfg!(target_feature = "crt-static")) };
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_update_replaces_the_folder_brisa_was_started_from() {
+        let root = std::env::temp_dir().join(format!("brisa it's updating {}", std::process::id()));
+        let (destination, path) = (root.join("Brisa"), root.join(".Brisa-update"));
+        for (folder, contents) in [(&destination, "old"), (&path, "new")] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("brisa.exe"), contents).unwrap();
+        }
+        let staged = Staged { path: path.canonicalize().unwrap(), destination: destination.canonicalize().unwrap() };
+        let mut running = Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", "Start-Sleep -Seconds 2"])
+            .current_dir(&destination)
+            .spawn()
+            .unwrap();
+        let mut install = windows_install_command(&staged, false, running.id());
+        assert_eq!(install.get_current_dir(), Some(std::env::temp_dir().as_path()));
+        assert!(install.status().unwrap().success());
+        assert_eq!(std::fs::read_to_string(destination.join("brisa.exe")).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        running.wait().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn the_windows_update_waits_for_the_bundled_console_before_moving_the_folder() {
-        let staged = Staged { path: PathBuf::from(r"C:\Users\o'neil\Brisa.new"), destination: PathBuf::from(r"C:\Users\o'neil\Brisa") };
+        let staged =
+            Staged { path: PathBuf::from(r"\\?\C:\Users\o'neil\.Brisa-update"), destination: PathBuf::from(r"\\?\C:\Users\o'neil\Brisa") };
         let script = windows_install_script(&staged, true, 42);
         let brisa = script.find("Wait-Process -Id 42").unwrap();
         let console = script.find("Get-Process -Name OpenConsole").unwrap();
         let moved = script.find("Move-Item").unwrap();
         assert!(brisa < console && console < moved, "{script}");
         assert!(script.contains(r"StartsWith('C:\Users\o''neil\Brisa\', "), "{script}");
+        assert!(script.contains(r"$old = 'C:\Users\o''neil\.Brisa-old-42'"), "{script}");
+        assert!(!script.contains(r"\\?\"), "{script}");
         assert!(script.contains(r"Start-Process -FilePath 'C:\Users\o''neil\Brisa\brisa.exe'"), "{script}");
         assert!(windows_install_script(&staged, false, 42).contains("if ($false)"));
     }

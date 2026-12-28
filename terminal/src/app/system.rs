@@ -52,7 +52,7 @@ impl App {
             crate::secure::beep();
             return;
         }
-        if window.is_none() && self.key_window().is_none() {
+        if window.is_none() && self.key_window().is_none() && !self.reopen_closed_session(event_loop) {
             self.open_window(event_loop, None, None);
         }
         let Some(id) = window.filter(|id| self.windows.contains_key(id)).or_else(|| self.key_window()) else { return };
@@ -121,6 +121,9 @@ impl App {
     }
 
     pub(super) fn perform_request(&mut self, event_loop: &ActiveEventLoop, request: crate::requests::OpenRequest) {
+        if self.windows.values().all(|window| window.quick) {
+            self.reopen_closed_session(event_loop);
+        }
         let target = self
             .windows
             .iter()

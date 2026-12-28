@@ -401,12 +401,7 @@ impl App {
             Action::RerunLastCommand => {
                 if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
                     let clear = pane.session.kind.clear_line();
-                    let fallback = match pane.session.kind {
-                        crate::shell::ShellKind::Zsh => Some("fc -e -"),
-                        crate::shell::ShellKind::Bash => Some("fc -s"),
-                        _ => None,
-                    };
-                    match (pane.shell.at_prompt, pane.shell.last_command().or(fallback)) {
+                    match (pane.shell.at_prompt, pane.shell.command_to_run_again(pane.session.kind)) {
                         (true, Some(command)) => {
                             pane.session.term.lock().scroll(Scroll::Bottom);
                             pane.session.write(format!("{clear}{command}\r").into_bytes());
@@ -442,8 +437,10 @@ impl App {
             return;
         }
         let Some(chord) = self.windows.get(&id).map(|window| Chord::from_modifiers(&window.modifiers)) else { return };
-        let bound =
-            input::key_name(&event).and_then(|key| keymap::chord_of(&key, chord)).and_then(|name| self.keymap.lookup(&name).cloned());
+        let keys_of_the_program = self.windows.get(&id).and_then(BrisaWindow::focused_pane).map_or(&[][..], Pane::keys_of_its_program);
+        let bound = input::key_name(&event)
+            .and_then(|key| keymap::chord_of(&key, chord))
+            .and_then(|name| self.keymap.lookup(&name, keys_of_the_program).cloned());
         let Some(window) = self.windows.get_mut(&id) else { return };
         window.wake_cursor();
         if window.ime_composing {
@@ -451,15 +448,27 @@ impl App {
         }
         let redraw = window.window.clone();
 
-        if let Some((dialog, _)) = window.dialog.as_ref() {
-            let choice = match &event.logical_key {
-                Key::Named(NamedKey::Enter) => Some(dialog.default),
-                Key::Named(NamedKey::Escape) => Some(dialog.cancel),
-                _ => None,
+        if let Some((dialog, _)) = window.dialog.as_mut() {
+            let step = match &event.logical_key {
+                Key::Named(NamedKey::Enter) => {
+                    let choice = dialog.default;
+                    self.dialog_choice(event_loop, id, choice);
+                    return;
+                }
+                Key::Named(NamedKey::Escape) => {
+                    let choice = dialog.cancel;
+                    self.dialog_choice(event_loop, id, choice);
+                    return;
+                }
+                Key::Named(NamedKey::ArrowLeft) => -1,
+                Key::Named(NamedKey::ArrowRight) => 1,
+                Key::Named(NamedKey::Tab) if chord.shift => -1,
+                Key::Named(NamedKey::Tab) => 1,
+                _ => return,
             };
-            if let Some(choice) = choice {
-                self.dialog_choice(event_loop, id, choice);
-            }
+            dialog.highlight(step);
+            window.access_dirty = true;
+            redraw.request_redraw();
             return;
         }
         if window.popup.is_some() {

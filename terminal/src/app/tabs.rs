@@ -140,6 +140,7 @@ impl App {
                 badge_due: None,
                 badges: Vec::new(),
                 animation_phase: 0.0,
+                next_animation_frame: None,
                 applied_appearance: None,
                 tab_first: 0,
                 access: Some(access),

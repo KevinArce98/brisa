@@ -6,7 +6,7 @@ _brisa_history_matches() {
   local query=$1 word
   reply=("${(@)_brisa_history_entries}")
   for word in ${(z)query}; do
-    reply=("${(@M)reply:#(#i)*${(b)word}*}")
+    reply=("${(@M)reply:#(#i)*${word}*}")
   done
 }
 
@@ -58,13 +58,13 @@ _brisa_history_search() {
   trap 'interrupted=1' INT
 
   {
-    _brisa_history_matches $query
+    _brisa_history_matches "$query"
     while true; do
       (( selected > $#reply )) && selected=$#reply
       (( selected < 1 )) && selected=1
       (( selected < first )) && first=selected
       (( selected >= first + BRISA_HISTORY_SEARCH_ROWS )) && first=$(( selected - BRISA_HISTORY_SEARCH_ROWS + 1 ))
-      _brisa_history_render $query $selected $first
+      _brisa_history_render "$query" $selected $first
 
       read -k key || break
       (( interrupted )) && break
@@ -80,12 +80,12 @@ _brisa_history_search() {
         $'\x7f'|$'\x08')
           query=${query[1,-2]}
           selected=1 first=1
-          _brisa_history_matches $query
+          _brisa_history_matches "$query"
           ;;
         $'\x15')
           query=
           selected=1 first=1
-          _brisa_history_matches $query
+          _brisa_history_matches "$query"
           ;;
         $'\t')
           (( $#reply )) && accepted=${reply[selected]}
@@ -118,7 +118,7 @@ _brisa_history_search() {
         [[:print:]])
           query+=$key
           selected=1 first=1
-          _brisa_history_matches $query
+          _brisa_history_matches "$query"
           ;;
       esac
     done

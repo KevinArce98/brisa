@@ -4,6 +4,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
+use std::time::Duration;
 
 use polling::{Event as PollingEvent, Events, PollMode, Poller};
 
@@ -71,6 +72,7 @@ where
 #[derive(PartialEq, Eq)]
 enum Input {
     Received,
+    BatchFull,
     Idle,
     Ended,
 }
@@ -118,9 +120,10 @@ where
     fn poll(&mut self, interest: &mut PollingEvent) -> Stop {
         let mut events = Events::new();
         let mut registered = *interest;
+        let mut output_left = false;
         loop {
             events.clear();
-            if let Err(error) = self.poller.wait(&mut events, None) {
+            if let Err(error) = self.poller.wait(&mut events, output_left.then_some(Duration::ZERO)) {
                 if error.kind() == ErrorKind::Interrupted {
                     continue;
                 }
@@ -129,6 +132,8 @@ where
             if let Some(stop) = self.receive_messages() {
                 return stop;
             }
+            let mut readable = std::mem::take(&mut output_left);
+            let mut writable = false;
             for event in events.iter() {
                 match event.key {
                     PTY_CHILD_EVENT_TOKEN => {
@@ -143,20 +148,23 @@ where
                         if event.is_interrupt() {
                             continue;
                         }
-                        if event.readable && interest.readable {
-                            match self.read() {
-                                Ok(Input::Received | Input::Idle) => {}
-                                Ok(Input::Ended) => interest.readable = false,
-                                Err(error) if client_hung_up(&error) => interest.readable = false,
-                                Err(_) => return Stop::Closed,
-                            }
-                        }
-                        if event.writable && self.write().is_err() {
-                            return Stop::Closed;
-                        }
+                        readable |= event.readable;
+                        writable |= event.writable;
                     }
                     _ => {}
                 }
+            }
+            if readable && interest.readable {
+                match self.read() {
+                    Ok(Input::BatchFull) => output_left = true,
+                    Ok(Input::Received | Input::Idle) => {}
+                    Ok(Input::Ended) => interest.readable = false,
+                    Err(error) if client_hung_up(&error) => interest.readable = false,
+                    Err(_) => return Stop::Closed,
+                }
+            }
+            if writable && self.write().is_err() {
+                return Stop::Closed;
             }
             interest.writable = !self.pending.is_empty();
             if interest.readable != registered.readable || interest.writable != registered.writable {
@@ -206,6 +214,8 @@ where
         }
         Ok(if ended {
             Input::Ended
+        } else if processed >= MAX_BYTES_PER_BATCH {
+            Input::BatchFull
         } else if processed > 0 {
             Input::Received
         } else {
@@ -215,7 +225,7 @@ where
 
     fn drain(&mut self) {
         for _ in 0..MAX_BATCHES_DRAINED_AT_EXIT {
-            if !matches!(self.read(), Ok(Input::Received)) {
+            if !matches!(self.read(), Ok(Input::Received | Input::BatchFull)) {
                 return;
             }
         }
@@ -257,12 +267,18 @@ fn client_hung_up(_: &io::Error) -> bool {
 #[cfg(all(test, unix))]
 mod tests {
     use std::collections::HashMap;
+    use std::io::{self, ErrorKind, Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::sync::Arc;
     use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use polling::{Event as PollingEvent, PollMode, Poller};
+
     use super::MAX_BYTES_PER_BATCH;
     use crate::emulator::pty::spawn_native;
+    use crate::emulator::tty::{ChildEvent, EventedPty, EventedReadWrite, OnResize, PTY_READ_WRITE_TOKEN};
     use crate::emulator::{Command, Event, GridSize, Pty};
 
     const SIZE: GridSize = GridSize { columns: 40, lines: 10, cell_width: 10.0, cell_height: 20.0 };
@@ -360,6 +376,79 @@ mod tests {
         fn drop(&mut self) {
             self.pty.shutdown();
         }
+    }
+
+    struct UnreadOutput(usize);
+
+    impl Read for UnreadOutput {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = self.0.min(4096).min(buffer.len());
+            self.0 -= count;
+            if count == 0 { Err(ErrorKind::WouldBlock.into()) } else { Ok(count) }
+        }
+    }
+
+    struct PtyThatAnnouncesOutputOnce {
+        output: UnreadOutput,
+        input: io::Sink,
+        announcement: UnixStream,
+        _announcer: UnixStream,
+    }
+
+    impl PtyThatAnnouncesOutputOnce {
+        fn new(output: usize) -> Self {
+            let (announcement, mut announcer) = UnixStream::pair().unwrap();
+            announcer.write_all(b"!").unwrap();
+            Self { output: UnreadOutput(output), input: io::sink(), announcement, _announcer: announcer }
+        }
+    }
+
+    impl EventedReadWrite for PtyThatAnnouncesOutputOnce {
+        type Reader = UnreadOutput;
+        type Writer = io::Sink;
+
+        unsafe fn register(&mut self, poller: &Arc<Poller>, _: PollingEvent, _: PollMode) -> io::Result<()> {
+            unsafe { poller.add_with_mode(&self.announcement, PollingEvent::readable(PTY_READ_WRITE_TOKEN), PollMode::Oneshot) }
+        }
+
+        fn reregister(&mut self, _: &Arc<Poller>, _: PollingEvent, _: PollMode) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn deregister(&mut self, poller: &Arc<Poller>) -> io::Result<()> {
+            poller.delete(&self.announcement)
+        }
+
+        fn reader(&mut self) -> &mut UnreadOutput {
+            &mut self.output
+        }
+
+        fn writer(&mut self) -> &mut io::Sink {
+            &mut self.input
+        }
+    }
+
+    impl EventedPty for PtyThatAnnouncesOutputOnce {
+        fn next_child_event(&mut self) -> Option<ChildEvent> {
+            None
+        }
+    }
+
+    impl OnResize for PtyThatAnnouncesOutputOnce {
+        fn on_resize(&mut self, _: GridSize) {}
+    }
+
+    #[test]
+    fn output_left_by_a_full_batch_is_read_without_another_announcement() {
+        let total = MAX_BYTES_PER_BATCH * 7 / 2;
+        let (parsed, chunks) = mpsc::channel();
+        let parse = move |chunk: &[u8]| parsed.send(chunk.len()).unwrap_or_default();
+        let sender = super::spawn(PtyThatAnnouncesOutputOnce::new(total), parse, |_| {}).unwrap();
+        let mut read = 0;
+        while read < total {
+            read += chunks.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| panic!("stopped after {read} of {total} bytes"));
+        }
+        sender.shutdown();
     }
 
     #[test]

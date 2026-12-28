@@ -65,8 +65,26 @@ _brisa_git_ready() {
   zle && zle reset-prompt
 }
 
+_brisa_in_git_repository() {
+  emulate -L zsh
+  [[ -z ${GIT_DIR-} ]] || return 0
+  local directory=$PWD
+  until [[ -e $directory/.git ]]; do
+    [[ -n $directory ]] || return 1
+    directory=${directory%/*}
+  done
+}
+
+_brisa_git_is_installed() {
+  emulate -L zsh
+  [[ -n ${commands[git]-} ]] || return 1
+  [[ $OSTYPE == darwin* && $commands[git] == /usr/bin/git ]] || return 0
+  /usr/bin/xcode-select -p &>/dev/null
+}
+
 _brisa_git_status() {
   emulate -L zsh
+  _brisa_git_is_installed || return 0
   local -a guard=(-c core.fsmonitor=false)
   local scope key driver filters
   filters=$(GIT_OPTIONAL_LOCKS=0 command git config --show-scope --name-only --get-regexp '^filter\..*\.(clean|process)$' 2>/dev/null) || (( $? <= 1 )) || return 0
@@ -87,8 +105,23 @@ _brisa_git_start() {
     _brisa_git_marks=
     _brisa_git_directory=$PWD
   fi
+  if ! _brisa_in_git_repository; then
+    _brisa_git_branch=
+    _brisa_git_marks=
+    return
+  fi
   exec {_brisa_git_fd}< <(_brisa_git_status)
   zle -F $_brisa_git_fd _brisa_git_ready
+}
+
+_brisa_python_environment() {
+  emulate -L zsh
+  setopt extended_glob
+  local name=${CONDA_PROMPT_MODIFIER-}
+  [[ -z ${VIRTUAL_ENV-} ]] || name=${VIRTUAL_ENV_PROMPT:-${VIRTUAL_ENV:t}}
+  [[ -z ${VIRTUAL_ENV_DISABLE_PROMPT-} ]] || name=${CONDA_PROMPT_MODIFIER-}
+  name=${name//[[:cntrl:]]/}
+  REPLY=${${name##[ \(]#}%%[ \)]#}
 }
 
 _brisa_prompt_build() {
@@ -101,7 +134,9 @@ _brisa_prompt_build() {
     [[ $parent == / ]] || parent+=/
     folder=${location:t}
   fi
-  psvar=("$parent" "$folder" "$_brisa_git_branch" "$_brisa_duration")
+  local REPLY
+  _brisa_python_environment
+  psvar=("$parent" "$folder" "$_brisa_git_branch" "$_brisa_duration" "$REPLY")
 
   local divider=" %F{8}│%f "
   local newline=$'\n'
@@ -109,6 +144,7 @@ _brisa_prompt_build() {
   local marker_end=$'%{\e]133;B\a\e]7770;prompt'${BRISA_TOKEN:+;$BRISA_TOKEN}$'\a%}'
   PROMPT="${marker_start}%F{8}╭%f %F{8}%1v%f%B%F{cyan}%2v%f%b"
   [[ -n $_brisa_git_branch ]] && PROMPT+="${divider}%F{green}%3v%f${_brisa_git_marks}"
+  [[ -n $REPLY ]] && PROMPT+="${divider}%F{magenta}%5v%f"
   [[ -n $_brisa_duration ]] && PROMPT+="${divider}%F{8}%4v%f"
   PROMPT+="${newline}%F{8}╰%f %B%(?.%F{green}.%F{red})❯%f%b ${marker_end}"
   RPROMPT=
