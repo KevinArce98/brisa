@@ -4,6 +4,10 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-27
+
+Brisa 1.2.1 fixes two crashes, several ways to lose saved tabs or scrollback, high CPU use while a command runs, and problems in zsh and on Windows.
+
 ### Fixed
 
 - Brisa no longer quits while the Tab completion menu, the history menu or another overlay is open. When the text drawn on top needed more room for glyphs and the screen showed box drawing, block elements or Powerline separators, the overlay could not redraw them in the bigger glyph cache and the app crashed. Since 1.2.0.
@@ -277,7 +281,8 @@ First public release.
 - Command blocks, command palette, frequent folders with `z` and a global quick terminal.
 - Four built-in themes (Bruma, Tinta, Grafito, Papel) and a settings window.
 
-[Unreleased]: https://github.com/KevinArce98/brisa/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/KevinArce98/brisa/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/KevinArce98/brisa/releases/tag/v1.2.1
 [1.2.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.2.0
 [1.1.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.1.0
 [1.0.0]: https://github.com/KevinArce98/brisa/releases/tag/v1.0.0
