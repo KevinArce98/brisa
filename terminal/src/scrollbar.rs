@@ -93,6 +93,24 @@ mod tests {
     }
 
     #[test]
+    fn marks_left_behind_by_a_hidden_pane_ask_for_one_redraw() {
+        let term = crate::emulator::Emulator::headless(80, 24);
+        let shell = ShellState::default();
+        let mut marks = Marks::default();
+        let start = Instant::now();
+        term.feed(b"one\r\n");
+        marks.refresh(&term.lock(), &shell, start);
+        term.feed(b"two\r\n");
+        marks.refresh(&term.lock(), &shell, start);
+        let due = marks.due.expect("output that keeps flowing postpones the marks");
+        assert!(!crate::pane::elapsed(&mut marks.due, due - Duration::from_millis(1)));
+        assert!(crate::pane::elapsed(&mut marks.due, due));
+        assert!(!crate::pane::elapsed(&mut marks.due, due + Duration::from_secs(1)));
+        marks.refresh(&term.lock(), &shell, due);
+        assert_eq!(marks.due, None);
+    }
+
+    #[test]
     fn the_thumb_covers_the_visible_lines() {
         let bottom = view(-90, 0).thumb(TRACK, 0.5);
         assert_eq!((bottom.y, bottom.height), (90.0, 10.0));

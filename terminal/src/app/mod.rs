@@ -288,9 +288,12 @@ impl ApplicationHandler<UserEvent> for App {
         if let Some(item) = argument.filter(deferred) {
             self.pending_opens.push(item);
         }
-        let restored = directory.is_none() && self.config.restore_session && self.restore_session(event_loop);
+        let restored = self.config.restore_session && self.restore_session(event_loop);
         if !restored {
             self.open_window(event_loop, directory, None);
+        } else if let Some(directory) = directory {
+            let directory = std::env::current_dir().unwrap_or_default().join(directory);
+            self.pending_opens.push(directory.to_string_lossy().into_owned());
         }
         if self.config.check_for_updates && self.memory.due() {
             self.start_update_check(false);
@@ -369,7 +372,8 @@ impl ApplicationHandler<UserEvent> for App {
             },
             #[cfg(target_os = "macos")]
             UserEvent::Reopen => {
-                if !self.windows.values().any(|window| !window.quick && window.window.is_visible().unwrap_or(true)) {
+                let shows_a_window = self.windows.values().any(|window| !window.quick && window.window.is_visible().unwrap_or(true));
+                if !shows_a_window && !self.reopen_closed_session(event_loop) {
                     self.open_window(event_loop, None, None);
                 }
             }
@@ -408,6 +412,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::Moved(_) => self.session_changed(),
+            WindowEvent::Resized(size) if size.width == 0 || size.height == 0 => {}
             WindowEvent::Resized(size) => {
                 self.session_changed();
                 let Some(gpu) = self.gpu.as_ref() else { return };
@@ -597,13 +602,6 @@ impl ApplicationHandler<UserEvent> for App {
                     wake = Some(wake.map_or(expiry, |soonest| soonest.min(expiry)));
                 }
             }
-            if let Some(until) = window.panes.values().filter_map(|pane| pane.flash_until).min() {
-                let next = until.max(now);
-                if until <= now {
-                    window.window.request_redraw();
-                }
-                wake = Some(wake.map_or(next, |soonest| soonest.min(next)));
-            }
             for (pane_id, pane) in &window.panes {
                 if !Self::pane_visible(window, *pane_id) {
                     continue;
@@ -617,20 +615,23 @@ impl ApplicationHandler<UserEvent> for App {
                     wake = Some(wake.map_or(next, |soonest| soonest.min(next)));
                 }
             }
-            for pane in window.panes.values() {
-                let synchronized = pane.synchronized_since.map(|since| since + pane::SYNCHRONIZED_UPDATE_LIMIT);
-                let Some(deadline) = synchronized.into_iter().chain(pane.marks.due).min() else { continue };
-                if deadline <= now {
-                    window.window.request_redraw();
-                } else {
-                    wake = Some(wake.map_or(deadline, |soonest| soonest.min(deadline)));
-                }
+            let mut deadline_passed = false;
+            for pane in window.panes.values_mut() {
+                deadline_passed |= pane::elapsed(&mut pane.flash_until, now);
+                deadline_passed |= pane::elapsed(&mut pane.marks.due, now);
+                deadline_passed |= pane.synchronized.gives_up(now);
+                let deadlines = [pane.flash_until, pane.marks.due, pane.synchronized.deadline()];
+                wake = wake.into_iter().chain(deadlines.into_iter().flatten()).min();
+            }
+            if deadline_passed {
+                window.window.request_redraw();
             }
             if window.animating() {
-                window.animation_phase = (self.started.elapsed().as_secs_f32() / 1.2).fract();
-                window.window.request_redraw();
-                let next = now + ACTIVITY_FRAME;
-                wake = Some(wake.map_or(next, |soonest| soonest.min(next)));
+                if pane::takes_turn(&mut window.next_animation_frame, now, ACTIVITY_FRAME) {
+                    window.animation_phase = (self.started.elapsed().as_secs_f32() / 1.2).fract();
+                    window.window.request_redraw();
+                }
+                wake = wake.into_iter().chain(window.next_animation_frame).min();
             }
         }
         if progress_expired {

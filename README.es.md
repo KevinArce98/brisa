@@ -58,7 +58,7 @@ Cuando Microsoft acepte el paquete en winget-pkgs:
 winget install KevinArias.Brisa
 ```
 
-Homebrew 7 solo carga casks de taps en los que confías; para eso es la línea `brew trust`. Homebrew también enlaza el comando `brisa`, y Scoop añade Brisa al menú Inicio. winget lo instala como app portable: ábrelo con `brisa` desde el cuadro Ejecutar o una terminal. Brisa se sigue actualizando sola en todos los casos. Cómo se mantienen al día estos paquetes está en [packaging/README.md](packaging/README.md).
+Homebrew 7 solo carga casks de taps en los que confías; para eso es la línea `brew trust`. Homebrew también enlaza el comando `brisa`, y Scoop añade Brisa al menú Inicio. winget lo instala como app portable: ábrelo con `brisa` desde el cuadro Ejecutar o una terminal. Las copias de Homebrew y winget también se actualizan solas; con Scoop, ejecuta `scoop update brisa`. Cómo se mantienen al día estos paquetes está en [packaging/README.md](packaging/README.md).
 
 ### Windows y Linux
 
@@ -67,7 +67,7 @@ Descarga desde [Releases](https://github.com/KevinArce98/brisa/releases/latest):
 - Windows: `Brisa-<versión>-windows-x86_64.zip`. Descomprímelo y ejecuta `Brisa\brisa.exe`. No está firmado, así que SmartScreen puede preguntar antes de abrirlo.
 - Linux: `Brisa-<versión>-linux-x86_64.tar.gz`. Descomprímelo y ejecuta `Brisa/brisa`.
 
-Deja la carpeta `resources` junto al ejecutable: ahí están la integración con el shell y el comando `brisa`. En Windows deja también `conpty.dll` y `OpenConsole.exe`, el host de consola de Microsoft que Brisa usa en lugar del que trae Windows.
+Deja la carpeta `resources` junto al ejecutable: ahí están la integración con el shell y el comando `brisa`. En Windows deja también `conpty.dll` y `OpenConsole.exe`, el host de consola de Microsoft que Brisa usa en lugar del que trae Windows. Dale a Brisa una carpeta propia: solo se actualiza sola cuando no hay nada más en ella.
 
 ### Actualizaciones
 
@@ -83,7 +83,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 - Selecciona la línea de comando con el mouse: arrastra, doble clic en una palabra o triple clic en una línea, y escribe para reemplazar la selección, Borrar para quitarla o Cmd+C/X para copiarla o cortarla. Shift+clic la extiende.
 - Tab abre un menú con las opciones que ofrece zsh y sus descripciones. Escribe para filtrar, Retorno para insertar y Tab sobre una carpeta para abrirla. Se desactiva con `completion_menu`.
 - Sugerencias del historial (→ para aceptar), resaltado de sintaxis y búsqueda de historial con Ctrl+R.
-- Prompt de dos líneas con carpeta, rama y estado de git (calculado en segundo plano) y duración de comandos.
+- Prompt de dos líneas con carpeta, rama y estado de git (calculado en segundo plano), entorno de Python activo y duración de comandos.
 - Salto a carpetas frecuentes con `z`.
 
 ### Comandos y salidas

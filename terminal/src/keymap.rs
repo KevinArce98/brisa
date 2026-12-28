@@ -415,6 +415,9 @@ const PC_DEFAULTS: &[(&str, &str)] = &[
     ("shift+end", "scroll_bottom"),
 ];
 
+pub const WORD_EDITING_KEYS: &[&str] = &["ctrl+left", "ctrl+right", "ctrl+delete"];
+pub const FULL_SCREEN_PROGRAM_KEYS: &[&str] = &["ctrl+left", "ctrl+right", "ctrl+delete", "f3", "shift+f3"];
+
 pub fn defaults() -> Vec<(String, String)> {
     let mut list: Vec<(String, String)> = if cfg!(target_os = "macos") { MAC_DEFAULTS } else { PC_DEFAULTS }
         .iter()
@@ -537,8 +540,10 @@ impl Keymap {
         true
     }
 
-    pub fn lookup(&self, chord: &str) -> Option<&KeyAction> {
-        self.bindings.get(chord).map(|(_, action)| action)
+    pub fn lookup(&self, chord: &str, keys_of_the_program: &[&str]) -> Option<&KeyAction> {
+        let (text, action) = self.bindings.get(chord)?;
+        let is_default = || defaults().iter().any(|(default, bound)| default == chord && bound == text);
+        (!keys_of_the_program.contains(&chord) || !is_default()).then_some(action)
     }
 
     pub fn chords_for(&self, text: &str) -> Vec<String> {
@@ -622,7 +627,7 @@ mod tests {
         assert!(problems.is_empty());
         assert!(keymap.overrides().is_empty());
         let paste = if cfg!(target_os = "macos") { "cmd+v" } else { "shift+ctrl+v" };
-        assert_eq!(keymap.lookup(&normalize(paste)), Some(&KeyAction::App(Action::Paste)));
+        assert_eq!(keymap.lookup(&normalize(paste), &[]), Some(&KeyAction::App(Action::Paste)));
 
         let overrides = vec![
             ("ctrl+cmd+t".to_string(), "snippet:Tests".to_string()),
@@ -635,13 +640,30 @@ mod tests {
         assert_eq!(problems[1].message(Language::English), "Shortcut cmd+j: unknown action \"fly\".");
         let (_, problems) = Keymap::from_json(Some(&serde_json::json!({"cmd+j": 3})));
         assert_eq!(problems[0].message(Language::Spanish), "Atajo cmd+j: el valor debe ser texto.");
-        assert_eq!(keymap.lookup("ctrl+cmd+t"), Some(&KeyAction::Snippet("Tests".to_string())));
-        assert_eq!(keymap.lookup(&normalize(paste)), None);
+        assert_eq!(keymap.lookup("ctrl+cmd+t", &[]), Some(&KeyAction::Snippet("Tests".to_string())));
+        assert_eq!(keymap.lookup(&normalize(paste), &[]), None);
         let saved = keymap.overrides();
         assert_eq!(saved.get("ctrl+cmd+t"), Some(&Value::String("snippet:Tests".to_string())));
         assert_eq!(saved.get(&normalize(paste)), Some(&Value::String("none".to_string())));
         let (reloaded, _) = Keymap::from_json(Some(&Value::Object(saved)));
-        assert_eq!(reloaded.lookup("ctrl+cmd+t"), keymap.lookup("ctrl+cmd+t"));
+        assert_eq!(reloaded.lookup("ctrl+cmd+t", &[]), keymap.lookup("ctrl+cmd+t", &[]));
+    }
+
+    #[test]
+    fn programs_get_their_own_keys_unless_the_user_bound_them() {
+        let (keymap, _) = Keymap::new(&[]);
+        for chord in FULL_SCREEN_PROGRAM_KEYS {
+            assert_eq!(normalize(chord), *chord);
+            let by_default = !cfg!(target_os = "macos");
+            assert_eq!(keymap.lookup(chord, &[]).is_some(), by_default, "{chord}");
+            assert_eq!(keymap.lookup(chord, FULL_SCREEN_PROGRAM_KEYS), None, "{chord}");
+        }
+        assert!(WORD_EDITING_KEYS.iter().all(|chord| FULL_SCREEN_PROGRAM_KEYS.contains(chord)));
+        let (keymap, _) = Keymap::new(&[("ctrl+left".to_string(), "previous_tab".to_string()), ("f3".to_string(), "copy".to_string())]);
+        let bound = |chord: &str| keymap.lookup(chord, FULL_SCREEN_PROGRAM_KEYS).cloned();
+        assert_eq!(bound("ctrl+left"), Some(KeyAction::App(Action::PreviousTab)));
+        assert_eq!(bound("f3"), Some(KeyAction::App(Action::Copy)));
+        assert_eq!(bound(&keymap.chords_for("new_tab")[0]), Some(KeyAction::App(Action::NewTab)));
     }
 
     #[test]

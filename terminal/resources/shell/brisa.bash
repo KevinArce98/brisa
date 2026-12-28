@@ -385,6 +385,7 @@ case ${BRISA_PROMPT-} in
 esac
 _brisa_prompt_parent=
 _brisa_prompt_folder=
+_brisa_environment=
 _brisa_duration=
 
 _brisa_prompt_value() {
@@ -394,6 +395,15 @@ _brisa_prompt_value() {
     REPLY=${!1}
     REPLY=${REPLY//\\/\\\\}
   fi
+}
+
+_brisa_python_environment() {
+  local name=${CONDA_PROMPT_MODIFIER-}
+  [ -z "${VIRTUAL_ENV-}" ] || name=${VIRTUAL_ENV_PROMPT:-${VIRTUAL_ENV##*[\\/]}}
+  [ -z "${VIRTUAL_ENV_DISABLE_PROMPT-}" ] || name=${CONDA_PROMPT_MODIFIER-}
+  name=${name//[[:cntrl:]]/}
+  name=${name#"${name%%[! (]*}"}
+  _brisa_environment=${name%"${name##*[! )]}"}
 }
 
 _brisa_prompt_build() {
@@ -421,6 +431,11 @@ _brisa_prompt_build() {
   if [ -n "$_brisa_git_branch" ]; then
     _brisa_prompt_value _brisa_git_branch
     prompt+="$divider\[\e[32m\]$REPLY$reset$_brisa_git_marks"
+  fi
+  _brisa_python_environment
+  if [ -n "$_brisa_environment" ]; then
+    _brisa_prompt_value _brisa_environment
+    prompt+="$divider\[\e[35m\]$REPLY$reset"
   fi
   [ -z "$_brisa_duration" ] || prompt+="$divider$gray$_brisa_duration$reset"
   PS1="$prompt\n\[\e]133;P\a\]${gray}╰$reset ${arrow}❯$reset \[\e]133;B\a\e]7770;prompt${BRISA_TOKEN:+;$BRISA_TOKEN}\a\]"
@@ -487,7 +502,7 @@ _brisa_command_started() {
   [ -n "$remembered" ] || _brisa_history_repeats "$text" "$BASH_COMMAND" || text=
   case $text in
     ''|*[[:cntrl:]]*) ;;
-    *) builtin printf '\e]7770;command;%s\a' "${BRISA_TOKEN:+$BRISA_TOKEN;}${text:0:2000}" ;;
+    *) (( ${#text} > 2000 )) || builtin printf '\e]7770;command;%s\a' "${BRISA_TOKEN:+$BRISA_TOKEN;}$text" ;;
   esac
   [ -n "$text" ] || text=$BASH_COMMAND
   text=${text//[[:cntrl:]]/ }

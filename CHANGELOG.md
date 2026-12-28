@@ -8,6 +8,23 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 - Brisa no longer quits while the Tab completion menu, the history menu or another overlay is open. When the text drawn on top needed more room for glyphs and the screen showed box drawing, block elements or Powerline separators, the overlay could not redraw them in the bigger glyph cache and the app crashed. Since 1.2.0.
 - In zsh, the prompt shows only the branch in a clean git repository, and each mark appears only for its own kind of change. Before, the staged `+` and modified `●` marks were always there, because the line break at the end of git's output counted as a changed file. Since 1.0.0.
+- Brisa no longer quits when a pane gets narrower while Quick Select shows its labels, for example when you split the pane or drag the edge of the window. Since 1.2.0.
+- Brisa uses little CPU while a command runs. The moving mark on a busy tab made the window redraw without pause instead of about 8 times per second, so a dev server, `ssh` or `vim` in one of two tabs could keep a whole core busy. On Windows and Linux one tab was enough. A tab you left while it was printing could also keep the window redrawing until you went back to it.
+- Opening Brisa with a folder, as `brisa ~/code` and Open in Brisa on Windows do, restores your tabs and adds the folder as a new one. Before, the folder replaced the saved session. On macOS, clicking the Dock icon after closing the last window brings its tabs back instead of overwriting them with an empty window.
+- When Brisa cannot start, for example without a usable graphics card, it no longer erases the saved session. On Windows, if the shell chosen in Settings is no longer installed, Brisa starts the default one.
+- On Windows, minimizing a window no longer shrinks its panes to two columns, which threw away most of the scrollback and squeezed the programs running in them. A window closed while minimized comes back with its size and position.
+- In zsh, changing folders inside `$(...)`, a pipe or a group whose output goes to a file no longer adds an escape sequence to that output. Before, `ls $(cd src && pwd)` failed, and so did sourced scripts that find their own folder that way.
+- In zsh, history search (Ctrl+R) works on an empty line, where it used to search for `1` and highlight the wrong entry, and finds commands with characters such as `|`, `*`, `~` or `(`. `z` finds folders with those characters too.
+- Brisa's prompt in zsh runs git only inside a repository. On a Mac without the command line developer tools, macOS could offer to install them at every prompt.
+- Brisa's prompt in zsh and bash shows the active Python environment, from `venv`, virtualenv or conda, which it used to hide.
+- Run Last Command Again and Copy Last Command never use an older command. When the last one spanned several lines, was longer than 2,000 characters or was kept out of the history, Brisa could run the one before it, or a cut version, without asking. Now it runs the right one, or beeps if the shell does not say which it was.
+- The dialogs that ask before pasting, running a command or opening a link can be answered from the keyboard: Tab or the arrow keys choose the button and Return presses it. Cancel is still the default.
+- On Windows and Linux, Ctrl+Left, Ctrl+Right, Ctrl+Delete, F3 and Shift+F3 reach full-screen programs such as vim, htop and Midnight Commander. In PowerShell and cmd, the three word keys go to the shell. Shortcuts you set yourself still win.
+- On Windows, a program that prints a lot at once can no longer leave the pane frozen until you press a key.
+- The Windows build no longer needs the Visual C++ runtime. Before, it did not open on a PC where no other program had installed it.
+- On Windows, updating from the app works when Brisa was started from its own folder, as a double click on `brisa.exe` does. Before, it reopened the old version without saying why.
+- On Windows and Linux, Brisa updates itself only when nothing else shares its folder. Before, updating a copy placed in a folder such as `~/.local/bin` deleted the other files there. In a shared folder, and with Scoop, the update banner links to the download instead.
+- The winget package adds Brisa's folder to the PATH, so Brisa finds its shell integration when you start it with `brisa`.
 
 ## [1.2.0] - 2026-12-18
 

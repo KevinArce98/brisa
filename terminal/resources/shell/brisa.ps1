@@ -729,7 +729,7 @@ try {
             $global:__brisaStarted = Get-Date
             $token = if ($env:BRISA_TOKEN) { "$env:BRISA_TOKEN;" } else { '' }
             $marks = ''
-            if ($line -notmatch '[\x00-\x08\x0b-\x1f\x7f]' -and $line -notmatch '[\r\n]') {
+            if ($line.Length -le 2000 -and $line -notmatch '[\x00-\x08\x0b-\x1f\x7f]' -and $line -notmatch '[\r\n]') {
                 $marks += __brisaOsc ('7770;command;' + $token + (__brisaClean $line 2000))
             }
             $marks += (__brisaOsc ('7770;start;' + (__brisaClean $line 120))) + (__brisaOsc '133;C')

@@ -60,7 +60,7 @@ Once Microsoft accepts the package into winget-pkgs:
 winget install KevinArias.Brisa
 ```
 
-Homebrew 7 only loads casks from taps you trust, hence the `brew trust` line. Homebrew also links the `brisa` command, and Scoop adds Brisa to the Start menu. winget installs it as a portable app: run it with `brisa` from the Run dialog or a terminal. Brisa keeps updating itself either way. How these packages are kept up to date is in [packaging/README.md](packaging/README.md).
+Homebrew 7 only loads casks from taps you trust, hence the `brew trust` line. Homebrew also links the `brisa` command, and Scoop adds Brisa to the Start menu. winget installs it as a portable app: run it with `brisa` from the Run dialog or a terminal. The Homebrew and winget copies also update themselves; with Scoop, run `scoop update brisa`. How these packages are kept up to date is in [packaging/README.md](packaging/README.md).
 
 ### Windows and Linux
 
@@ -69,7 +69,7 @@ Download from [Releases](https://github.com/KevinArce98/brisa/releases/latest):
 - Windows: `Brisa-<version>-windows-x86_64.zip`. Extract it and run `Brisa\brisa.exe`. It is not code-signed, so SmartScreen may ask before it opens.
 - Linux: `Brisa-<version>-linux-x86_64.tar.gz`. Extract it and run `Brisa/brisa`.
 
-Keep the `resources` folder next to the executable: it holds the shell integration and the `brisa` command. On Windows, also keep `conpty.dll` and `OpenConsole.exe`, Microsoft's console host, which Brisa uses instead of the one built into Windows.
+Keep the `resources` folder next to the executable: it holds the shell integration and the `brisa` command. On Windows, also keep `conpty.dll` and `OpenConsole.exe`, Microsoft's console host, which Brisa uses instead of the one built into Windows. Give Brisa a folder of its own: it updates itself only when nothing else is in it.
 
 ### Updates
 
@@ -85,7 +85,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 - Select the command line with the mouse: drag, double-click a word or triple-click a line, then type to replace the selection, Delete to remove it or Cmd+C/X to copy or cut it. Shift-click extends it.
 - Tab opens a menu with the choices zsh offers and their descriptions. Type to filter, Return to insert, Tab on a folder to open it. Turn it off with `completion_menu`.
 - History suggestions (→ to accept), syntax highlighting and history search with Ctrl+R.
-- Two-line prompt with folder, git branch and status (computed in the background) and command duration.
+- Two-line prompt with folder, git branch and status (computed in the background), active Python environment and command duration.
 - Jump to frequent folders with `z`.
 
 ### Commands and output

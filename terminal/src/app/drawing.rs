@@ -43,7 +43,7 @@ impl App {
     pub(super) fn redraw(&mut self, id: WindowId) {
         let banner = self.banner();
         let Some(gpu) = self.gpu.as_ref() else { return };
-        let Some(window) = self.windows.get_mut(&id) else { return };
+        let Some(window) = self.windows.get_mut(&id).filter(|window| !window.has_no_area()) else { return };
         let placements = window.placements();
         let focused_id = window.focused_id();
         let padding = window.padding();
@@ -64,7 +64,7 @@ impl App {
                 let term = pane.session.term.lock();
                 pane.scroll_view = crate::scrollbar::View::of(&term);
                 pane.marks.refresh(&term, &pane.shell, now);
-                if pane::holds_frame(&mut pane.synchronized_since, term.mode().synchronized, now)
+                if pane.synchronized.holds_frame(term.mode().synchronized, now)
                     && let Some(frame) = held
                 {
                     frames.push((*pane_id, *rect, frame));

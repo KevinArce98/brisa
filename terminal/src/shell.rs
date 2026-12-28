@@ -171,6 +171,7 @@ pub fn resources_directory() -> Option<PathBuf> {
         return Some(PathBuf::from(path));
     }
     let executable = std::env::current_exe().ok()?;
+    let executable = executable.canonicalize().unwrap_or(executable);
     let executable_directory = executable.parent()?;
     let candidates = [
         executable_directory.join("../Resources"),
@@ -205,12 +206,23 @@ fn executable_in_path(name: &str) -> bool {
     std::env::var_os("PATH").map(|paths| std::env::split_paths(&paths).any(|directory| directory.join(name).is_file())).unwrap_or(false)
 }
 
+fn windows_program_folders() -> Vec<PathBuf> {
+    let system = std::env::var_os("SystemRoot").map(|root| PathBuf::from(root).join("System32"));
+    let path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect::<Vec<_>>()).unwrap_or_default();
+    std::iter::once(PathBuf::new()).chain(system).chain(path).collect()
+}
+
+fn windows_can_start(program: &str, folders: &[PathBuf]) -> bool {
+    let names = [program.to_string(), format!("{program}.exe")];
+    let exists_even_as_a_store_alias = |path: PathBuf| path.symlink_metadata().is_ok_and(|metadata| !metadata.is_dir());
+    folders.iter().any(|folder| names.iter().any(|name| exists_even_as_a_store_alias(folder.join(name))))
+}
+
 fn program(config: &Config) -> String {
-    if config.shell.trim().is_empty() || !cfg!(windows) && !Path::new(&config.shell).is_file() {
-        default_shell()
-    } else {
-        config.shell.clone()
-    }
+    let configured = config.shell.trim();
+    let can_start =
+        if cfg!(windows) { windows_can_start(configured, &windows_program_folders()) } else { Path::new(&config.shell).is_file() };
+    if configured.is_empty() || !can_start { default_shell() } else { config.shell.clone() }
 }
 
 pub fn kind(config: &Config) -> ShellKind {
@@ -328,6 +340,22 @@ mod tests {
         assert_eq!(ShellKind::of("pwsh.exe"), ShellKind::PowerShell);
         assert_eq!(ShellKind::of("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\PowerShell.exe"), ShellKind::PowerShell);
         assert_eq!(ShellKind::of("cmd.exe"), ShellKind::Cmd);
+    }
+
+    #[test]
+    fn a_windows_shell_that_was_uninstalled_cannot_start() {
+        let folder = std::env::temp_dir().join(format!("brisa-shells-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("bash.exe.folder")).unwrap();
+        std::fs::write(folder.join("pwsh.exe"), b"").unwrap();
+        let installed = folder.join("pwsh.exe").to_string_lossy().into_owned();
+        let without_extension = folder.join("pwsh").to_string_lossy().into_owned();
+        let removed = folder.join("bash.exe").to_string_lossy().into_owned();
+        let folders = [PathBuf::new(), folder.clone()];
+        assert!(windows_can_start(&installed, &folders) && windows_can_start(&without_extension, &folders));
+        assert!(windows_can_start("pwsh.exe", &folders) && windows_can_start("pwsh", &folders));
+        assert!(!windows_can_start(&removed, &folders) && !windows_can_start("bash.exe", &folders));
+        assert!(!windows_can_start("bash.exe.folder", &folders) && !windows_can_start("pwsh.exe", &folders[..1]));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

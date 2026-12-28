@@ -7,6 +7,7 @@ NestedInstallerType: portable
 NestedInstallerFiles:
 - RelativeFilePath: Brisa\brisa.exe
   PortableCommandAlias: brisa
+ArchiveBinariesDependOnPath: true
 UpgradeBehavior: install
 ReleaseDate: 2026-12-18
 Installers:

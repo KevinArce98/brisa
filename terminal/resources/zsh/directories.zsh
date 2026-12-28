@@ -9,6 +9,7 @@ _brisa_dirs_load() {
 
 _brisa_record_directory() {
   emulate -L zsh
+  (( ZSH_SUBSHELL == 0 )) || return 0
   [[ $PWD == $HOME || $PWD == / || $PWD == *[[:cntrl:]]* || $PWD == *'|'* ]] && return
   local -a reply updated fields
   local entry directory
@@ -56,12 +57,12 @@ _brisa_jump() {
     [[ -d $directory && $directory != $PWD ]] || continue
     matched=1
     for word in "$@"; do
-      [[ $directory == (#i)*${(b)word}* ]] || { matched=0; break }
+      [[ $directory == (#i)*${word}* ]] || { matched=0; break }
     done
     (( matched )) || continue
     age=$(( EPOCHSECONDS - fields[2] ))
     score=$(( fields[1] * (age < 3600 ? 4.0 : age < 86400 ? 2.0 : age < 604800 ? 1.0 : 0.5) ))
-    [[ ${directory:t} == (#i)*${(b)@[-1]}* ]] && (( score *= 2 ))
+    [[ ${directory:t} == (#i)*${@[-1]}* ]] && (( score *= 2 ))
     if (( score > best_score )); then
       best_score=$score
       best=$directory

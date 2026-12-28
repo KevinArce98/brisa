@@ -194,14 +194,20 @@ impl Hints {
     pub fn prune(&mut self, term: &Screen) {
         let top = term.topmost_line();
         let bottom = term.bottommost_line();
-        self.hints.retain(|hint| hint.start.line >= top && hint.end.line <= bottom && term.text(hint.start, hint.end) == hint.text);
+        let columns = term.columns();
+        self.hints.retain(|hint| {
+            hint.start.line >= top
+                && hint.end.line <= bottom
+                && hint.start.column.max(hint.end.column) < columns
+                && term.text(hint.start, hint.end) == hint.text
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::emulator::Emulator;
+    use crate::emulator::{Emulator, GridSize};
 
     fn texts(screen: &str, columns: usize) -> Vec<String> {
         let term = Emulator::headless(columns, 8);
@@ -209,6 +215,17 @@ mod tests {
         let mut found: Vec<String> = find(&term.lock()).into_iter().map(|hint| hint.text).collect();
         found.sort();
         found
+    }
+
+    #[test]
+    fn hints_outside_a_narrower_pane_are_dropped() {
+        let term = Emulator::headless(100, 8);
+        term.feed(format!("src/main.rs{}https://example.com/a", " ".repeat(59)).as_bytes());
+        let mut hints = Hints::new(&term.lock());
+        assert_eq!(hints.hints.len(), 2);
+        term.resize(GridSize { columns: 50, lines: 8, cell_width: 10.0, cell_height: 20.0 });
+        hints.prune(&term.lock());
+        assert!(hints.hints.iter().all(|hint| hint.text == "src/main.rs"), "{:?}", hints.hints);
     }
 
     #[test]

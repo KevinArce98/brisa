@@ -36,6 +36,7 @@ impl App {
             .map(|monitor| monitor.size().to_logical::<f64>(monitor.scale_factor()).height)
             .unwrap_or(size.height + position.y);
         let frame = session::Frame { x: position.x, y: screen_height - position.y - size.height, width: size.width, height: size.height };
+        let frame = memory.frame_to_save(window.window.id().into(), frame);
         let tabs: Vec<LayoutNode> = window
             .tabs
             .iter()
@@ -124,6 +125,10 @@ impl App {
                 }
             }
         }
+    }
+
+    pub(super) fn reopen_closed_session(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        self.config.restore_session && self.session_memory.waits_to_be_reopened() && self.restore_session(event_loop)
     }
 
     pub(super) fn restore_session(&mut self, event_loop: &ActiveEventLoop) -> bool {

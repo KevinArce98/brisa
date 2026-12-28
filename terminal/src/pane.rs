@@ -1,11 +1,12 @@
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::blocks::{self, ShellState};
 use crate::emulator::{GridSize, Scroll, Side};
 use crate::frame::CellMetrics;
 use crate::i18n::Language;
 use crate::input::MouseButton;
+use crate::keymap;
 use crate::layout::{PaneId, Rect};
 use crate::menu::Menu;
 use crate::search::Search;
@@ -47,21 +48,65 @@ pub struct Pane {
     pub cell: CellMetrics,
     pub frame_cache: crate::frame::FrameCache,
     pub last_frame: Option<(Rect, crate::frame::Frame)>,
-    pub synchronized_since: Option<Instant>,
+    pub synchronized: SynchronizedUpdate,
     pub scroll_view: crate::scrollbar::View,
     pub marks: crate::scrollbar::Marks,
     pub header: Option<blocks::Header>,
     pub hints: Option<crate::hints::Hints>,
 }
 
-pub const SYNCHRONIZED_UPDATE_LIMIT: std::time::Duration = std::time::Duration::from_millis(150);
+const SYNCHRONIZED_UPDATE_LIMIT: Duration = Duration::from_millis(150);
 
-pub fn holds_frame(since: &mut Option<Instant>, synchronized: bool, now: Instant) -> bool {
-    if !synchronized {
-        *since = None;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SynchronizedUpdate {
+    #[default]
+    Finished,
+    HoldingUntil(Instant),
+    TookTooLong,
+}
+
+impl SynchronizedUpdate {
+    pub fn holds_frame(&mut self, synchronized: bool, now: Instant) -> bool {
+        if !synchronized {
+            *self = Self::Finished;
+        } else if *self == Self::Finished {
+            *self = Self::HoldingUntil(now + SYNCHRONIZED_UPDATE_LIMIT);
+        } else {
+            self.gives_up(now);
+        }
+        self.deadline().is_some()
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        match self {
+            Self::HoldingUntil(deadline) => Some(*deadline),
+            Self::Finished | Self::TookTooLong => None,
+        }
+    }
+
+    pub fn gives_up(&mut self, now: Instant) -> bool {
+        let late = self.deadline().is_some_and(|deadline| deadline <= now);
+        if late {
+            *self = Self::TookTooLong;
+        }
+        late
+    }
+}
+
+pub fn elapsed(deadline: &mut Option<Instant>, now: Instant) -> bool {
+    let elapsed = deadline.is_some_and(|deadline| deadline <= now);
+    if elapsed {
+        *deadline = None;
+    }
+    elapsed
+}
+
+pub fn takes_turn(next: &mut Option<Instant>, now: Instant, interval: Duration) -> bool {
+    if next.is_some_and(|next| next > now) {
         return false;
     }
-    now.duration_since(*since.get_or_insert(now)) < SYNCHRONIZED_UPDATE_LIMIT
+    *next = Some(now + interval);
+    true
 }
 
 pub fn grid_size(rect: Rect, cell: CellMetrics, padding: f32) -> GridSize {
@@ -108,7 +153,7 @@ impl Pane {
             cell,
             frame_cache: crate::frame::FrameCache::default(),
             last_frame: None,
-            synchronized_since: None,
+            synchronized: SynchronizedUpdate::default(),
             scroll_view: crate::scrollbar::View::default(),
             marks: crate::scrollbar::Marks::default(),
             header: None,
@@ -210,6 +255,17 @@ impl Pane {
         true
     }
 
+    pub fn keys_of_its_program(&self) -> &'static [&'static str] {
+        let edits_with_windows_keys = cfg!(windows) && matches!(self.session.kind, ShellKind::PowerShell | ShellKind::Cmd);
+        if self.search.is_none() && self.session.term.lock().mode().alt_screen {
+            keymap::FULL_SCREEN_PROGRAM_KEYS
+        } else if edits_with_windows_keys {
+            keymap::WORD_EDITING_KEYS
+        } else {
+            &[]
+        }
+    }
+
     pub fn run_command(&self, command: &str) -> bool {
         let integrated = matches!(self.session.kind, ShellKind::Zsh | ShellKind::Bash | ShellKind::Fish | ShellKind::PowerShell);
         if command.chars().any(char::is_control) || (integrated && !self.shell.at_prompt) {
@@ -262,14 +318,41 @@ mod tests {
     #[test]
     fn a_synchronized_update_holds_the_frame_until_it_ends_or_runs_too_long() {
         let start = Instant::now();
-        let mut since = None;
-        assert!(!holds_frame(&mut since, false, start));
-        assert!(holds_frame(&mut since, true, start));
-        assert!(holds_frame(&mut since, true, start + std::time::Duration::from_millis(100)));
-        assert!(!holds_frame(&mut since, true, start + SYNCHRONIZED_UPDATE_LIMIT));
-        assert!(!holds_frame(&mut since, false, start + std::time::Duration::from_millis(200)));
-        assert_eq!(since, None);
-        assert!(holds_frame(&mut since, true, start + std::time::Duration::from_millis(300)));
+        let after = |milliseconds| start + Duration::from_millis(milliseconds);
+        let mut update = SynchronizedUpdate::default();
+        assert!(!update.holds_frame(false, start));
+        assert!(update.holds_frame(true, start));
+        assert!(update.holds_frame(true, after(100)));
+        assert!(!update.holds_frame(true, start + SYNCHRONIZED_UPDATE_LIMIT));
+        assert!(!update.holds_frame(true, after(160)));
+        assert!(!update.holds_frame(false, after(200)));
+        assert_eq!(update, SynchronizedUpdate::Finished);
+        assert!(update.holds_frame(true, after(300)));
+    }
+
+    #[test]
+    fn a_synchronized_update_that_never_ends_asks_for_one_redraw() {
+        let start = Instant::now();
+        let mut update = SynchronizedUpdate::default();
+        assert_eq!(update.deadline(), None);
+        assert!(update.holds_frame(true, start));
+        let deadline = start + SYNCHRONIZED_UPDATE_LIMIT;
+        assert_eq!(update.deadline(), Some(deadline));
+        assert!(!update.gives_up(start));
+        assert!(update.gives_up(deadline));
+        assert!(!update.gives_up(deadline + Duration::from_secs(1)));
+        assert_eq!(update.deadline(), None);
+        assert!(!update.holds_frame(true, deadline));
+    }
+
+    #[test]
+    fn an_animation_draws_once_per_interval_however_often_it_is_asked() {
+        let interval = Duration::from_millis(120);
+        let start = Instant::now();
+        let mut next = None;
+        let drawn = (0..1000).filter(|step| takes_turn(&mut next, start + Duration::from_millis(*step), interval)).count();
+        assert_eq!(drawn, 9);
+        assert_eq!(next, Some(start + interval * 9));
     }
 
     #[test]
