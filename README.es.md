@@ -52,8 +52,6 @@ scoop bucket add brisa https://github.com/KevinArce98/brisa
 scoop install brisa/brisa
 ```
 
-Cuando Microsoft acepte el paquete en winget-pkgs:
-
 ```powershell
 winget install KevinArias.Brisa
 ```

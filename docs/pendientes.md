@@ -68,7 +68,7 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 - [x] **Paneles con el teclado.** Redimensionar ya existía (Ctrl+Cmd+flechas). Ahora `swap_pane_*` (Ctrl+Opción+Cmd+flechas en macOS, sin atajo en Windows y Linux) y `equalize_panes` (Ctrl+Cmd+= y Ctrl+Alt+=), en la paleta, el menú Shell y Ajustes.
 - [x] **Distribución.** El repo sirve de tap de Homebrew (`Casks/brisa.rb`) y de bucket de Scoop (`bucket/brisa.json`); los manifiestos de winget están en `packaging/winget`. `terminal/scripts/update-packages.sh <versión>` los pone al día con los SHA-256 del release publicado. La guía está en `packaging/README.md`. Homebrew oficial y Scoop Extras piden más estrellas, así que por ahora van en el repo.
 - [x] **Gráficos kitty en Windows.** `scripts/package.sh` mete en el zip el `conpty.dll` y `OpenConsole.exe` de Microsoft, verificados contra el SHA-512 que publica NuGet, y `conpty.rs` los carga. El actualizador espera a que se cierren esos `OpenConsole.exe` antes de cambiar la carpeta. Para subir de versión, cambia `conpty_version` y `conpty_sha512` en el script (el hash está en el catálogo de NuGet).
-- [ ] **Paquete en winget-pkgs.** Enviado en microsoft/winget-pkgs#509834 (Brisa 1.1.0, desde el fork `KevinArce98/winget-pkgs`). El CLA de Microsoft quedó aceptado el 17 de diciembre de 2026 y la validación pasó; falta que un moderador lo apruebe. Los manifiestos de `packaging/winget` ya apuntan a la 1.2.0, que se envía aparte. Las versiones siguientes se envían con `komac submit packaging/winget` o `wingetcreate submit`. (S)
+- [x] **Paquete en winget-pkgs.** Hecho: microsoft/winget-pkgs#509834 (Brisa 1.1.0, desde el fork `KevinArce98/winget-pkgs`) se fusionó el 1 de enero de 2027. Falta enviar la 1.2.1, a la que ya apuntan los manifiestos de `packaging/winget`; hasta entonces winget ofrece la 1.1.0. Las versiones siguientes se envían con `komac submit packaging/winget` o `wingetcreate submit`. (S)
 - [ ] **Firma de código en Windows** para que SmartScreen no avise. SignPath Foundation rechazó la solicitud el 18 de diciembre de 2026 por falta de visibilidad pública (estrellas, forks, artículos); aceptan otra cuando el proyecto sea más conocido. Por ahora Brisa no firma en Windows. Los pasos de SignPath siguen en el workflow, apagados hasta que exista la variable `SIGNPATH_ORGANIZATION_ID`, y sirven también con un plan pago de SignPath. Otras opciones evaluadas: el certificado Open Source de Certum (€69, tarjeta física, se firma en local) y Azure Artifact Signing (en la nube, de pago mensual). (S + costo o nueva solicitud)
 
 ## 6. Funciones nuevas: prioridad media
@@ -118,7 +118,7 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 2. Búsqueda con regex, modos 2031 y 2026, barra de desplazamiento con marcas. Hecho, en la 1.1.0.
 3. Encabezado de comando fijo y modo hints. Hecho.
 4. Grafemas, box-drawing y ligaduras. Hecho.
-5. Distribución (Homebrew, winget, Scoop). Hecho; falta enviar winget. La firma de Windows está lista en CI y espera la solicitud a SignPath.
+5. Distribución (Homebrew, winget, Scoop). Hecho; falta enviar la 1.2.1 a winget. La firma de Windows está lista en CI y espera la solicitud a SignPath.
 6. Gráficos kitty. Hecho, con animaciones y borrado por posición.
 
 ## Lo que Brisa ya hace mejor que la mayoría
