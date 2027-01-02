@@ -42,7 +42,7 @@ Nada se probó en Windows ni en un escritorio Linux reales. Las rutas son relati
 - [x] ★ **Redibuja sin parar mientras corre un comando.** `about_to_wait` pide un cuadro en cada vuelta, así que el límite de 120 ms nunca se aplica. En macOS hace falta tener dos pestañas; en Windows y Linux basta una. Con la ventana tapada nada frena el bucle. `src/app/mod.rs:629`. **Código;** la revisión midió 100 % de un núcleo con un programa mínimo que usa la misma lógica. (S)
 - [x] ★ **Cambiar de pestaña con salida corriendo deja un bucle de redibujado.** Los plazos pendientes de un panel oculto (marcas, salida sincronizada, campana visual) solo se limpian al dibujarlo. `src/app/mod.rs:620`, `src/scrollbar.rs:72`. **Reproducido:** el plazo queda vencido para siempre. (S)
 - [ ] **Redimensionar es caro.** Cada paso convierte todo el historial, aunque solo cambie la altura. La revisión midió de 7 a 23 ms por paso con 10 000 líneas, y hasta 420 ms y 2,4 GB con 100 000, el máximo de Ajustes. `src/emulator/vt/resize.rs:347`. **Reportado.** (S si solo cambia la altura, M el resto)
-- [ ] **Demasiados reportes de ratón.** Una muesca de la rueda manda tres reportes, así que vim avanza 9 líneas en vez de 3. `src/app/pointer.rs:532`. **Código.** (S)
+- [x] **Demasiados reportes de ratón.** Arreglado en la 1.3.0. Una muesca de la rueda manda tres reportes, así que vim avanza 9 líneas en vez de 3. `src/app/pointer.rs:532`. **Código.** (S)
 
 ## 3. Shell
 
@@ -57,7 +57,7 @@ Nada se probó en Windows ni en un escritorio Linux reales. Las rutas son relati
 - [ ] **Con teclas vi,** Cmd+← y otros atajos insertan caracteres de control, y Retroceso ignora la selección. `src/keymap.rs:273`, `resources/zsh/selection.zsh:115`. **Reportado.** (S)
 - [ ] **`omz reload` o un alias de `exec zsh` quitan la integración.** `resources/zsh/brisa.zsh:48`. **Reportado.** (S–M)
 - [ ] **En bash 3.2, `${PIPESTATUS[@]}` siempre da 0.** `resources/shell/brisa.bash:502`. **Reportado.** (M)
-- [ ] **"Copiar la última salida" incluye líneas del propio comando** cuando tiene varias. `src/blocks.rs:118`. **Reportado.** (M)
+- [x] **"Copiar la última salida" incluye líneas del propio comando** (arreglado en la 1.3.0) cuando tiene varias. `src/blocks.rs:118`. **Reportado.** (M)
 - [ ] **PowerShell:** revisar si repetir el mismo comando deja el segundo sin bloque ni estado. Es una sospecha, sin probar.
 
 ## 4. Windows y Linux
@@ -76,11 +76,11 @@ Nada se probó en Windows ni en un escritorio Linux reales. Las rutas son relati
 ## 5. Interfaz
 
 - [x] ★ **Los diálogos de Pegar, Ejecutar y Abrir enlace no se aceptan con el teclado.** Enter y Escape cancelan, y Tab y las flechas no hacen nada. Pegar dos líneas obliga a usar el ratón, también en programas que activan el pegado entre corchetes. `src/app/typing.rs:454`. **Código.** (S)
-- [ ] **La entrada atraviesa los menús abiertos.** En Windows y Linux, pegar en la búsqueda o en la paleta pega en el shell. La rueda sobre un menú mueve la terminal de atrás. Los campos de Ajustes no aceptan pegar. `src/app/typing.rs:522`, `src/app/pointer.rs:494`, `src/app/preferences.rs:352`. **Código** para el pegado, **reportado** para el resto. (S)
+- [ ] **La entrada atraviesa los menús abiertos.** El pegado en la búsqueda y en la paleta se arregló en la 1.3.0; faltan la rueda y los campos de Ajustes. En Windows y Linux, pegar en la búsqueda o en la paleta pega en el shell. La rueda sobre un menú mueve la terminal de atrás. Los campos de Ajustes no aceptan pegar. `src/app/typing.rs:522`, `src/app/pointer.rs:494`, `src/app/preferences.rs:352`. **Código** para el pegado, **reportado** para el resto. (S)
 - [x] **"Reiniciar ahora" no avisa si hay un comando corriendo** (arreglado en la 1.3.0), aunque el README dice que Brisa pregunta. `src/app/updating.rs:172`. **Código.** (S)
 - [x] **La búsqueda diaria de actualizaciones solo ocurre al abrir la app.** Arreglado en la 1.3.0. Quien la deja abierta no se entera. `src/app/mod.rs:295`. **Código.** (S)
 - [ ] **Los permisos de macOS salen siempre en español.** `scripts/build-app.sh:80`. **Código.** (S)
-- [ ] **Paneles ampliados:** los ocultos siguen recibiendo clics en su barra, y pasar al siguiente panel no lo redimensiona. `src/window.rs:340`, `src/app/tabs.rs:443`. **Código** para lo primero, **reportado** para lo segundo. (S)
+- [x] **Paneles ampliados** (arreglado en la 1.3.0): los ocultos siguen recibiendo clics en su barra, y pasar al siguiente panel no lo redimensiona. `src/window.rs:340`, `src/app/tabs.rs:443`. **Código** para lo primero, **reportado** para lo segundo. (S)
 - [ ] **Soltar un archivo puede ir al panel equivocado.** `src/app/mod.rs:520`. **Reportado.** (S)
 
 ## 6. GPU

@@ -51,6 +51,7 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 - [ ] Encabezado fijo, quick select y glifos propios de box-drawing en Windows y Linux, con escala 1x y 2x. En macOS se vieron bien en la build de desarrollo.
 - [ ] Gráficos kitty con yazi, ranger, `kitten icat` (también con un GIF animado), `chafa -f kitty`, `timg` y fzf. El demo propio se vio bien en macOS (2x) y Linux (1x, Xvfb con GL); con Vulkan por software (lavapipe) en Xvfb la ventana quedó negra.
 - [ ] Intercambiar e igualar paneles con el teclado en Windows y Linux (en macOS se probó en la app).
+- [ ] De la 1.3.0, en Windows y Linux: pegar en la paleta y en la búsqueda, seleccionar arrastrando fuera del panel, las marcas de estado en las pestañas y abrir la última salida en el editor.
 - [x] `brew install --cask kevinarce98/brisa/brisa` desde `main` (con `brew trust`) y `scoop install brisa/brisa` en Windows: instalan, enlazan `brisa` y Scoop crea el atajo del menú Inicio.
 - [ ] Emoji con VS16 en modo 2027: la celda ya mide 2, pero ❤️ se dibuja con el corazón de texto porque la fuente de respaldo no respeta VS16. Ver si cosmic-text puede elegir la fuente de emoji en ese caso.
 
@@ -80,27 +81,47 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 
 - [ ] **Modo vi / copia:** seleccionar y copiar solo con el teclado. (M)
 - [ ] **Sixel.** (M)
-- [ ] **modifyOtherKeys.** (S)
-- [ ] **Consultas de capacidades:** XTVERSION, XTGETTCAP, DA3 y DECRQSS. (S)
+- [x] **modifyOtherKeys.** Hecho en la 1.3.0, niveles 1 y 2. Comprobado con Vim 9.1; falta probarlo dentro de tmux.
+- [x] **Consultas de capacidades:** XTVERSION, XTGETTCAP y DECRQSS. Hecho en la 1.3.0. Las respuestas nunca repiten lo que envió el programa. Falta DA3, y probar Neovim (subrayado curvo, color y portapapeles por ssh).
 - [ ] **Terminfo propio** (`xterm-brisa`) que anuncie undercurl, truecolor y salida sincronizada, y que se envíe por ssh. Mantener `xterm-256color` como respaldo. (S–M)
 - [ ] **Integración ssh:** prompt, bloques y carpeta actual en el servidor remoto. (M)
 - [ ] **Otros modos:** 2048 (redimensión en banda), ratón 1016 (coordenadas en píxeles), pantalla alterna 47 y 1047, DECSTR, DECSLRM, overline y blink. (S cada uno)
-- [ ] **Atenuar los paneles sin foco.** (S)
+- [x] **Atenuar los paneles sin foco.** Ya existía (`dim_unfocused`, 28 %), sin ajuste para cambiarlo.
 - [ ] **Mover paneles y pestañas entre ventanas** arrastrando. (M)
 - [ ] **Espacios de trabajo con nombre** y layouts guardados por proyecto. (M)
 - [ ] **Atajos encadenados o tecla líder**, al estilo tmux. (M)
-- [ ] **Atajo que envía texto o una secuencia de escape** arbitraria (verificar si ya cubre `snippet:`). (S)
+- [x] **Atajo que envía texto o una secuencia de escape.** Ya existía como `send:`; documentado en la 1.3.0.
 - [ ] **CLI más amplia:** enviar texto a un panel, leer su salida y listar paneles, útil para scripts y agentes. (M)
-- [ ] **Abrir el scrollback o la última salida en el editor o pager.** (S)
+- [x] **Abrir la última salida en el editor.** Hecho en la 1.3.0 (`open_last_output`). Falta el scrollback entero.
 - [ ] **Guardar la sesión en un archivo y exportar a HTML o ANSI.** (S)
 - [ ] **Snippets con parámetros**, que piden valores antes de ejecutarse. (S)
-- [ ] **Estado de agentes en las pestañas**, como iTerm2 3.7 y el OSC 7501 de Ghostty. (S)
+- [x] **Estado de agentes en las pestañas** (OSC 7501, revisión 0.4). Hecho en la 1.3.0 en `src/program_status.rs`. Avisa solo cuando un programa empieza a esperar. Falta verlo con Claude Code 2.1.295 o posterior.
+- [x] **Reabrir la pestaña cerrada.** Hecho en la 1.3.0 (`src/app/closed_tabs.rs`).
 - [ ] **Más temas incluidos** y **contraste mínimo**. (S)
 - [ ] **Builds ARM64** para Windows y Linux. (S–M)
 - [ ] **Paquetes Linux:** .deb, .rpm, AppImage, Flatpak y AUR. (M)
 - [ ] **Integración con nushell** y paridad completa en fish (sugerencias, resaltado, prompt). (M)
 - [ ] **Render por software sin GPU** (máquinas virtuales, escritorio remoto): verificar qué pasa hoy y añadir respaldo. (S–M)
 - [ ] **Confirmar enlaces OSC 8 cuyo texto no coincide con el destino**, y avisar de dominios con caracteres engañosos. (S)
+
+### Defectos encontrados el 1 de enero de 2027, sin arreglar
+
+Salieron de leer el código; confírmalos antes de tocarlos.
+
+- [ ] En PowerShell, repetir el mismo comando quizá deja el segundo sin bloque ni estado, porque PSReadLine no llama a `AddToHistoryHandler` con una línea repetida. (S–M)
+- [ ] En Windows y Linux, cerrar la última ventana normal cierra la terminal rápida sin preguntar, aunque tenga un comando corriendo. (S)
+- [ ] El aviso de una terminal rápida oculta la muestra fuera de la pantalla (`reveal_pane` no llama a `show_quick`). (S)
+- [ ] La coincidencia actual de la búsqueda se corre mientras llega salida. (S–M)
+- [ ] Shift+Inicio, Fin, RePág y AvPág no llegan a los programas de pantalla completa. (S)
+- [ ] En Linux no hay selección primaria ni pegado con el botón central. (S–M)
+- [ ] El movimiento del ratón se informa aunque no cambie de celda. (S)
+- [ ] Un snippet que no se puede ejecutar no avisa, y no respeta "Escribir en todos los paneles". (S)
+- [ ] Limpiar la pantalla no libera las imágenes. (S–M)
+- [ ] `OSC 4` con 8 colores o más se descarta entera. (S)
+- [ ] La paleta usa el historial del primer shell que encuentra, no el del shell en uso. (S)
+- [ ] El primer arranque escribe todos los valores por defecto en `config.json`, así que cambiarlos después no llega a quien ya usa Brisa. (S + migración)
+- [ ] En zsh, Brisa pisa `menu`, `matcher-list`, `list-colors` y el formato de las descripciones que ponga `.zshrc`. (S)
+- [ ] Un `session.json` ilegible se descarta y se reemplaza a los 2 segundos; guardar una copia. (S)
 
 ## 7. Funciones nuevas: prioridad baja
 

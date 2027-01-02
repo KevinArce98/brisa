@@ -92,14 +92,17 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 - Salida sincronizada (modo 2026): los programas que dibujan una pantalla en varios pasos la muestran solo cuando está completa.
 - Agrupación de grafemas (modo 2027) para los programas que la activan: las secuencias de emoji, las banderas y los keycaps ocupan su ancho real. `grapheme_clustering` la activa en todas las terminales desde el inicio.
 - Imágenes con el protocolo de gráficos de kitty, para yazi, ranger, las vistas previas de fzf, `kitten icat`, `chafa -f kitty`, `timg` y plugins de Neovim: PNG o píxeles sin comprimir, enviados en línea, desde un archivo, un archivo temporal o memoria compartida, comprimidos o no, colocados en el cursor o con marcadores Unicode, y animados. En Windows, Brisa trae el ConPTY de Microsoft (`conpty.dll` y `OpenConsole.exe`) junto a `brisa.exe`, porque el que viene con Windows descarta estas secuencias.
-- Cmd+Shift+C copia la última salida y Cmd+Shift+E repite el último comando.
+- Cmd+Shift+C copia la última salida y Cmd+Shift+E repite el último comando. "Abrir salida del último comando en el editor", en la paleta de comandos, la abre en tu editor.
 - Clic derecho sobre un comando para copiarlo, repetirlo, o copiar o seleccionar su salida.
 - Aviso cuando termina un comando largo, y avisos que envían los programas con OSC 9 y OSC 777. Al hacer clic en uno vas a su panel.
 - El progreso que informan los programas con OSC 9;4 se ve en la pestaña y en el ícono del Dock.
+- Los programas que informan su estado (OSC 7501), como Claude Code, marcan su pestaña: `?` mientras te esperan, `✓` cuando terminaron y `!` cuando fallaron. Brisa te avisa cuando uno empieza a esperarte y no lo estás viendo.
+- Los programas pueden preguntar qué admite Brisa (XTVERSION, DECRQSS, XTGETTCAP) y distinguir teclas como Shift+Enter (modifyOtherKeys y el protocolo de teclado de kitty).
 
 ### Pestañas, paneles y sesiones
 
 - Pestañas, ventanas y paneles divididos (Cmd+D, Cmd+Shift+D). Salta entre paneles con Opción+Cmd+flechas y maximiza uno con Cmd+Shift+Retorno.
+- Cmd+Shift+T reabre la última pestaña cerrada con sus carpetas, texto y divisiones. En Windows y Linux está en la paleta de comandos (`reopen_tab` en `keys`).
 - Organiza los paneles con el teclado: Ctrl+Cmd+flechas mueve la división, Ctrl+Opción+Cmd+flechas intercambia el panel con su vecino y Ctrl+Cmd+= deja todos los paneles de la pestaña del mismo tamaño. En Windows y Linux, Ctrl+Alt+Shift+flechas mueve la división y Ctrl+Alt+= iguala los tamaños; intercambiar no tiene atajo por defecto y está en la paleta de comandos (`swap_pane_left`, `swap_pane_right`, `swap_pane_up`, `swap_pane_down` en `keybindings`).
 - Escribe en todos los paneles de una pestaña a la vez con Opción+Cmd+I; esos paneles llevan un borde amarillo.
 - El título de la pestaña sigue al que pone el programa, como `ssh`, `vim` o `htop`. Se marcan los comandos en ejecución, los fallos y las campanas en pestañas de fondo.
@@ -123,7 +126,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 - Importa temas de iTerm2 (`.itermcolors`), Ghostty, base16 y Brisa; se guardan en `~/.config/brisa/themes/`.
 - Ajustes (Cmd+,) para tema y todos sus colores, fuente, cursor, opacidad, margen, pestañas, idioma de la interfaz (uno de nueve, que también siguen los mensajes de la shell), línea de comando, terminal rápida, campana, avisos, atajos y snippets. Todo se guarda en `~/.config/brisa/config.json` (`%APPDATA%\Brisa\config.json` en Windows), que se recarga solo al editarlo y avisa de los errores.
 - Los perfiles dan a una pestaña su propio tema, fuente, tamaño de texto, comando inicial y carpeta, elegidos desde la paleta o al entrar en una carpeta.
-- Los snippets son comandos guardados que lanzas desde la paleta o con un atajo.
+- Los snippets son comandos guardados que lanzas desde la paleta o con un atajo. Un atajo también puede enviar texto o una secuencia de escape al programa, como `"ctrl+cmd+l": "send:\\x0c"`, con `\\e`, `\\n`, `\\r`, `\\t` y `\\xNN`.
 - Opción como Meta en macOS, copiar al seleccionar y estilo de campana.
 - Brisa dibuja los caracteres de cajas, bloques y Powerline a la medida de la celda, así las líneas y los segmentos del prompt se unen con cualquier fuente. Las ligaduras se apagan en Ajustes, y `font.features` activa o desactiva funciones OpenType como `ss01`.
 
@@ -131,7 +134,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 
 - Ningún programa lee el portapapeles (OSC 52) salvo que lo permitas con `clipboard_read`.
 - Entrada de teclado segura en el menú de la app en macOS.
-- Confirmación al pegar varias líneas, `sudo` o `rm`.
+- Confirmación al pegar `sudo`, `rm`, caracteres de control, o varias líneas en un programa que las ejecutaría una por una.
 - Los enlaces con esquemas que no son web, correo o archivos preguntan antes de abrirse.
 
 ### Otras apps y scripts

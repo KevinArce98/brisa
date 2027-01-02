@@ -4,16 +4,32 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.3.0] - 2027-01-01
+
+Brisa 1.3 shows on each tab whether a program is working, waiting for you or done, reopens closed tabs and opens the output of a command in your editor. It also fixes two security problems, keeps the text of your panes after a crash, and corrects the `brisa` command, `z` and the update checks.
+
 ### Added
 
+- Program status on the tab (OSC 7501, the Program Status Protocol), which coding agents such as Claude Code send. A tab shows `?` while a program waits for you, `✓` when it finished something you have not seen and `!` when it failed. A program at rest no longer shows the moving mark of a busy tab. If a program starts waiting while you are not looking at it, Brisa notifies you with its message; the "Show notifications sent by programs" setting turns that off. Screen readers announce it too.
+- Reopen Closed Tab (Cmd+Shift+T on macOS, and in the Shell menu and the command palette everywhere). The tab comes back in its place with its folders, text, splits, name and color. Its programs do not. Brisa remembers the last 10 tabs, in memory only.
+- Open Last Command Output in Editor, in the Edit menu and the command palette (`open_last_output` in `keys`). It uses the editor chosen in Settings. The file is private and is deleted after a day.
+- Programs can ask for Brisa's version (XTVERSION), for the current style, cursor shape and scrolling region (DECRQSS) and for what it supports (XTGETTCAP): true color, styled and colored underlines and the clipboard. The answers never repeat what the program sent.
+- modifyOtherKeys, levels 1 and 2, which tells programs such as Vim keys like Shift+Enter, Ctrl+Tab or Ctrl+I from the plain ones. In tmux, add `set -s extended-keys on` and `set -as terminal-features 'xterm*:extkeys'` to its configuration.
 - When Brisa stops with an error, it writes what happened to `crash.log` in its data folder (`~/Library/Application Support/Brisa` on macOS, `%APPDATA%\Brisa` on Windows, `~/.local/share/Brisa` on Linux), so you can attach it to a bug report. The file stays on your computer and leaves out the text of the terminal.
 
 ### Changed
 
+- Pasting several lines no longer asks first when the program brackets pastes, as zsh, bash 5.1 or later and Claude Code do, because the line breaks run nothing there. Text with `sudo`, a deletion with `rm` or control characters still asks.
+- Each pane has its own limit of one notification every 3 seconds. Before, all of them shared it, so a notification could hide the one from another pane.
 - The text of every pane is saved once a minute while it changes, not only when Brisa closes. After a crash, a forced quit or a restart of the computer, you lose at most the last minute. Turning off session restore in Settings now also deletes the saved text.
 
 ### Fixed
 
+- Dragging a selection past the top or the bottom of a pane scrolls it, so you can select more than one screen.
+- In programs that read the mouse, such as vim or htop, a notch of the wheel sends one report instead of three.
+- With a pane zoomed, moving to the next one gives it the whole tab. Before, it kept its old size in a corner, and a click where the scrollbar of a hidden pane had been scrolled that pane.
+- On Windows and Linux, pasting into the command palette or the search bar types there. Before, the text went to the shell or was lost.
+- Copy, Select and Open Last Command Output leave out the lines of a command that spans several, such as a loop or a here document.
 - `brisa run` and `brisa ssh` keep the arguments as you wrote them. Before, `brisa run git commit -m "my message"` lost the quotes, and `brisa ssh host -p 2222` ignored everything after the host. A single argument still runs as a whole command line, as in `brisa run "make && make test"`.
 - `z` no longer forgets your most used folders. Once the list had 400 folders, each new one pushed out the one added first, even if you had just visited it. Now it drops the folder you have gone longest without visiting.
 - **Restart Now** in the update banner asks before stopping running commands, as closing Brisa does.
