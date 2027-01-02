@@ -38,6 +38,7 @@ impl App {
             Ok(window) => Arc::new(window),
             Err(error) => {
                 eprintln!("brisa: cannot open a window: {error}");
+                crate::crash::record(&format!("cannot open a window: {error}"));
                 return None;
             }
         };
@@ -70,6 +71,7 @@ impl App {
                     Ok(gpu) => self.gpu = Some(gpu),
                     Err(error) => {
                         eprintln!("brisa: {error}");
+                        crate::crash::record(&error);
                         event_loop.exit();
                         return None;
                     }
@@ -81,6 +83,7 @@ impl App {
             Ok(surface) => surface,
             Err(error) => {
                 eprintln!("brisa: cannot draw in the window: {error}");
+                crate::crash::record(&format!("cannot draw in the window: {error}"));
                 if self.windows.is_empty() {
                     event_loop.exit();
                 }
