@@ -1,10 +1,12 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::emulator::{Point, Screen};
+use crate::blocks::Block;
+use crate::emulator::{Emulator, Point, Screen};
 use crate::i18n::Language;
 use crate::layout::{Axis, Node, PaneId};
 use crate::saved_screen::{FORMAT_VERSION, Replay, SavedScreen, restored_note};
@@ -140,20 +142,17 @@ pub(crate) fn write_private_atomically(path: &Path, bytes: &[u8]) -> std::io::Re
     Ok(())
 }
 
-pub fn store(session: &Session) -> std::io::Result<()> {
-    let path = session_path().ok_or_else(|| std::io::Error::other("no data folder"))?;
-    if let Some(parent) = path.parent() {
-        create_private_directory(parent)?;
-    }
+fn store_in(directory: &Path, session: &Session) -> std::io::Result<()> {
+    create_private_directory(directory)?;
     let text = serde_json::to_string(session).map_err(std::io::Error::other)?;
-    write_private_atomically(&path, text.as_bytes())
+    write_private_atomically(&directory.join("session.json"), text.as_bytes())
 }
 
 pub fn valid_scrollback_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|character| character.is_ascii_hexdigit() || character == '-')
 }
 
-pub fn referenced_scrollback(session: &Session) -> HashSet<String> {
+fn referenced_scrollback(session: &Session) -> HashSet<String> {
     fn collect(node: &LayoutNode, ids: &mut HashSet<String>) {
         match node {
             LayoutNode::Pane { scrollback, .. } => ids.extend(scrollback.iter().cloned()),
@@ -165,9 +164,9 @@ pub fn referenced_scrollback(session: &Session) -> HashSet<String> {
     ids
 }
 
-pub fn remove_unreferenced_scrollback(referenced: &HashSet<String>) {
+pub fn remove_saved_text() {
     let Some(directory) = scrollback_directory() else { return };
-    remove_unreferenced_in(&directory, referenced);
+    remove_unreferenced_in(&directory, &HashSet::new());
 }
 
 fn remove_unreferenced_in(directory: &Path, referenced: &HashSet<String>) {
@@ -186,22 +185,87 @@ fn remove_unreferenced_in(directory: &Path, referenced: &HashSet<String>) {
     }
 }
 
-pub fn write_scrollback(id: &str, screen: &SavedScreen) -> bool {
-    let Some(directory) = scrollback_directory() else { return false };
-    write_scrollback_in(&directory, id, screen)
+fn write_scrollback_in(directory: &Path, id: &str, json: &[u8]) -> bool {
+    valid_scrollback_id(id)
+        && create_private_directory(directory).is_ok()
+        && write_private_atomically(&directory.join(format!("{id}.json")), json).is_ok()
 }
 
-fn write_scrollback_in(directory: &Path, id: &str, screen: &SavedScreen) -> bool {
-    if !valid_scrollback_id(id) || create_private_directory(directory).is_err() {
-        return false;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scrollback {
+    pub file: String,
+    pub fingerprint: Option<u64>,
+}
+
+pub struct PaneText {
+    pub pane: PaneId,
+    pub term: Emulator,
+    pub blocks: BTreeMap<u64, Block>,
+    pub new_file: String,
+    pub previous: Option<Scrollback>,
+}
+
+// A session about to be written. Its panes point at the new files of `texts`, and
+// writing it replaces the ones that did not change or could not be saved.
+pub struct PendingSession {
+    pub session: Session,
+    pub texts: Vec<PaneText>,
+}
+
+pub type WrittenTexts = HashMap<PaneId, Option<Scrollback>>;
+
+impl PendingSession {
+    pub fn write(self) -> std::io::Result<WrittenTexts> {
+        self.write_in(&data_directory().ok_or_else(|| std::io::Error::other("no data folder"))?)
     }
-    let Ok(json) = serde_json::to_vec(screen) else { return false };
-    write_private_atomically(&directory.join(format!("{id}.json")), &json).is_ok()
+
+    fn write_in(mut self, directory: &Path) -> std::io::Result<WrittenTexts> {
+        let scrollback = directory.join("scrollback");
+        let mut written = WrittenTexts::new();
+        let mut files: HashMap<String, Option<String>> = HashMap::new();
+        for PaneText { pane, term, blocks, new_file, previous } in self.texts {
+            let screen = crate::saved_screen::capture(&term.lock(), &blocks);
+            let saved = screen.and_then(|screen| {
+                let Ok(json) = serde_json::to_vec(&screen) else { return previous };
+                let mut hasher = std::hash::DefaultHasher::new();
+                json.hash(&mut hasher);
+                let fingerprint = Some(hasher.finish());
+                if previous.as_ref().is_some_and(|previous| previous.fingerprint == fingerprint)
+                    || !write_scrollback_in(&scrollback, &new_file, &json)
+                {
+                    return previous;
+                }
+                Some(Scrollback { file: new_file.clone(), fingerprint })
+            });
+            files.insert(new_file, saved.as_ref().map(|saved| saved.file.clone()));
+            written.insert(pane, saved);
+        }
+        self.session.windows.iter_mut().flat_map(|window| &mut window.tabs).for_each(|tab| replace_files(tab, &files));
+        if let Err(error) = store_in(directory, &self.session) {
+            for file in files.keys() {
+                let _ = std::fs::remove_file(scrollback.join(format!("{file}.json")));
+            }
+            return Err(error);
+        }
+        remove_unreferenced_in(&scrollback, &referenced_scrollback(&self.session));
+        Ok(written)
+    }
+}
+
+fn replace_files(node: &mut LayoutNode, files: &HashMap<String, Option<String>>) {
+    match node {
+        LayoutNode::Pane { scrollback, .. } => {
+            if let Some(file) = scrollback.as_ref().and_then(|file| files.get(file)) {
+                *scrollback = file.clone();
+            }
+        }
+        LayoutNode::Split { children, .. } => children.iter_mut().for_each(|child| replace_files(child, files)),
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct SessionMemory {
-    pub scrollback: HashMap<PaneId, String>,
+    pub scrollback: HashMap<PaneId, Scrollback>,
     kept_when_last_window_closed: bool,
     has_stored_windows: bool,
     shown_frames: HashMap<u64, Frame>,
@@ -418,9 +482,10 @@ mod tests {
     #[test]
     fn scrollback_files_round_trip_privately_and_unreferenced_ones_are_removed() {
         let directory = test_directory("files").join("scrollback");
-        assert!(write_scrollback_in(&directory, "aa11", &one_line_screen("kept")));
-        assert!(write_scrollback_in(&directory, "bb22", &one_line_screen("dropped")));
-        assert!(!write_scrollback_in(&directory, "../escape", &one_line_screen("no")));
+        let json = |text: &str| serde_json::to_vec(&one_line_screen(text)).unwrap();
+        assert!(write_scrollback_in(&directory, "aa11", &json("kept")));
+        assert!(write_scrollback_in(&directory, "bb22", &json("dropped")));
+        assert!(!write_scrollback_in(&directory, "../escape", &json("no")));
         std::fs::write(directory.join("cc33.txt"), "legacy text").unwrap();
         std::fs::write(directory.join("aa11.json.tmp"), "half written").unwrap();
         let Some(SavedText::Screen(screen)) = read_scrollback_in(&directory, "aa11") else { panic!() };
@@ -440,6 +505,56 @@ mod tests {
         assert_eq!(left, ["aa11.json", "cc33.txt"]);
         assert!(matches!(read_scrollback_in(&directory, "cc33"), Some(SavedText::Plain(text)) if text == "legacy text"));
         let _ = std::fs::remove_dir_all(directory.parent().unwrap());
+    }
+
+    #[test]
+    fn saving_again_writes_only_the_text_that_changed() {
+        let directory = test_directory("again");
+        let (first, second) = (Emulator::headless(20, 4), Emulator::headless(20, 4));
+        first.feed(b"first pane");
+        second.feed(b"second pane");
+        let save = |names: [&str; 2], known: &WrittenTexts| {
+            let pane = |file: &str| LayoutNode::Pane { directory: None, font_size: None, scrollback: Some(file.into()) };
+            let tab = LayoutNode::Split { side_by_side: true, children: names.map(pane).into(), ratios: None };
+            let window = SessionWindow {
+                frame: String::new(),
+                tabs: vec![tab],
+                selected_tab: 0,
+                tab_names: None,
+                tab_colors: None,
+                tab_profiles: None,
+            };
+            let texts = [(1, &first), (2, &second)].into_iter().zip(names).map(|((pane, term), name)| PaneText {
+                pane,
+                term: term.clone(),
+                blocks: BTreeMap::new(),
+                new_file: name.to_string(),
+                previous: known.get(&pane).cloned().flatten(),
+            });
+            PendingSession { session: Session { windows: vec![window] }, texts: texts.collect() }.write_in(&directory).unwrap()
+        };
+        let stored = || -> Vec<String> {
+            let session: Session = serde_json::from_str(&std::fs::read_to_string(directory.join("session.json")).unwrap()).unwrap();
+            let mut files: Vec<String> = referenced_scrollback(&session).into_iter().collect();
+            files.sort();
+            let mut on_disk: Vec<String> = std::fs::read_dir(directory.join("scrollback"))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap().replace(".json", ""))
+                .collect();
+            on_disk.sort();
+            assert_eq!(files, on_disk);
+            files
+        };
+        let written = save(["a1", "b1"], &WrittenTexts::new());
+        assert_eq!(stored(), ["a1", "b1"]);
+        first.feed(b" with more text");
+        let written = save(["a2", "b2"], &written);
+        assert_eq!(stored(), ["a2", "b1"]);
+        second.feed(b"\x1bc");
+        let written = save(["a3", "b3"], &written);
+        assert_eq!(stored(), ["a2"]);
+        assert_eq!(written[&2], None);
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

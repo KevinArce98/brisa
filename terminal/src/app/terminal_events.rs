@@ -42,10 +42,12 @@ impl App {
         let Some(pane) = window.panes.get_mut(&pane_id) else { return };
         match event {
             TermEvent::Wakeup | TermEvent::CursorBlinkingChange => {
+                pane.unsaved_text = true;
                 if visible {
                     handle.request_redraw();
                     window.access_dirty = true;
                 }
+                self.text_changed();
             }
             TermEvent::Title(title) => {
                 pane.title = title;

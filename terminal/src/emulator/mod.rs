@@ -741,10 +741,12 @@ impl Parser {
     }
 }
 
+#[derive(Clone)]
 pub struct Emulator {
     backend: Backend,
 }
 
+#[derive(Clone)]
 enum Backend {
     #[cfg(test)]
     Alacritty {

@@ -25,6 +25,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{CursorIcon, Theme as WindowTheme, UserAttentionType, Window, WindowId, WindowLevel};
 
+use self::persistence::TextToSave;
 use crate::blocks;
 use crate::config::{Config, QuickPosition};
 use crate::emulator::{self, Event as TermEvent, Mode, Point, Scroll, SelectionKind, Side};
@@ -62,6 +63,7 @@ const MULTI_CLICK: Duration = Duration::from_millis(400);
 const PROMPT_WAIT: Duration = Duration::from_secs(3);
 const RESIZE_STEP: f32 = 0.05;
 const SESSION_DELAY: Duration = Duration::from_secs(2);
+const TEXT_DELAY: Duration = Duration::from_secs(60);
 const PROGRESS_TIMEOUT: Duration = Duration::from_secs(15);
 const ACTIVITY_FRAME: Duration = Duration::from_millis(120);
 const ANIMATION_FRAME_MINIMUM: Duration = Duration::from_millis(10);
@@ -178,6 +180,8 @@ pub struct App {
     relaunch: bool,
     memory: update::Memory,
     session_due: Option<Instant>,
+    text_due: Option<Instant>,
+    session_writer: Option<std::thread::JoinHandle<std::io::Result<session::WrittenTexts>>>,
     session_memory: crate::session::SessionMemory,
     held_keys: HashMap<(WindowId, winit::keyboard::PhysicalKey), Vec<PaneId>>,
     search_options: crate::search::Options,
@@ -232,6 +236,8 @@ impl App {
             relaunch: false,
             memory: update::Memory::load(),
             session_due: None,
+            text_due: None,
+            session_writer: None,
             session_memory: crate::session::SessionMemory::default(),
             held_keys: HashMap::new(),
             search_options: crate::search::Options::default(),
@@ -327,7 +333,7 @@ impl ApplicationHandler<UserEvent> for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         #[cfg(not(target_os = "macos"))]
         crate::instance::forget();
-        self.save_session(true);
+        self.save_session(TextToSave::All);
         if let UpdateStatus::Ready(_, staged) = &self.update {
             update::install_on_exit(staged, self.relaunch);
         }
@@ -542,9 +548,14 @@ impl ApplicationHandler<UserEvent> for App {
         let mut wake: Option<Instant> = self.advance_motion(now);
         match self.session_due {
             Some(_) if self.windows.is_empty() => self.session_due = None,
-            Some(due) if due <= now => self.save_session(false),
+            Some(due) if due <= now => self.save_session(TextToSave::None),
             Some(due) => wake = Some(due),
             None => {}
+        }
+        match self.text_due {
+            Some(_) if self.windows.is_empty() => self.text_due = None,
+            Some(due) if due <= now => self.save_session(TextToSave::Changed),
+            due => wake = wake.into_iter().chain(due).min(),
         }
         if self.next_update_look.is_some_and(|due| due <= now) {
             self.check_for_updates_when_due();

@@ -53,6 +53,7 @@ pub struct Pane {
     pub marks: crate::scrollbar::Marks,
     pub header: Option<blocks::Header>,
     pub hints: Option<crate::hints::Hints>,
+    pub unsaved_text: bool,
 }
 
 const SYNCHRONIZED_UPDATE_LIMIT: Duration = Duration::from_millis(150);
@@ -158,6 +159,7 @@ impl Pane {
             marks: crate::scrollbar::Marks::default(),
             header: None,
             hints: None,
+            unsaved_text: false,
         }
     }
 
