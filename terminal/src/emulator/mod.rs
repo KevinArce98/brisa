@@ -214,6 +214,7 @@ pub struct Mode {
     pub utf8_mouse: bool,
     pub synchronized: bool,
     pub kitty_flags: u8,
+    pub modify_other_keys: u8,
 }
 
 impl Mode {
@@ -249,6 +250,7 @@ impl Mode {
             utf8_mouse: mode.contains(TermMode::UTF8_MOUSE),
             synchronized: false,
             kitty_flags: kitty.iter().filter(|(flag, _)| mode.contains(*flag)).fold(0, |flags, (_, bit)| flags | bit),
+            modify_other_keys: 0,
         }
     }
 }
@@ -294,6 +296,7 @@ pub struct Settings {
     pub cursor_shape: CursorShape,
     pub cursor_blinks: bool,
     pub clipboard_read: bool,
+    pub clipboard_write: bool,
     pub grapheme_clustering: bool,
 }
 
@@ -304,6 +307,7 @@ impl Default for Settings {
             cursor_shape: CursorShape::Block,
             cursor_blinks: false,
             clipboard_read: false,
+            clipboard_write: true,
             grapheme_clustering: false,
         }
     }

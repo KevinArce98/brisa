@@ -103,6 +103,42 @@ impl Style {
         self.underline_color = color.map_or(NO_COLOR, pack);
     }
 
+    // The style as SGR parameters, starting from a reset.
+    pub fn sgr_report(&self) -> String {
+        let mut parameters = vec!["0".to_string()];
+        for (flag, code) in [
+            (Self::BOLD, "1"),
+            (Self::DIM, "2"),
+            (Self::ITALIC, "3"),
+            (Self::UNDERLINE, "4"),
+            (Self::DOUBLE_UNDERLINE, "4:2"),
+            (Self::UNDERCURL, "4:3"),
+            (Self::DOTTED_UNDERLINE, "4:4"),
+            (Self::DASHED_UNDERLINE, "4:5"),
+            (Self::INVERSE, "7"),
+            (Self::HIDDEN, "8"),
+            (Self::STRIKEOUT, "9"),
+        ] {
+            if self.has(flag) {
+                parameters.push(code.to_string());
+            }
+        }
+        let extended = |code: u8, color: Color| match color {
+            Color::Rgb(rgb) => format!("{code}:2:{}:{}:{}", rgb.r, rgb.g, rgb.b),
+            Color::Indexed(index) => format!("{code}:5:{index}"),
+        };
+        for (packed, default, code) in [(self.foreground, Self::DEFAULT.foreground, 30), (self.background, Self::DEFAULT.background, 40)] {
+            match unpack(packed) {
+                _ if packed == default => {}
+                Color::Indexed(index @ 0..=7) => parameters.push((code + index).to_string()),
+                Color::Indexed(index @ 8..=15) => parameters.push((code + 60 + index - 8).to_string()),
+                color => parameters.push(extended(code as u8 + 8, color)),
+            }
+        }
+        parameters.extend(self.underline_color().map(|color| extended(58, color)));
+        parameters.join(";")
+    }
+
     pub fn has_default_colors(&self) -> bool {
         self.foreground == Style::DEFAULT.foreground && self.background == Style::DEFAULT.background
     }

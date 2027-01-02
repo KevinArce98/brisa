@@ -28,7 +28,7 @@ const PREFIXES: [&[u8]; 11] = [
 const SMALL_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 64 * 1024 * 1024;
 const INTERRUPTED: [i32; 4] = [130, 146, 147, 148];
-const RESET_KEYBOARD_MODES: &[u8] = b"\x1b[<99u";
+const RESET_KEYBOARD_MODES: &[u8] = b"\x1b[<99u\x1b[>4m";
 const KEYBOARD_STACK_LIMIT: usize = 64;
 const CSI_LIMIT: usize = 32;
 const UNREADABLE_IMAGE: &str = "Image not shown: damaged, too large or in an unsupported format";
@@ -771,7 +771,7 @@ mod tests {
     fn the_keyboard_protocol_is_reset_when_a_command_ends() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"\x1b[>5uout\x1b]133;D;0\x07"]);
-        assert_eq!(output, b"\x1b[>5uout\x1b]8;;\x07\x1b[<99u");
+        assert_eq!(output, b"\x1b[>5uout\x1b]8;;\x07\x1b[<99u\x1b[>4m");
         let output = run(&mut filter, &[&b"\x1b[>1u".repeat(KEYBOARD_STACK_LIMIT)]);
         assert_eq!(output, b"\x1b[>1u".repeat(KEYBOARD_STACK_LIMIT));
     }

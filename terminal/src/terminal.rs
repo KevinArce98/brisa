@@ -55,6 +55,7 @@ pub fn settings(config: &Config) -> Settings {
         cursor_shape,
         cursor_blinks: config.cursor_blinks,
         clipboard_read: config.clipboard_read,
+        clipboard_write: config.clipboard_write,
         grapheme_clustering: config.grapheme_clustering,
     }
 }
