@@ -30,7 +30,8 @@ export const ja: Dictionary = {
     chordTouch: 'キーをタップしてみてください。Brisaのコマンドパレットは、このページでも使えます。',
     legends: { cmd: 'command', shift: 'shift', p: 'パレット' },
     cta: 'Brisaをダウンロード',
-    ctaMeta: ['11 MB', 'macOS 13以降', 'Apple SiliconとIntelに対応', '無料・オープンソース'],
+    ctaMac: 'Apple SiliconとIntel',
+    ctaFree: '無料・オープンソース',
   },
   prompt: {
     title: '入力すれば、Brisaが先回り。',
@@ -195,7 +196,6 @@ export const ja: Dictionary = {
     version: 'バージョン {v}',
     requirements: ['macOS 13以降', 'Apple SiliconまたはIntel', 'zsh（bashとfishは追加機能が少なめ）'],
     otherPlatforms: 'WindowsやLinuxをお使いですか？Brisa {v}はこれらでも動作します。',
-    otherPlatformsCta: 'Windows版・Linux版をダウンロード',
     updatesTitle: 'あとは自動でアップデート。',
     updates: '0.5.2以降は、「アップデートを確認」を選ぶだけで、新しいバージョンのダウンロードとインストールまで行います。その前にチェックサムとAppleの署名を確認し、少しでも問題があれば、今のバージョンはそのまま残ります。再起動後は、タブとフォルダも元どおりに戻ります。',
     source: 'ターミナルは、あなたが入力するすべてを見ています。だからBrisaのコードは公開されています。コードを読み、ビルドし、ご自身で計測してください。',

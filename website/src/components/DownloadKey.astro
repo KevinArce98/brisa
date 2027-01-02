@@ -1,0 +1,76 @@
+---
+import Glyph from './Glyph.astro';
+import PlatformMark from './PlatformMark.astro';
+import type { Download } from '../config';
+import type { Dictionary } from '../i18n';
+
+interface Props {
+  t: Dictionary;
+  item: Download;
+}
+
+const { t, item } = Astro.props;
+const size = new Intl.NumberFormat(t.lang, { style: 'unit', unit: 'megabyte' }).format(item.sizeMB);
+const meta = [size, ...(item.details ?? [t.opening.ctaMac])];
+---
+
+<a class="key download" data-platform={item.id} href={item.url} data-astro-reload>
+  <PlatformMark name={item.id} />
+  <span class="download__text">
+    <span class="visually-hidden">{t.opening.cta}: </span>
+    <span class="download__name">
+      {item.name} {item.since && <span class="download__since mono">{item.since}</span>}
+    </span>
+    <span class="download__meta mono">
+      {meta.map((text) => <span>{text}</span>)}
+    </span>
+  </span>
+  <Glyph name="download" />
+</a>
+
+<style>
+  .download {
+    --depth: 0.45rem;
+    --key-r: 1.1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.8rem 1.15rem;
+  }
+
+  .download :global(.platform-mark) {
+    font-size: 1.85rem;
+  }
+
+  .download :global(.glyph) {
+    margin-left: auto;
+    font-size: 1.3rem;
+  }
+
+  .download__text {
+    display: grid;
+    gap: 0.4rem;
+  }
+
+  .download__name {
+    font-family: var(--display);
+    font-size: 1.3rem;
+    font-weight: 800;
+    font-stretch: 105%;
+    line-height: 1;
+  }
+
+  .download__since {
+    font-size: 0.82rem;
+    font-weight: 400;
+    font-stretch: 100%;
+  }
+
+  .download__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.7rem;
+    font-size: 0.78rem;
+    line-height: 1.2;
+  }
+</style>

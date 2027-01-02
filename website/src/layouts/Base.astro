@@ -54,7 +54,7 @@ const themeIds = JSON.stringify(themes.map((theme) => theme.id));
 ---
 
 <!doctype html>
-<html lang={t.lang}>
+<html lang={t.lang} data-os="macos">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -106,8 +106,17 @@ const themeIds = JSON.stringify(themes.map((theme) => theme.id));
           if (cursor) doc.documentElement.dataset.cursor = cursor;
         } catch {}
       };
-      applyStored(document);
-      document.addEventListener('astro:before-swap', (event) => applyStored(event.newDocument));
+      const applyPlatform = (doc) => {
+        const agent = navigator.userAgent;
+        if (/Windows NT/.test(agent)) doc.documentElement.dataset.os = 'windows';
+        else if (/Linux/.test(agent) && !/Android/.test(agent)) doc.documentElement.dataset.os = 'linux';
+      };
+      const prepare = (doc) => {
+        applyStored(doc);
+        applyPlatform(doc);
+      };
+      prepare(document);
+      document.addEventListener('astro:before-swap', (event) => prepare(event.newDocument));
     </script>
     <ClientRouter />
   </head>

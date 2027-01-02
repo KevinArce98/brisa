@@ -30,7 +30,8 @@ export const en: Dictionary = {
     chordTouch: 'Tap the keys. Brisa’s command palette works on this page too.',
     legends: { cmd: 'command', shift: 'shift', p: 'palette' },
     cta: 'Download Brisa',
-    ctaMeta: ['11 MB', 'macOS 13 or later', 'Apple Silicon and Intel', 'Free and open source'],
+    ctaMac: 'Apple Silicon and Intel',
+    ctaFree: 'Free and open source',
   },
   prompt: {
     title: 'Type. Brisa already knows where you’re going.',
@@ -195,7 +196,6 @@ export const en: Dictionary = {
     version: 'Version {v}',
     requirements: ['macOS 13 or later', 'Apple Silicon or Intel', 'zsh; bash and fish with fewer extras'],
     otherPlatforms: 'On Windows or Linux? Brisa {v} runs there too.',
-    otherPlatformsCta: 'Download for Windows or Linux',
     updatesTitle: 'Then it updates itself.',
     updates: 'From 0.5.2 on, Check for Updates downloads and installs the new version for you. It checks the checksum and Apple’s signature first; if anything is off, your version stays as it is. Your tabs and folders come back after the restart.',
     source: 'A terminal sees everything you type. That is why Brisa’s code is public: read it, build it and measure it yourself.',
