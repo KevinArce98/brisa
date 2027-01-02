@@ -74,11 +74,15 @@ fn is_bundle(path: &Path) -> bool {
 }
 
 pub fn is_network_path(path: &str) -> bool {
-    let mut characters = path.chars();
-    if !matches!((characters.next(), characters.next()), (Some('/' | '\\'), Some('/' | '\\'))) {
-        return false;
-    }
-    let rest = &path[2..];
+    let separator = ['/', '\\'];
+    // Windows reads \??\ as another way to write \\?\.
+    let rest = match path.strip_prefix(r"\?") {
+        Some(rest) if rest.starts_with(r"?\") => rest,
+        _ => match path.strip_prefix(separator).and_then(|rest| rest.strip_prefix(separator)) {
+            Some(rest) => rest,
+            None => return false,
+        },
+    };
     let Some(local) = rest.strip_prefix(['?', '.']).and_then(|rest| rest.strip_prefix(['/', '\\'])) else {
         return true;
     };
@@ -354,6 +358,9 @@ mod tests {
         assert!(!is_network_path(r"\\.\D:\x"));
         assert!(is_network_path(r"\\?\UNC\server\share"));
         assert!(is_network_path(r"\\.\pipe\x"));
+        assert!(is_network_path(r"\??\UNC\server\share"));
+        assert!(!is_network_path(r"\??\C:\Users\me\notes.md"));
+        assert!(!is_network_path(r"\?"));
     }
 
     #[test]
