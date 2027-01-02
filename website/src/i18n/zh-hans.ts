@@ -30,7 +30,8 @@ export const zhHans: Dictionary = {
     chordTouch: '轻点这些键。Brisa 的命令面板在本页同样可用。',
     legends: { cmd: 'command', shift: 'shift', p: '面板' },
     cta: '下载 Brisa',
-    ctaMeta: ['11 MB', 'macOS 13 或更高版本', 'Apple 芯片和 Intel 处理器', '免费且开源'],
+    ctaMac: 'Apple 芯片和 Intel 处理器',
+    ctaFree: '免费且开源',
   },
   prompt: {
     title: '只管输入，Brisa 知道你要去哪。',
@@ -195,7 +196,6 @@ export const zhHans: Dictionary = {
     version: '版本 {v}',
     requirements: ['macOS 13 或更高版本', 'Apple 芯片或 Intel 处理器', 'zsh；bash 和 fish 的附加功能较少'],
     otherPlatforms: '在用 Windows 或 Linux？Brisa {v} 同样可以运行。',
-    otherPlatformsCta: '下载 Windows 或 Linux 版',
     updatesTitle: '之后，它会自动更新。',
     updates: '从 0.5.2 起，“检查更新”会为你下载并安装新版本。安装前，它会先核对校验和与 Apple 签名；只要有任何异常，你的版本就保持原样。重新启动后，你的标签页和文件夹都会恢复。',
     source: '终端能看到你输入的一切。所以 Brisa 的代码是公开的：你可以亲自阅读、构建并测量它。',

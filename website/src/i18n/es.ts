@@ -28,7 +28,8 @@ export const es = {
     chordTouch: 'Toca las teclas. La paleta de comandos de Brisa también funciona en esta página.',
     legends: { cmd: 'comando', shift: 'mayús', p: 'paleta' },
     cta: 'Descargar Brisa',
-    ctaMeta: ['11 MB', 'macOS 13 o superior', 'Apple Silicon e Intel', 'Gratis y de código abierto'],
+    ctaMac: 'Apple Silicon e Intel',
+    ctaFree: 'Gratis y de código abierto',
   },
   prompt: {
     title: 'Escribe. Brisa ya sabe por dónde vas.',
@@ -193,7 +194,6 @@ export const es = {
     version: 'Versión {v}',
     requirements: ['macOS 13 o superior', 'Apple Silicon o Intel', 'zsh; bash y fish con menos extras'],
     otherPlatforms: '¿Usas Windows o Linux? Brisa {v} también funciona ahí.',
-    otherPlatformsCta: 'Descargar para Windows o Linux',
     updatesTitle: 'Y después se actualiza sola.',
     updates: 'Desde la 0.5.2, Buscar actualizaciones descarga e instala la versión nueva por ti. Antes comprueba el checksum y la firma de Apple; si algo no cuadra, tu versión se queda como está. Tus pestañas y carpetas vuelven al reiniciar.',
     source: 'Una terminal ve todo lo que escribes. Por eso el código de Brisa es público: léelo, compílalo y mídelo tú mismo.',

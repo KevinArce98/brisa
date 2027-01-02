@@ -176,7 +176,7 @@ The palette is the terminal's own: a near-black blue ground, cool paper ink, one
 - **Cursor Cyan** (`accent`): the app's cursor colour. Floods the one key in each chord that carries the action (P in the hero, D in the panes chord, the leading key of the benchmark row), draws the blinking caret after the headline, the focus ring, the skip link and the selected cursor-shape key.
 
 ### Secondary
-- **Prompt Mint** (`mint`, ANSI 2): the download key in both places it appears, the run key of the prompt section, and Brisa's own row in the benchmark (bar and figures).
+- **Prompt Mint** (`mint`, ANSI 2): the download key for the visitor's system in the hero, the closing download key, the run key of the prompt section, and Brisa's own row in the benchmark (bar and figures).
 
 ### Tertiary
 - **Coral** (`coral`, ANSI 1), **Sand** (`sand`, ANSI 3), **Blue** (`blue`, ANSI 4), **Lilac** (`lilac`, ANSI 5): flood colours for sets of keys where each key is a different thing (the struck-through "no longer installed" keys, pane tab numbers, pane focus outlines) and syntax colours inside terminal surfaces. Coral also marks a failed command block with a 3px bar.
@@ -273,7 +273,7 @@ Panes and terminal surfaces are not raised. They are translucent fills (ground d
 
 Everything is a rounded rectangle and the radius scales with the object, the way keycap corners do: 0.4em on an inline chord key, 0.65rem on a function key, 1rem by default, 1.75rem on a download key, up to 2.75rem on a hero key. Flat surfaces sit at 0.9 to 1.1rem. The only small radius is 0.3rem on colour swatches; the only circles are the theme preview dots in the palette.
 
-Borders are 1px outlines in the line colour, inset by 1px, used on translucent panes and on keys whose face equals the ground (theme keys and swatches) so they stay visible. Rules between rows are 1px lines in the same colour. Icons are a single family of 24-unit stroked glyphs (1.9 stroke, round caps and joins, no fill) sized in `em`, drawn for the Mac key symbols and a few actions.
+Borders are 1px outlines in the line colour, inset by 1px, used on translucent panes and on keys whose face equals the ground (theme keys and swatches) so they stay visible. Rules between rows are 1px lines in the same colour. Icons are a single family of 24-unit stroked glyphs (1.9 stroke, round caps and joins, no fill) sized in `em`, drawn for the Mac key symbols and a few actions. Third-party marks (GitHub, Apple, Windows, Linux) are the exception: filled, in the current text colour.
 
 The wind is the one non-rectangular form: two round-capped strokes, 14 to 34px thick, fading from nothing at the tail to 16% ink at the head, the upper one led by a dot, all travelling along -9deg.
 
@@ -287,7 +287,8 @@ One component at every scale; size, radius and lip depth are set per use, behavi
 - **Poster key:** near-square, mono legend top-left, glyph or 115%-width letter bottom-right. Hero keys share the row width at 23rem maximum height; section posters are 5.5 to 10.5rem wide.
 - **Function key:** 2.6rem high, 0.875rem semibold label, optional mono F-number in a quieter tone before it.
 - **Inline chord:** 1.9em square keys in mono, 0.3em apart, set in running text or beside a control label; lip only.
-- **Download key:** mint, 1.75 to 2rem radius, 0.8 to 1.1rem lip; display-weight label with a glyph, mono metadata beneath.
+- **Platform download keys:** one key per system in the hero (macOS, Windows, Linux), stacked, 1.1rem radius, 0.45rem lip; filled platform mark, display-weight name, mono metadata beneath, download glyph at the right. Only the visitor's system is mint (`data-os` on `<html>`, macOS when unknown); the others stay neutral. The install section repeats the Windows and Linux keys, always neutral, under the closing download key.
+- **Closing download key:** mint, 2rem radius, 1.1rem lip; display-weight label with a glyph, mono metadata beneath.
 - **Hover / Active / Focus:** hover lightens the face 8%; press travels to the lip less 2px; focus is a 2px accent outline offset 4px.
 - **Latched / selected:** a toggled key stays down (`aria-pressed`), and a selected option may also flood with accent.
 - **Linked press:** every key carries the id of the physical key it represents; a real keypress, or pressing one on-screen key, depresses all of its twins.

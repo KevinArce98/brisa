@@ -21,7 +21,7 @@ CLOUDFLARE_ACCOUNT_ID=<account id> npm run deploy
 
 ## Before deploying
 
-- `src/config.ts`: bump `version` and `sizeMB` on each release. The download button points to the GitHub Release asset `Brisa-<version>.dmg` on tag `v<version>`, which `terminal/scripts/build-dmg.sh` already produces. The repository must be public for that link to work without signing in.
+- `src/config.ts`: bump `version` and the `sizeMB` of each platform on each release. The download buttons point to the GitHub Release assets `Brisa-<version>.dmg`, `Brisa-<version>-windows-x86_64.zip` and `Brisa-<version>-linux-x86_64.tar.gz` on tag `v<version>`, which `terminal/scripts/build-dmg.sh` and `terminal/scripts/package.sh` already produce. The repository must be public for that link to work without signing in.
 - `SITE_URL` enables canonical URLs, `hreflang` links, Open Graph URLs and the sitemap. The `deploy` script sets it.
 
 ## Where things live

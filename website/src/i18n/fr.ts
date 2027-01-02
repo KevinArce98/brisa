@@ -30,7 +30,8 @@ export const fr: Dictionary = {
     chordTouch: 'Effleurez les touches. La palette de commandes de Brisa fonctionne aussi sur cette page.',
     legends: { cmd: 'commande', shift: 'maj', p: 'palette' },
     cta: 'Télécharger Brisa',
-    ctaMeta: ['11 Mo', 'macOS 13 ou ultérieur', 'Apple Silicon et Intel', 'Gratuit et open source'],
+    ctaMac: 'Apple Silicon et Intel',
+    ctaFree: 'Gratuit et open source',
   },
   prompt: {
     title: 'Tapez. Brisa sait déjà où vous allez.',
@@ -195,7 +196,6 @@ export const fr: Dictionary = {
     version: 'Version {v}',
     requirements: ['macOS 13 ou ultérieur', 'Apple Silicon ou Intel', 'zsh ; bash et fish avec moins d’extras'],
     otherPlatforms: 'Sur Windows ou Linux ? Brisa {v} y fonctionne aussi.',
-    otherPlatformsCta: 'Télécharger pour Windows ou Linux',
     updatesTitle: 'Ensuite, il se met à jour tout seul.',
     updates: 'Depuis la version 0.5.2, Rechercher les mises à jour télécharge et installe la nouvelle version pour vous. Brisa vérifie d’abord la somme de contrôle et la signature d’Apple ; si quelque chose cloche, votre version reste telle quelle. Vos onglets et dossiers reviennent après le redémarrage.',
     source: 'Un terminal voit tout ce que vous tapez. C’est pourquoi le code de Brisa est public : lisez-le, compilez-le et mesurez-le vous-même.',

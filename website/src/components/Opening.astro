@@ -1,4 +1,5 @@
 ---
+import DownloadKey from './DownloadKey.astro';
 import Glyph from './Glyph.astro';
 import { app } from '../config';
 import type { Dictionary } from '../i18n';
@@ -35,12 +36,13 @@ const o = t.opening;
         <span class="open__hint-touch">{o.chordTouch}</span>
       </p>
     </div>
-    <a class="key open__cta" data-tone="mint" href={app.downloadUrl} data-astro-reload>
-      <span class="open__cta-label">{o.cta}<Glyph name="download" /></span>
-      <span class="open__cta-meta mono">
-        {o.ctaMeta.map((item) => <span>{item}</span>)}
-      </span>
-    </a>
+    <div class="open__get">
+      <p class="open__cta">{o.cta}</p>
+      <ul class="open__downloads">
+        {app.downloads.map((item) => <li><DownloadKey t={t} item={item} /></li>)}
+      </ul>
+      <p class="open__free">{o.ctaFree}</p>
+    </div>
   </div>
 </section>
 
@@ -143,35 +145,36 @@ const o = t.opening;
     text-wrap: balance;
   }
 
-  .open__cta {
-    --depth: 0.8rem;
-    --key-r: 1.75rem;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 2.75rem;
-    min-width: min(21rem, 100%);
-    margin-bottom: 0.8rem;
-    padding: 1.4rem 1.5rem 1.3rem;
+  .open__get {
+    width: 22rem;
   }
 
-  .open__cta-label {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
+  .open__cta {
     font-family: var(--display);
-    font-size: 1.75rem;
+    font-size: 1.4rem;
     font-weight: 800;
     font-stretch: 105%;
     line-height: 1;
+    letter-spacing: -0.01em;
   }
 
-  .open__cta-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.15rem 0.9rem;
-    max-width: 19rem;
-    font-size: 0.82rem;
+  .open__downloads {
+    display: grid;
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+
+  :global([data-os='macos']) .open__downloads :global([data-platform='macos']),
+  :global([data-os='windows']) .open__downloads :global([data-platform='windows']),
+  :global([data-os='linux']) .open__downloads :global([data-platform='linux']) {
+    --face: var(--c2);
+    --ink: var(--on-accent);
+  }
+
+  .open__free {
+    margin-top: 1.25rem;
+    color: var(--muted);
+    font-size: 0.9rem;
   }
 
   @media (max-width: 52rem) {
@@ -179,8 +182,8 @@ const o = t.opening;
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .open__cta {
-      gap: 1.75rem;
+    .open__get {
+      width: auto;
     }
   }
 </style>

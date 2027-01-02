@@ -30,7 +30,8 @@ export const ko: Dictionary = {
     chordTouch: '키를 탭해 보세요. Brisa의 명령 팔레트가 이 페이지에서도 작동합니다.',
     legends: { cmd: 'command', shift: 'shift', p: '팔레트' },
     cta: 'Brisa 다운로드',
-    ctaMeta: ['11MB', 'macOS 13 이상', 'Apple Silicon 및 Intel', '무료 오픈 소스'],
+    ctaMac: 'Apple Silicon 및 Intel',
+    ctaFree: '무료 오픈 소스',
   },
   prompt: {
     title: '입력하세요. 갈 길은 Brisa가 압니다.',
@@ -195,7 +196,6 @@ export const ko: Dictionary = {
     version: '버전 {v}',
     requirements: ['macOS 13 이상', 'Apple Silicon 또는 Intel', 'zsh; bash와 fish는 부가 기능 일부 제외'],
     otherPlatforms: 'Windows나 Linux를 쓰시나요? Brisa {v}는 Windows와 Linux에서도 실행됩니다.',
-    otherPlatformsCta: 'Windows 또는 Linux용 다운로드',
     updatesTitle: '그다음엔 알아서 업데이트됩니다.',
     updates: '0.5.2부터는 “업데이트 확인”이 새로운 버전을 대신 다운로드하고 설치합니다. 먼저 체크섬과 Apple 서명을 검증하고, 조금이라도 이상하면 지금 버전을 그대로 유지합니다. 탭과 폴더는 재시작 후 그대로 돌아옵니다.',
     source: '터미널은 입력하는 모든 것을 봅니다. 그래서 Brisa의 코드는 공개되어 있습니다. 직접 읽고, 빌드하고, 측정해 보세요.',

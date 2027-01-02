@@ -30,7 +30,8 @@ export const ptBR: Dictionary = {
     chordTouch: 'Toque nas teclas. A paleta de comandos da Brisa também funciona nesta página.',
     legends: { cmd: 'command', shift: 'shift', p: 'paleta' },
     cta: 'Baixar a Brisa',
-    ctaMeta: ['11 MB', 'macOS 13 ou posterior', 'Apple Silicon e Intel', 'Gratuito e de código aberto'],
+    ctaMac: 'Apple Silicon e Intel',
+    ctaFree: 'Gratuito e de código aberto',
   },
   prompt: {
     title: 'Digite. A Brisa já sabe aonde você quer chegar.',
@@ -195,7 +196,6 @@ export const ptBR: Dictionary = {
     version: 'Versão {v}',
     requirements: ['macOS 13 ou posterior', 'Apple Silicon ou Intel', 'zsh; bash e fish com menos extras'],
     otherPlatforms: 'Usa Windows ou Linux? A Brisa {v} também funciona neles.',
-    otherPlatformsCta: 'Baixar para Windows ou Linux',
     updatesTitle: 'Depois, ela se atualiza sozinha.',
     updates: 'A partir da 0.5.2, Verificar Atualizações baixa e instala a nova versão para você. Antes, confere o checksum e a assinatura da Apple; se algo não bater, sua versão fica como está. Suas abas e pastas voltam depois de reiniciar.',
     source: 'Um terminal vê tudo o que você digita. Por isso o código da Brisa é público: leia, compile e meça você mesmo.',
