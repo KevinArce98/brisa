@@ -1,7 +1,14 @@
 use super::*;
 
 use crate::i18n::Language;
-use crate::session::{RestoreLimits, SessionMemory};
+use crate::session::{PaneText, PendingSession, RestoreLimits, Scrollback, SessionMemory};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TextToSave {
+    None,
+    Changed,
+    All,
+}
 
 impl App {
     pub(super) fn keep_session_before_closing(&mut self, window_id: WindowId) {
@@ -15,7 +22,7 @@ impl App {
         }
         let closed_by_hand = !closing.tabs.is_empty();
         if closed_by_hand {
-            self.save_session(true);
+            self.save_session(TextToSave::All);
         }
         self.session_memory.last_window_closing(closed_by_hand);
     }
@@ -26,7 +33,13 @@ impl App {
         }
     }
 
-    fn session_window(window: &BrisaWindow, with_text: bool, memory: &mut SessionMemory) -> SessionWindow {
+    pub(super) fn text_changed(&mut self) {
+        if self.text_due.is_none() && self.config.restore_session && self.config.restore_scrollback {
+            self.text_due = Some(Instant::now() + TEXT_DELAY);
+        }
+    }
+
+    fn session_window(window: &BrisaWindow, text: TextToSave, memory: &mut SessionMemory, texts: &mut Vec<PaneText>) -> SessionWindow {
         let scale = window.window.scale_factor();
         let size = window.window.inner_size().to_logical::<f64>(scale);
         let position = window.window.outer_position().map(|position| position.to_logical::<f64>(scale)).unwrap_or_default();
@@ -43,21 +56,26 @@ impl App {
             .map(|tab| {
                 session::save_node(&tab.root, &mut |id| {
                     let pane = window.panes.get(&id);
-                    if with_text {
-                        let screen = pane.and_then(|pane| crate::saved_screen::capture(&pane.session.term.lock(), &pane.shell.blocks));
-                        match screen {
-                            Some(screen) => {
-                                let file = hex_id();
-                                if session::write_scrollback(&file, &screen) {
-                                    memory.scrollback.insert(id, file);
-                                }
-                            }
-                            None => {
-                                memory.scrollback.remove(&id);
-                            }
+                    let previous = pane.and_then(|_| memory.scrollback.get(&id).cloned());
+                    let wanted = pane.filter(|pane| match text {
+                        TextToSave::None => false,
+                        TextToSave::Changed => pane.unsaved_text,
+                        TextToSave::All => true,
+                    });
+                    let scrollback = match wanted {
+                        Some(pane) => {
+                            let new_file = hex_id();
+                            texts.push(PaneText {
+                                pane: id,
+                                term: pane.session.term.clone(),
+                                blocks: pane.shell.blocks.clone(),
+                                new_file: new_file.clone(),
+                                previous,
+                            });
+                            Some(new_file)
                         }
-                    }
-                    let scrollback = pane.and_then(|_| memory.scrollback.get(&id).cloned());
+                        None => previous.map(|previous| previous.file),
+                    };
                     LayoutNode::Pane {
                         directory: pane.and_then(|pane| pane.directory.as_ref()).map(|directory| directory.to_string_lossy().into_owned()),
                         font_size: pane.map(|pane| pane.font_size as f64),
@@ -77,12 +95,38 @@ impl App {
         }
     }
 
-    pub(super) fn save_session(&mut self, with_text: bool) {
+    fn finish_writing_session(&mut self) {
+        let Some(result) = self.session_writer.take().and_then(|writer| writer.join().ok()) else { return };
+        self.session_written(result);
+    }
+
+    fn session_written(&mut self, result: std::io::Result<session::WrittenTexts>) {
+        match result {
+            Ok(texts) => {
+                for (pane, scrollback) in texts {
+                    match scrollback {
+                        Some(scrollback) => self.session_memory.scrollback.insert(pane, scrollback),
+                        None => self.session_memory.scrollback.remove(&pane),
+                    };
+                }
+            }
+            Err(error) => eprintln!("brisa: cannot save the session: {error}"),
+        }
+    }
+
+    // The text of changed panes is captured and written in another thread, because a
+    // full pane takes long enough to delay a frame. Each save waits for the one before.
+    pub(super) fn save_session(&mut self, text: TextToSave) {
         self.session_due = None;
+        if text != TextToSave::None {
+            self.text_due = None;
+        }
+        self.finish_writing_session();
         if !self.config.restore_session {
+            session::remove_saved_text();
             return;
         }
-        let with_text = with_text && self.config.restore_scrollback;
+        let text = if self.config.restore_scrollback { text } else { TextToSave::None };
         let memory = &mut self.session_memory;
         if !self.config.restore_scrollback {
             memory.scrollback.clear();
@@ -91,15 +135,23 @@ impl App {
         if !memory.should_store(saved.len()) {
             return;
         }
-        let windows = saved.into_iter().map(|window| Self::session_window(window, with_text, memory)).collect();
-        let stored = session::Session { windows };
-        if let Err(error) = session::store(&stored) {
-            eprintln!("brisa: cannot save the session: {error}");
-            return;
+        let mut texts = Vec::new();
+        let windows = saved.into_iter().map(|window| Self::session_window(window, text, memory, &mut texts)).collect();
+        let open: std::collections::HashSet<PaneId> = self.owners.keys().copied().collect();
+        memory.scrollback.retain(|pane, _| open.contains(pane));
+        for text in &texts {
+            if let Some(window) = self.owners.get(&text.pane).and_then(|window| self.windows.get_mut(window))
+                && let Some(pane) = window.panes.get_mut(&text.pane)
+            {
+                pane.unsaved_text = false;
+            }
         }
-        let referenced = session::referenced_scrollback(&stored);
-        memory.scrollback.retain(|_, file| referenced.contains(file));
-        session::remove_unreferenced_scrollback(&referenced);
+        let pending = PendingSession { session: session::Session { windows }, texts };
+        if text == TextToSave::Changed {
+            self.session_writer = Some(std::thread::spawn(move || pending.write()));
+        } else {
+            self.session_written(pending.write());
+        }
     }
 
     pub(super) fn restore_tree(&mut self, window_id: WindowId, tree: Restored, language: Language) -> Option<crate::layout::Node> {
@@ -109,7 +161,7 @@ impl App {
                 let font_override = font_size.filter(|size| *size != self.config.font_size);
                 let pane = self.spawn_pane_with(window_id, directory, None, replay, font_override)?;
                 if let Some(file) = scrollback.filter(|_| self.config.restore_scrollback) {
-                    self.session_memory.scrollback.insert(pane, file);
+                    self.session_memory.scrollback.insert(pane, Scrollback { file, fingerprint: None });
                 }
                 Some(crate::layout::Node::Leaf(pane))
             }

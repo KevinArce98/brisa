@@ -122,6 +122,16 @@ _brisa_native() {
   esac
 }
 
+# The arguments as one command line that the shell splits back into the same words.
+_brisa_quoted() {
+  local word
+  REPLY=
+  for word in "$@"; do
+    builtin printf -v word '%q' "$word"
+    REPLY+=${REPLY:+ }$word
+  done
+}
+
 _brisa_now() {
   if [ -n "${EPOCHSECONDS-}" ]; then
     REPLY=$EPOCHSECONDS
@@ -158,7 +168,7 @@ _brisa_record_directory() {
   local here=$REPLY
   case $here in *[[:cntrl:]\|]*|?:\\) return 0 ;; esac
   _brisa_now
-  local now=$REPLY entry count stamp directory found=
+  local now=$REPLY entry count stamp directory visits=1
   local -a lines=()
   if [ -r "$_brisa_dirs_file" ]; then
     while IFS= read -r entry || [ -n "$entry" ]; do
@@ -170,14 +180,14 @@ _brisa_record_directory() {
       case $count in ''|*[!0-9]*) continue ;; esac
       case $stamp in ''|*[!0-9]*) continue ;; esac
       if [ "$directory" = "$here" ]; then
-        lines+=("$((count + 1))|$now|$here")
-        found=1
+        visits=$((count + 1))
       else
         lines+=("$entry")
       fi
     done < "$_brisa_dirs_file"
   fi
-  [ -n "$found" ] || lines+=("1|$now|$here")
+  # The newest visit goes last, because the limit drops entries from the start.
+  lines+=("$visits|$now|$here")
   local total=${#lines[@]}
   (( total <= 400 )) || lines=("${lines[@]:total-400}")
   command mkdir -p -- "${_brisa_dirs_file%[/\\]*}" 2>/dev/null
@@ -281,12 +291,14 @@ _brisa_cli() {
       shift
       [ $# -gt 0 ] || { builtin printf '%s\n' "$_brisa_text_cli_usage" >&2; return 64; }
       action=run
-      command_text="$*"
+      command_text=$1
+      [ $# -eq 1 ] || { _brisa_quoted "$@"; command_text=$REPLY; }
       ;;
     ssh)
-      case ${2-} in ''|-*) builtin printf '%s\n' "$_brisa_text_cli_usage" >&2; return 64 ;; esac
+      [ -n "${2-}" ] || { builtin printf '%s\n' "$_brisa_text_cli_usage" >&2; return 64; }
       action=run
-      builtin printf -v command_text 'ssh %q' "$2"
+      _brisa_quoted "$@"
+      command_text=$REPLY
       ;;
     '') ;;
     *) directory=$1 ;;
@@ -407,7 +419,7 @@ _brisa_python_environment() {
 }
 
 _brisa_prompt_build() {
-  local location=$PWD
+  local location=${PWD//[[:cntrl:]]/}
   case $location in
     "$HOME") location='~' ;;
     "$HOME"/*) location="~${location#"$HOME"}" ;;

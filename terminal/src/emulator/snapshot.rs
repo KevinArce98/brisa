@@ -131,7 +131,7 @@ fn describe(event: Event, size: GridSize) -> Option<String> {
         Event::Title(title) => format!("title {title:?}"),
         Event::ResetTitle => "reset title".to_string(),
         Event::Bell => "bell".to_string(),
-        Event::PtyWrite(text) => format!("reply {text:?}"),
+        Event::PtyWrite(text) => format!("reply {:?}", text.replace(env!("CARGO_PKG_VERSION"), "VERSION")),
         Event::ClipboardStore(text) => format!("clipboard store {text:?}"),
         Event::ClipboardLoad(reply) => format!("clipboard load {:?}", reply.answer("clip".to_string())),
         Event::ColorRequest(index, reply) => {
@@ -638,6 +638,8 @@ impl Generator {
             ("", "", b'J') => first == 1,
             ("?", "", b'n') => first == 996,
             ("?", "$", b'p') => first == 2031 || first == 2026,
+            (">", "", b'q') => first == 0,
+            ("?", "", b'm') => first == 4,
             ("", "", b'b') => self.combining_last,
             ("", "", b'h') => self.wide && numbers.iter().any(|number| parsed_number(number) == 4),
             ("", "", b'A' | b'B' | b'E' | b'F' | b'e' | b'G' | b'`' | b'n') => self.partial_region,

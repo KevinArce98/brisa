@@ -1,3 +1,4 @@
+mod closed_tabs;
 mod commands;
 mod configuration;
 mod dialogs;
@@ -25,6 +26,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{CursorIcon, Theme as WindowTheme, UserAttentionType, Window, WindowId, WindowLevel};
 
+use self::persistence::TextToSave;
 use crate::blocks;
 use crate::config::{Config, QuickPosition};
 use crate::emulator::{self, Event as TermEvent, Mode, Point, Scroll, SelectionKind, Side};
@@ -62,6 +64,7 @@ const MULTI_CLICK: Duration = Duration::from_millis(400);
 const PROMPT_WAIT: Duration = Duration::from_secs(3);
 const RESIZE_STEP: f32 = 0.05;
 const SESSION_DELAY: Duration = Duration::from_secs(2);
+const TEXT_DELAY: Duration = Duration::from_secs(60);
 const PROGRESS_TIMEOUT: Duration = Duration::from_secs(15);
 const ACTIVITY_FRAME: Duration = Duration::from_millis(120);
 const ANIMATION_FRAME_MINIMUM: Duration = Duration::from_millis(10);
@@ -168,17 +171,20 @@ pub struct App {
     next_blink: Instant,
     next_pane: PaneId,
     notifications_ready: bool,
-    last_notification: Option<Instant>,
+    last_notifications: HashMap<Option<PaneId>, Instant>,
     update: UpdateStatus,
     banner_hidden: bool,
-    update_retry: Option<Instant>,
+    next_update_look: Option<Instant>,
     ime_preedit: Option<(WindowId, String)>,
     ime_area: Option<(WindowId, [i32; 4])>,
     reported_config_problems: Vec<String>,
     relaunch: bool,
     memory: update::Memory,
     session_due: Option<Instant>,
+    text_due: Option<Instant>,
+    session_writer: Option<std::thread::JoinHandle<std::io::Result<session::WrittenTexts>>>,
     session_memory: crate::session::SessionMemory,
+    closed_tabs: Vec<closed_tabs::ClosedTab>,
     held_keys: HashMap<(WindowId, winit::keyboard::PhysicalKey), Vec<PaneId>>,
     search_options: crate::search::Options,
     suggestion_history: Option<(Option<PathBuf>, Vec<String>)>,
@@ -222,17 +228,20 @@ impl App {
             next_blink: Instant::now() + BLINK_INTERVAL,
             next_pane: 1,
             notifications_ready: false,
-            last_notification: None,
+            last_notifications: HashMap::new(),
             update: UpdateStatus::Idle,
             banner_hidden: false,
-            update_retry: None,
+            next_update_look: None,
             ime_preedit: None,
             ime_area: None,
             reported_config_problems: Vec::new(),
             relaunch: false,
             memory: update::Memory::load(),
             session_due: None,
+            text_due: None,
+            session_writer: None,
             session_memory: crate::session::SessionMemory::default(),
+            closed_tabs: Vec::new(),
             held_keys: HashMap::new(),
             search_options: crate::search::Options::default(),
             suggestion_history: None,
@@ -272,6 +281,7 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         update::clean_stale_staging();
+        crate::output_file::remove_old();
         match Config::write_default_file(self.keymap.all()) {
             Ok(true) => self.config_stamp = Config::modified(),
             Ok(false) => {}
@@ -295,11 +305,7 @@ impl ApplicationHandler<UserEvent> for App {
             let directory = std::env::current_dir().unwrap_or_default().join(directory);
             self.pending_opens.push(directory.to_string_lossy().into_owned());
         }
-        if self.config.check_for_updates && self.memory.due() {
-            self.start_update_check(false);
-        } else if let Some(delay) = self.memory.retry_delay() {
-            self.update_retry = Some(Instant::now() + delay);
-        }
+        self.check_for_updates_when_due();
         self.register_hotkey();
         self.update_secure_input();
         self.watch_config();
@@ -331,7 +337,7 @@ impl ApplicationHandler<UserEvent> for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         #[cfg(not(target_os = "macos"))]
         crate::instance::forget();
-        self.save_session(true);
+        self.save_session(TextToSave::All);
         if let UpdateStatus::Ready(_, staged) = &self.update {
             update::install_on_exit(staged, self.relaunch);
         }
@@ -444,6 +450,7 @@ impl ApplicationHandler<UserEvent> for App {
                         if let Some(pane) = window.panes.get_mut(&pane_id) {
                             pane.bell = false;
                             pane.failed_unseen = false;
+                            pane.status_unseen = false;
                         }
                     }
                 }
@@ -546,20 +553,19 @@ impl ApplicationHandler<UserEvent> for App {
         let mut wake: Option<Instant> = self.advance_motion(now);
         match self.session_due {
             Some(_) if self.windows.is_empty() => self.session_due = None,
-            Some(due) if due <= now => self.save_session(false),
+            Some(due) if due <= now => self.save_session(TextToSave::None),
             Some(due) => wake = Some(due),
             None => {}
         }
-        match self.update_retry {
-            Some(due) if due <= now => {
-                self.update_retry = None;
-                if self.config.check_for_updates {
-                    self.start_update_check(false);
-                }
-            }
-            Some(due) => wake = Some(wake.map_or(due, |soonest| soonest.min(due))),
-            None => {}
+        match self.text_due {
+            Some(_) if self.windows.is_empty() => self.text_due = None,
+            Some(due) if due <= now => self.save_session(TextToSave::Changed),
+            due => wake = wake.into_iter().chain(due).min(),
         }
+        if self.next_update_look.is_some_and(|due| due <= now) {
+            self.check_for_updates_when_due();
+        }
+        wake = wake.into_iter().chain(self.next_update_look).min();
         let mut progress_expired = false;
         let mut badge_labels: Option<Vec<String>> = None;
         for window in self.windows.values_mut() {
@@ -633,6 +639,16 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 wake = wake.into_iter().chain(window.next_animation_frame).min();
             }
+        }
+        for window in self.windows.values_mut() {
+            let padding = window.padding();
+            let Some(pane) = window.captured.and_then(|pane| window.panes.get_mut(&pane)) else { continue };
+            let scheduled = pane.mouse.next_scroll;
+            let next = pane.scroll_selection(window.cursor.x, window.cursor.y, padding, now);
+            if next.is_some() && next != scheduled {
+                window.window.request_redraw();
+            }
+            wake = wake.into_iter().chain(next).min();
         }
         if progress_expired {
             self.update_dock_progress();

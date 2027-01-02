@@ -619,6 +619,60 @@ print -r -- "branch=$_brisa_git_branch"
     }
 }
 
+mod command_line_tool {
+    use super::*;
+
+    fn words(command: &str) -> Vec<String> {
+        let output = std::process::Command::new("/bin/sh").args(["-c", &format!("printf '%s\\0' {command}")]).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).split_terminator('\0').map(str::to_string).collect()
+    }
+
+    #[test]
+    fn arguments_reach_the_new_tab_as_they_were_written() {
+        let mut shells: Vec<(Harness, String)> = Vec::new();
+        shells.extend(Harness::start(Setup::default()).map(|shell| (shell, format!("{RESOURCES}/bin/brisa"))));
+        for (program, _) in bash_programs() {
+            shells
+                .push((Harness::start(Setup { bash: Some((program, "")), ..Setup::default() }).expect("prompt"), "_brisa_cli".to_string()));
+        }
+        for (shell, brisa) in shells {
+            for (count, (arguments, expected)) in [
+                ("run git commit -m 'my message'", vec!["git", "commit", "-m", "my message"]),
+                ("run ls 'a;b' \"it's\" '' '*'", vec!["ls", "a;b", "it's", "", "*"]),
+                ("run env FOO=1 npm test", vec!["env", "FOO=1", "npm", "test"]),
+                ("ssh -p 2222 me@host 'uptime; w'", vec!["ssh", "-p", "2222", "me@host", "uptime; w"]),
+                ("ssh host -p 2222", vec!["ssh", "host", "-p", "2222"]),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                shell.write(&format!("{brisa} {arguments}\r"));
+                assert!(shell.finished(count + 1), "{}", shell.screen());
+                let command = requested(&shell, count + 1);
+                assert_eq!(words(&command), expected, "{command}");
+            }
+            shell.write(&format!("{brisa} run 'make && make test'\r"));
+            assert!(shell.finished(6), "{}", shell.screen());
+            assert_eq!(requested(&shell, 6), "make && make test");
+            shell.write(&format!("{brisa} ssh\r"));
+            assert!(shell.finished(7), "{}", shell.screen());
+            assert!(shell.screen().contains("brisa ssh <host>"), "{}", shell.screen());
+        }
+    }
+
+    fn requested(shell: &Harness, count: usize) -> String {
+        let commands = || -> Vec<String> {
+            let events = shell.events.lock().unwrap();
+            events
+                .iter()
+                .filter_map(|event| if let ShellEvent::Request(request) = event { Some(request.command.clone()) } else { None })
+                .collect()
+        };
+        assert!(wait_until(Duration::from_secs(5), || commands().len() >= count), "{}", shell.screen());
+        commands()[count - 1].clone()
+    }
+}
+
 mod mouse_editing {
     use super::*;
 
@@ -1497,6 +1551,35 @@ harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\
     }
 }
 
+mod output {
+    use super::*;
+
+    #[test]
+    fn the_last_output_leaves_out_every_line_of_the_command() {
+        let mut shells: Vec<Harness> = Harness::start(Setup::default()).into_iter().collect();
+        for (program, _) in bash_programs() {
+            shells.push(Harness::start(Setup { bash: Some((program, "")), ..Setup::default() }).expect("prompt"));
+        }
+        for shell in shells {
+            for (count, command) in ["cat <<END\rone\rtwo\rEND\r", "for word in one two; do\recho $word\rdone\r"].into_iter().enumerate() {
+                shell.write(command);
+                assert!(shell.finished(count + 1), "{}", shell.screen());
+                let block = shell.events.lock().unwrap().iter().rev().find_map(|event| match event {
+                    ShellEvent::CommandFinished { block, .. } => Some(*block),
+                    _ => None,
+                });
+                let output = || blocks::output_text(&shell.term.lock(), block.unwrap());
+                assert!(
+                    wait_until(Duration::from_secs(5), || output().as_deref() == Some("one\ntwo")),
+                    "{:?}\n{}",
+                    output(),
+                    shell.screen()
+                );
+            }
+        }
+    }
+}
+
 mod folders {
     use super::*;
 
@@ -1528,6 +1611,35 @@ mod folders {
     }
 
     #[test]
+    fn a_full_list_forgets_the_folder_unused_for_longest() {
+        let mut shells: Vec<Harness> = Harness::start(Setup::default()).into_iter().collect();
+        for (program, _) in bash_programs() {
+            shells.push(Harness::start(Setup { bash: Some((program, "")), ..Setup::default() }).expect("prompt"));
+        }
+        for shell in shells {
+            let file = shell.home.join(".local/share/brisa/dirs");
+            let favorite = shell.home.join("favorite");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(&favorite).unwrap();
+            std::fs::create_dir_all(shell.home.join("new")).unwrap();
+            let mut entries = format!("50|1000|{}\n", favorite.display());
+            entries.extend((1..400).map(|number| format!("1|2000|/srv/{number}\n")));
+            std::fs::write(&file, entries).unwrap();
+            shell.write("cd ~/favorite\r");
+            assert!(shell.finished(1), "{}", shell.screen());
+            shell.write("cd ~/new\r");
+            assert!(shell.finished(2), "{}", shell.screen());
+            let recorded = || std::fs::read_to_string(&file).unwrap_or_default();
+            assert!(wait_until(Duration::from_secs(5), || recorded().contains("/new\n")), "{}", recorded());
+            let recorded = recorded();
+            let lines: Vec<&str> = recorded.lines().collect();
+            assert_eq!(lines.len(), 400);
+            assert!(lines[398].starts_with("51|") && lines[398].ends_with("/favorite"), "{}", lines[398]);
+            assert!(!lines.iter().any(|line| line.ends_with("/srv/1")) && lines[0].ends_with("/srv/2"));
+        }
+    }
+
+    #[test]
     fn z_finds_folders_with_special_characters() {
         let Some(shell) = Harness::start(Setup::default()) else { return };
         shell.write("mkdir -p ~/'site (copy) [2]'; cd ~/'site (copy) [2]'; cd ~; z '(copy)' '[2]'; pwd > ~/arrived\r");
@@ -1554,6 +1666,21 @@ path=(~/shim $path)";
         assert!(!calls.exists(), "{}", shell.screen());
         shell.write("cd project/deep\r");
         assert!(wait_until(Duration::from_secs(5), || calls.exists()), "{}", shell.screen());
+    }
+
+    #[test]
+    fn folder_names_cannot_send_sequences_through_the_prompt() {
+        let mut shells: Vec<Harness> = Harness::start(Setup { brisa_prompt: true, ..Setup::default() }).into_iter().collect();
+        for (program, _) in bash_programs() {
+            shells.push(Harness::start(Setup { bash: Some((program, "")), brisa_prompt: true, ..Setup::default() }).expect("prompt"));
+        }
+        for shell in shells {
+            std::fs::create_dir(shell.home.join("a\x1b]0;renamed\x07\x1b[2Jz")).unwrap();
+            shell.write("cd a*z\r");
+            assert!(shell.finished(1), "{}", shell.screen());
+            let prompt = || shell.screen().lines().rfind(|line| line.contains('╭')).unwrap_or_default().trim_end().to_string();
+            assert!(wait_until(Duration::from_secs(5), || prompt().contains("renamed") && prompt().ends_with('z')), "{}", shell.screen());
+        }
     }
 
     #[test]

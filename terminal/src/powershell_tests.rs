@@ -841,6 +841,7 @@ mod jumping {
         shell.run("z nowhere-at-all");
         assert!(wait_until(Duration::from_secs(10), || shell.screen().contains("z: no matches for: nowhere-at-all")), "{}", shell.screen());
         let recorded = std::fs::read_to_string(shell.home.join("dirs")).unwrap();
+        assert!(recorded.lines().last().is_some_and(|line| line.ends_with(&*folder("work/brisa").to_string_lossy())), "{recorded}");
         assert!(
             recorded.lines().any(|line| line.starts_with("4|") && line.ends_with(&*folder("work/brisa").to_string_lossy())),
             "{recorded}"
@@ -889,6 +890,28 @@ mod messages {
             "brisa: este comando solo funciona dentro de Brisa",
         ] {
             assert!(spanish.contains(expected), "{expected:?} missing in:\n{spanish}");
+        }
+    }
+
+    #[test]
+    fn the_brisa_command_keeps_the_words_of_the_command_line() {
+        let Some(program) = powershell() else { return unavailable("PowerShell is not installed") };
+        let output = std::process::Command::new(program)
+            .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
+            .arg(format!(
+                "{POWERSHELL_INTEGRATION}; __brisaQuoted git, commit, -m, 'my message'; __brisaQuoted ssh, me@host, -p, 2222, \"it's; w\"; __brisaQuoted 'C:\\My Tools\\x.exe', a; __brisaQuoted ssh, 'a$(calc)'"
+            ))
+            .env("BRISA_POWERSHELL", SCRIPT.replace('/', "\\"))
+            .env("BRISA_DIRS_FILE", "C:\\no\\such\\dirs")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        for expected in ["git commit -m 'my message'", "ssh 'me@host' -p 2222 'it''s; w'", "& 'C:\\My Tools\\x.exe' a", "ssh 'a$(calc)'"] {
+            assert!(
+                text.lines().any(|line| line.trim_end() == expected),
+                "{expected:?} missing in:\n{text}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
     }
 

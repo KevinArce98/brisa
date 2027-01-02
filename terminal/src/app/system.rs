@@ -171,7 +171,10 @@ impl App {
         let bar = window.tab_bar();
         let tabs = (0..window.tabs.len())
             .map(|index| crate::access::TabEntry {
-                title: window.tab_label(index),
+                title: match window.tab_status(index).and_then(|record| record.describe(self.language())) {
+                    Some(status) => format!("{}, {status}", window.tab_label(index)),
+                    None => window.tab_label(index),
+                },
                 selected: index == window.active,
                 area: bar.as_ref().and_then(|bar| bar.tabs.get(index)).map(|slot| slot.rect).filter(|rect| rect.x >= 0.0 && rect.y >= 0.0),
             })

@@ -21,6 +21,7 @@ pub enum Action {
     SplitDown,
     ClosePane,
     CloseTab,
+    ReopenTab,
     NextPane,
     PreviousPane,
     NextTab,
@@ -49,6 +50,7 @@ pub enum Action {
     PreviousPrompt,
     NextPrompt,
     CopyLastOutput,
+    OpenLastOutput,
     RerunLastCommand,
     Settings,
     RenameTab,
@@ -222,6 +224,41 @@ fn with_meta(meta: bool, mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
+// The keys that xterm's modifyOtherKeys tells apart, which tmux and Vim ask for. Level 1
+// leaves alone the combinations that already have a control code; level 2 does not.
+fn other_key(key: &KeyInput, chord: Chord, meta: bool, level: u8) -> Option<Vec<u8>> {
+    let parameter = modifier_parameter(chord, meta);
+    let types_a_character = cfg!(windows) && chord.ctrl && chord.alt;
+    if parameter == 1 || types_a_character {
+        return None;
+    }
+    let only_shift = chord.shift && !chord.ctrl && !meta;
+    let code = match &key.logical {
+        Key::Named(NamedKey::Enter) => 13,
+        Key::Named(NamedKey::Tab) if !only_shift => 9,
+        Key::Named(NamedKey::Escape) if level > 1 => 27,
+        Key::Named(NamedKey::Backspace) if level > 1 => 127,
+        Key::Named(NamedKey::Space) if level > 1 => 32,
+        Key::Named(_) => return None,
+        _ if only_shift => return None,
+        logical => {
+            let Key::Character(base) = &key.unmodified else { return None };
+            let base = base.chars().next()?;
+            let has_code = !chord.ctrl || control_code(base.to_ascii_lowercase()).is_some();
+            if level < 2 && has_code {
+                return None;
+            }
+            let shifted = match logical {
+                Key::Character(text) => text.chars().next().filter(|character| !character.is_control()),
+                _ => None,
+            };
+            let upper = || base.to_uppercase().next().unwrap_or(base);
+            (if chord.shift { shifted.filter(|shifted| *shifted != base).unwrap_or_else(upper) } else { base }) as u32
+        }
+    };
+    Some(format!("\x1b[27;{parameter};{code}~").into_bytes())
+}
+
 pub fn encode_key(event: &KeyEvent, chord: Chord, meta: bool, mode: Mode) -> Option<Vec<u8>> {
     if mode.kitty_flags != 0 {
         match kitty_keyboard::encode(&KeyInput::of(event), chord, meta, mode.kitty_flags) {
@@ -235,6 +272,11 @@ pub fn encode_key(event: &KeyEvent, chord: Chord, meta: bool, mode: Mode) -> Opt
     }
     if chord.primary {
         return None;
+    }
+    if mode.modify_other_keys > 0
+        && let Some(bytes) = other_key(&KeyInput::of(event), chord, meta, mode.modify_other_keys)
+    {
+        return Some(bytes);
     }
     let parameter = modifier_parameter(chord, meta);
     let alt_gr = cfg!(windows) && chord.ctrl && chord.alt;
@@ -393,6 +435,46 @@ mod tests {
         assert_eq!(control_code(']'), Some(0x1d));
         assert_eq!(control_code('^'), Some(0x1e));
         assert_eq!(control_code('?'), Some(0x7f));
+    }
+
+    #[test]
+    fn modify_other_keys_tells_apart_keys_that_share_a_code() {
+        use crate::kitty_keyboard::Action;
+        let named = |key: NamedKey| KeyInput {
+            logical: Key::Named(key),
+            unmodified: Key::Named(key),
+            physical: None,
+            text: None,
+            action: Action::Press,
+        };
+        let character = |base: &str, logical: &str| KeyInput {
+            logical: Key::Character(logical.into()),
+            unmodified: Key::Character(base.into()),
+            ..named(NamedKey::Enter)
+        };
+        let (shift, ctrl) = (Chord { shift: true, ..Chord::default() }, Chord { ctrl: true, ..Chord::default() });
+        let both = Chord { shift: true, ctrl: true, ..Chord::default() };
+        let encoded = |key: &KeyInput, chord: Chord, meta: bool, level: u8| {
+            other_key(key, chord, meta, level).map_or("legacy".to_string(), |bytes| String::from_utf8(bytes).unwrap())
+        };
+        for (key, chord, meta, first, second) in [
+            (named(NamedKey::Enter), Chord::default(), false, "legacy", "legacy"),
+            (named(NamedKey::Enter), shift, false, "\x1b[27;2;13~", "\x1b[27;2;13~"),
+            (named(NamedKey::Enter), Chord::default(), true, "\x1b[27;3;13~", "\x1b[27;3;13~"),
+            (named(NamedKey::Tab), ctrl, false, "\x1b[27;5;9~", "\x1b[27;5;9~"),
+            (named(NamedKey::Tab), shift, false, "legacy", "legacy"),
+            (named(NamedKey::Space), shift, false, "legacy", "\x1b[27;2;32~"),
+            (named(NamedKey::Backspace), ctrl, false, "legacy", "\x1b[27;5;127~"),
+            (named(NamedKey::ArrowUp), ctrl, false, "legacy", "legacy"),
+            (character("i", "i"), ctrl, false, "legacy", "\x1b[27;5;105~"),
+            (character("i", "I"), both, false, "legacy", "\x1b[27;6;73~"),
+            (character("i", "i"), both, false, "legacy", "\x1b[27;6;73~"),
+            (character(",", ","), ctrl, false, "\x1b[27;5;44~", "\x1b[27;5;44~"),
+            (character("x", "x"), Chord::default(), true, "legacy", "\x1b[27;3;120~"),
+            (character("x", "X"), shift, false, "legacy", "legacy"),
+        ] {
+            assert_eq!((encoded(&key, chord, meta, 1).as_str(), encoded(&key, chord, meta, 2).as_str()), (first, second), "{key:?}");
+        }
     }
 
     #[test]

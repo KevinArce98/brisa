@@ -27,6 +27,12 @@ const TAB_INTERVAL: usize = 8;
 const FOREGROUND_INDEX: usize = 256;
 const CURSOR_INDEX: usize = 258;
 const DEVICE_VERSION: u32 = 2600;
+// The limit VTE uses. Longer links keep their text and lose the link.
+const MAX_LINK_LENGTH: usize = 2083;
+const COMMAND_LINES: i32 = 500;
+const MAX_CAPABILITY_REQUESTS: usize = 32;
+// "Ms" in hexadecimal.
+const CLIPBOARD_CAPABILITY: &str = "4D73";
 const MIN_STYLE_LIMIT: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +113,7 @@ struct State {
     keyboard_stack: Vec<u8>,
     inactive_keyboard_flags: u8,
     inactive_keyboard_stack: Vec<u8>,
+    modify_other_keys: u8,
     region_start: i32,
     region_end: i32,
     tabs: Vec<bool>,
@@ -118,9 +125,36 @@ struct State {
     palette: Vec<Option<Rgb>>,
     preceding_char: Option<char>,
     clipboard_read: bool,
+    clipboard_write: bool,
     dark: bool,
     selection: Option<Selection>,
     events: Vec<Event>,
+}
+
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    let digits = text.as_bytes();
+    if digits.is_empty() || !digits.len().is_multiple_of(2) {
+        return None;
+    }
+    digits.chunks(2).map(|pair| Some((char::from(pair[0]).to_digit(16)? * 16 + char::from(pair[1]).to_digit(16)?) as u8)).collect()
+}
+
+fn to_hex(text: &str) -> String {
+    text.bytes().map(|byte| format!("{byte:02X}")).collect()
+}
+
+// What programs look for before using a feature. An empty value is a flag.
+fn capability(name: &[u8]) -> Option<&'static str> {
+    Some(match name {
+        b"TN" => "xterm-256color",
+        b"Co" => "256",
+        b"RGB" => "8/8/8",
+        b"Tc" | b"Su" => "",
+        b"Smulx" => "\x1b[4:%p1%dm",
+        b"Setulc" => "\x1b[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%dm",
+        b"Ms" => "\x1b]52;%p1%s;%p2%s\x07",
+        _ => return None,
+    })
 }
 
 fn initial_tabs(columns: usize) -> Vec<bool> {
@@ -142,6 +176,7 @@ impl Terminal {
             keyboard_stack: Vec::new(),
             inactive_keyboard_flags: 0,
             inactive_keyboard_stack: Vec::new(),
+            modify_other_keys: 0,
             region_start: 0,
             region_end: size.lines as i32,
             tabs: initial_tabs(size.columns),
@@ -153,6 +188,7 @@ impl Terminal {
             palette: vec![None; PALETTE_SIZE],
             preceding_char: None,
             clipboard_read: settings.clipboard_read,
+            clipboard_write: settings.clipboard_write,
             dark: true,
             selection: None,
             events: Vec::new(),
@@ -220,6 +256,7 @@ impl Terminal {
             utf8_mouse: mode.contains(Modes::UTF8_MOUSE),
             synchronized: mode.contains(Modes::SYNCHRONIZED_UPDATE),
             kitty_flags: self.state.keyboard_flags,
+            modify_other_keys: self.state.modify_other_keys,
         }
     }
 
@@ -298,6 +335,7 @@ impl Terminal {
         let state = &mut self.state;
         state.default_cursor_style = CursorStyle { shape: settings.cursor_shape, blinking: settings.cursor_blinks };
         state.clipboard_read = settings.clipboard_read;
+        state.clipboard_write = settings.clipboard_write;
         state.grapheme_clustering = settings.grapheme_clustering;
         let title = state.title.clone();
         state.send(match title {
@@ -1196,6 +1234,7 @@ impl State {
         self.mode = Modes::initial(self.grapheme_clustering);
         self.keyboard_flags = 0;
         self.inactive_keyboard_flags = 0;
+        self.modify_other_keys = 0;
         self.palette.fill(None);
         self.send(Event::CursorBlinkingChange);
         self.set_title(None);
@@ -1524,6 +1563,28 @@ impl State {
         }
     }
 
+    // Marks the first cell of every line between the prompt and the cursor, which is
+    // where the output is about to start, so a command of several lines is not taken
+    // for its own output.
+    fn mark_command(&mut self, prompt: &str, command: &str) {
+        let cursor = self.grid.cursor.line as i32;
+        let top = (cursor - COMMAND_LINES).max(self.grid.topmost_line());
+        let is_prompt = |line: &i32| {
+            let cells = &self.grid.row(*line).cells;
+            cells.iter().any(|cell| self.links[self.styles.get(cell.style).hyperlink as usize].uri == prompt)
+        };
+        let Some(found) = (top..cursor).rev().find(is_prompt) else { return };
+        if found + 1 == cursor {
+            return;
+        }
+        let link = self.link_id(Link { id: None, uri: command.to_string() });
+        for line in found + 1..cursor {
+            let mut style = *self.styles.get(self.grid.row(line).cells[0].style);
+            style.hyperlink = link;
+            self.grid.row_mut(line).cells[0].style = self.styles.intern(style);
+        }
+    }
+
     fn delete_images_at(&mut self, mode: &[u8], x: usize, y: usize, wanted: &HashSet<&[u8]>, free: bool) {
         let (lines, columns) = (self.lines(), self.columns());
         let cells: Vec<(usize, usize)> = match mode {
@@ -1731,6 +1792,17 @@ impl Perform for State {
                     self.sgr(&mut arguments);
                 }
             }
+            (b'm', [b'>']) => {
+                // XTMODKEYS. Without a resource every one goes back to its default.
+                let level = match arguments.next_raw() {
+                    Some([4, ..]) => arguments.next_or(0).min(2) as u8,
+                    None | Some([0, ..]) => 0,
+                    Some(_) => return,
+                };
+                self.modify_other_keys = level;
+            }
+            (b'm', [b'?']) if arguments.next_or(0) == 4 => self.reply(format!("\x1b[>4;{}m", self.modify_other_keys)),
+            (b'n', [b'>']) if arguments.next_or(0) == 4 => self.modify_other_keys = 0,
             (b'n', []) => self.device_status(arguments.next_or(0)),
             (b'n', [b'?']) => self.private_device_status(arguments.next_or(0)),
             (b'P', []) => self.delete_chars(arguments.next_or(1) as usize),
@@ -1746,6 +1818,9 @@ impl Perform for State {
                     _ => return,
                 };
                 self.set_cursor_style(shape.map(|shape| CursorStyle { shape, blinking: id % 2 == 1 }));
+            }
+            (b'q', [b'>']) if arguments.next_or(0) == 0 => {
+                self.reply(format!("\x1bP>|Brisa {}\x1b\\", env!("CARGO_PKG_VERSION")));
             }
             (b'r', []) => {
                 let top = arguments.next_or(1) as usize;
@@ -1793,6 +1868,45 @@ impl Perform for State {
             (b'X', []) => self.erase_chars(arguments.next_or(1) as usize),
             (b'Z', []) => self.move_backward_tabs(arguments.next_or(1)),
             _ => {}
+        }
+    }
+
+    // The answers hold only text written here, or hexadecimal digits: a program that
+    // could make the terminal type back its own words could run them in the shell.
+    fn dcs_request(&mut self, intermediate: u8, data: &[u8]) {
+        if intermediate == b'$' {
+            let report = match data {
+                b"m" => Some(self.grid.cursor.template.style.sgr_report() + "m"),
+                b" q" => {
+                    let style = self.cursor_style.unwrap_or(self.default_cursor_style);
+                    let steady = match style.shape {
+                        CursorShape::Underline => 4,
+                        CursorShape::Beam => 6,
+                        _ => 2,
+                    };
+                    Some(format!("{} q", steady - u8::from(style.blinking)))
+                }
+                b"r" => Some(format!("{};{}r", self.region_start + 1, self.region_end)),
+                _ => None,
+            };
+            self.reply(match report {
+                Some(report) => format!("\x1bP1$r{report}\x1b\\"),
+                None => "\x1bP0$r\x1b\\".to_string(),
+            });
+            return;
+        }
+        for encoded in data.split(|&byte| byte == b';').take(MAX_CAPABILITY_REQUESTS) {
+            let name = std::str::from_utf8(encoded).unwrap_or_default();
+            let answer = match capability(&from_hex(name).unwrap_or_default()) {
+                Some(_) if name.eq_ignore_ascii_case(CLIPBOARD_CAPABILITY) && !self.clipboard_write => None,
+                Some("") => Some(name.to_string()),
+                Some(value) => Some(format!("{name}={}", to_hex(value))),
+                None => None,
+            };
+            self.reply(match answer {
+                Some(answer) => format!("\x1bP1+r{answer}\x1b\\"),
+                None => "\x1bP0+r\x1b\\".to_string(),
+            });
         }
     }
 
@@ -1853,14 +1967,15 @@ impl Perform for State {
                     uri.push(';');
                     uri.push_str(std::str::from_utf8(param).unwrap_or_default());
                 }
-                if uri.is_empty() {
-                    self.set_hyperlink(None);
-                    return;
-                }
                 let id = params[1]
                     .split(|&byte| byte == b':')
                     .find_map(|pair| pair.strip_prefix(b"id="))
                     .and_then(|id| std::str::from_utf8(id).ok().map(str::to_owned));
+                let too_long = uri.len() > MAX_LINK_LENGTH || id.as_ref().is_some_and(|id| id.len() > MAX_LINK_LENGTH);
+                if uri.is_empty() || too_long {
+                    self.set_hyperlink(None);
+                    return;
+                }
                 self.set_hyperlink(Some(Link { id, uri }));
             }
             b"7771" if params.len() == 5 => {
@@ -1874,6 +1989,11 @@ impl Perform for State {
                 let (Some(x), Some(y)) = (number(params[3]), number(params[4])) else { return };
                 let wanted: HashSet<&[u8]> = params[5].split(|&byte| byte == b',').filter(|link| !link.is_empty()).collect();
                 self.delete_images_at(params[2], x, y, &wanted, params[1] == b"1");
+            }
+            b"7773" if params.len() == 3 => {
+                if let (Ok(prompt), Ok(command)) = (std::str::from_utf8(params[1]), std::str::from_utf8(params[2])) {
+                    self.mark_command(prompt, command);
+                }
             }
             b"10" | b"11" | b"12" => {
                 if params.len() < 2 {
@@ -2149,6 +2269,16 @@ mod tests {
         assert_eq!(titles(&mut titled), [Some("t;".repeat(30))]);
     }
 
+    #[test]
+    fn very_long_links_are_shown_as_plain_text() {
+        let link = |length: usize| format!("https://example.com/{}", "a".repeat(length - 20));
+        for (uri, id, linked) in [(link(2083), "", true), (link(2084), "", false), (link(40), &*"i".repeat(3000), false)] {
+            let terminal = terminal(4, 1, format!("\x1b]8;;https://before.example\x07\x1b]8;id={id};{uri}\x07x").as_bytes());
+            assert_eq!(terminal.cell(Point::new(0, 0)).character(), 'x');
+            assert_eq!(terminal.cell(Point::new(0, 0)).hyperlink(), linked.then_some(uri.as_str()));
+        }
+    }
+
     fn terminal_with_title(title: &str) -> Terminal {
         terminal(4, 1, format!("\x1b]2;{title}\x07").as_bytes())
     }
@@ -2189,6 +2319,68 @@ mod tests {
     fn zero_width_characters_per_cell_are_bounded() {
         let terminal = terminal(4, 1, format!("e{}", "\u{301}".repeat(1000)).as_bytes());
         assert_eq!(terminal.cell(Point::new(0, 0)).zerowidth().len(), 16);
+    }
+
+    #[test]
+    fn programs_can_ask_for_the_version_and_the_current_settings() {
+        let mut terminal = terminal(20, 10, b"\x1b[>q\x1b[>0q\x1b[>1q");
+        let version = format!("\x1bP>|Brisa {}\x1b\\", env!("CARGO_PKG_VERSION"));
+        assert_eq!(replies(&mut terminal), [version.clone(), version]);
+        for (setup, request, report) in [
+            ("", "m", "0m"),
+            ("\x1b[4:3m", "m", "0;4:3m"),
+            ("\x1b[0;48;2;1;2;3m", "m", "0;48:2:1:2:3m"),
+            ("\x1b[0;1;2;3;4;7;8;9;31;102;58;5;200m", "m", "0;1;2;3;4;7;8;9;31;102;58:5:200m"),
+            ("\x1b[0;21;38;5;99;49m", "m", "0;38:5:99m"),
+            ("\x1b[0m\x1b[5 q", " q", "5 q"),
+            ("\x1b[2 q", " q", "2 q"),
+            ("\x1b[3;7r", "r", "3;7r"),
+        ] {
+            terminal.advance(format!("{setup}\x1bP$q{request}\x1b\\").as_bytes());
+            assert_eq!(replies(&mut terminal), [format!("\x1bP1$r{report}\x1b\\")], "{setup:?}");
+        }
+    }
+
+    #[test]
+    fn answers_never_repeat_what_the_program_sent() {
+        let mut terminal = terminal(20, 4, b"");
+        for request in ["\x1bP$q;id\n\x1b\\", "\x1bP$q\"p\x1b\\"] {
+            terminal.advance(request.as_bytes());
+            assert_eq!(replies(&mut terminal), ["\x1bP0$r\x1b\\"]);
+        }
+        for name in ["id", "6964", "4D7", "", "\u{e9}\u{e9}"] {
+            terminal.advance(format!("\x1bP+q{name}\x1b\\").as_bytes());
+            assert_eq!(replies(&mut terminal), ["\x1bP0+r\x1b\\"], "{name}");
+        }
+        terminal.advance(format!("\x1bP+q{}\x1b\\", ["5463"; 100].join(";")).as_bytes());
+        assert_eq!(replies(&mut terminal).len(), MAX_CAPABILITY_REQUESTS);
+    }
+
+    #[test]
+    fn capabilities_say_what_brisa_can_do() {
+        let mut terminal = terminal(20, 4, b"\x1bP+q5463;436f;524742;4d73;536d756c78\x1b\\");
+        let expected =
+            ["5463", "436f=323536", "524742=382F382F38", "4d73=1B5D35323B25703125733B257032257307", "536d756c78=1B5B343A25703125646D"];
+        assert_eq!(replies(&mut terminal), expected.map(|answer| format!("\x1bP1+r{answer}\x1b\\")));
+        terminal.configure(&Settings { clipboard_write: false, ..Settings::default() });
+        terminal.advance(b"\x1bP+q4d73\x1b\\");
+        assert_eq!(replies(&mut terminal), ["\x1bP0+r\x1b\\"]);
+    }
+
+    #[test]
+    fn modify_other_keys_is_set_reported_and_reset() {
+        let mut terminal = terminal(4, 1, b"\x1b[?4m\x1b[>4;2m\x1b[?4m");
+        assert_eq!(replies(&mut terminal), ["\x1b[>4;0m", "\x1b[>4;2m"]);
+        assert_eq!(terminal.mode().modify_other_keys, 2);
+        terminal.advance(b"\x1b[>1;2m");
+        assert_eq!(terminal.mode().modify_other_keys, 2);
+        for (sequence, level) in
+            [("\x1b[>4m", 0), ("\x1b[>4;1m", 1), ("\x1b[>4n", 0), ("\x1b[>4;9m", 2), ("\x1b[>m", 0), ("\x1b[>4;1m\x1bc", 0)]
+        {
+            terminal.advance(sequence.as_bytes());
+            assert_eq!(terminal.mode().modify_other_keys, level, "{sequence:?}");
+        }
+        assert!(terminal.cell(Point::new(0, 0)).character() == ' ');
     }
 
     #[test]

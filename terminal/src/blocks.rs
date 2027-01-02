@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::emulator::{Point, Screen};
 use crate::shell::{LineEditor, ShellKind};
-use crate::shell_stream::{ShellEvent, is_failure, parse_block_uri};
+use crate::shell_stream::{ShellEvent, is_failure, parse_block_uri, parse_command_uri};
 
 pub const BLOCK_LIMIT: usize = 1000;
 const CONTEXT_SCAN: i32 = 5000;
@@ -64,6 +64,7 @@ impl ShellState {
             | ShellEvent::Directory(_)
             | ShellEvent::Notify { .. }
             | ShellEvent::Progress(_)
+            | ShellEvent::Status(_)
             | ShellEvent::Reply(_)
             | ShellEvent::ImagesChanged => {}
         }
@@ -107,7 +108,11 @@ impl ShellState {
 }
 
 pub fn row_block(term: &Screen, line: i32) -> Option<u64> {
-    (0..term.columns()).find_map(|column| parse_block_uri(term.cell(Point::new(line, column)).hyperlink()?.uri()))
+    (0..term.columns()).find_map(|column| parse_block_uri(&term.cell(Point::new(line, column)).hyperlink_uri()?))
+}
+
+fn command_row(term: &Screen, line: i32) -> Option<u64> {
+    parse_command_uri(&term.cell(Point::new(line, 0)).hyperlink_uri()?)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,7 +135,9 @@ pub fn classify(term: &Screen, from: i32, to: i32) -> Vec<(i32, RowKind)> {
     for line in start..=to {
         let kind = match (row_block(term, line), previous) {
             (Some(block), _) => RowKind::Prompt(block),
-            (None, RowKind::Prompt(block) | RowKind::Command(block)) if previous_wraps => RowKind::Command(block),
+            (None, RowKind::Prompt(block) | RowKind::Command(block)) if previous_wraps || command_row(term, line) == Some(block) => {
+                RowKind::Command(block)
+            }
             (None, RowKind::Prompt(block) | RowKind::Command(block) | RowKind::Output(block)) => RowKind::Output(block),
             (None, RowKind::Unknown) => RowKind::Unknown,
         };
@@ -180,7 +187,7 @@ pub fn input_start(term: &Screen) -> Option<(i32, usize)> {
     (limit..=cursor).rev().find_map(|line| {
         let last = (0..term.columns())
             .rev()
-            .find(|&column| term.cell(Point::new(line, column)).hyperlink().is_some_and(|link| parse_block_uri(link.uri()).is_some()))?;
+            .find(|&column| term.cell(Point::new(line, column)).hyperlink_uri().is_some_and(|uri| parse_block_uri(&uri).is_some()))?;
         Some((line, last + 1))
     })
 }
@@ -247,7 +254,7 @@ pub fn prompt_starts(term: &Screen) -> Vec<i32> {
 }
 
 fn leading_block(term: &Screen, line: i32) -> Option<u64> {
-    (0..term.columns().min(LEADING_COLUMNS)).find_map(|column| parse_block_uri(term.cell(Point::new(line, column)).hyperlink()?.uri()))
+    (0..term.columns().min(LEADING_COLUMNS)).find_map(|column| parse_block_uri(&term.cell(Point::new(line, column)).hyperlink_uri()?))
 }
 
 pub fn prompt_marks(term: &Screen, shell: &ShellState) -> Vec<(i32, bool)> {
@@ -377,6 +384,26 @@ mod tests {
     }
 
     const SESSION: &[u8] = b"\x1b]133;A\x07~ $ \x1b]133;B\x07false\r\n\x1b]133;C\x07oops\r\nmore\r\n\x1b]133;D;1\x07\x1b]133;A\x07~ $ \x1b]133;B\x07echo hi\r\n\x1b]133;C\x07hi\r\n\x1b]133;D;0\x07\x1b]133;A\x07~ $ \x1b]133;B\x07";
+
+    #[test]
+    fn a_command_of_several_lines_is_not_part_of_its_output() {
+        let term = terminal(
+            b"\x1b]133;A\x07~ $ \x1b]133;B\x07for i in 1 2; do\r\n  echo $i\r\n\r\ndone\r\n\x1b]133;C\x071\r\n2\r\n\x1b]133;D;0\x07\x1b]133;A\x07~ $ \x1b]133;B\x07",
+        );
+        let term = term.lock();
+        let kinds: Vec<RowKind> = classify(&term, 0, 6).into_iter().map(|(_, kind)| kind).collect();
+        let command = RowKind::Command(1);
+        assert_eq!(kinds, [RowKind::Prompt(1), command, command, command, RowKind::Output(1), RowKind::Output(1), RowKind::Prompt(2)]);
+        assert_eq!(output_text(&term, 1).as_deref(), Some("1\n2"));
+    }
+
+    #[test]
+    fn programs_cannot_mark_their_output_as_the_command() {
+        let term = terminal(
+            b"\x1b]133;A\x07~ $ \x1b]133;B\x07cat x\r\n\x1b]133;C\x07one\r\ntwo\r\n\x1b]7773;brisa:block/1;brisa:command/1\x07three\r\n",
+        );
+        assert_eq!(output_text(&term.lock(), 1).as_deref(), Some("one\ntwo\nthree"));
+    }
 
     #[test]
     fn rows_are_classified_by_their_prompt_marks() {

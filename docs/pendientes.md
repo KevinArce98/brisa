@@ -13,6 +13,11 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 - [x] **`git status` del prompt en repos hostiles.** Hecho: el prompt de zsh, bash y PowerShell desactiva los filtros `clean` y `process` que vienen de la config del repo (`local` o `worktree`) antes de `git status`, además de `core.fsmonitor`. Los filtros de la config global, como Git LFS, siguen funcionando. Si el nombre del filtro no se puede desactivar, no se muestra el estado de git.
 - [x] **`OSC 133;D` falso en shells sin integración.** Hecho: SECURITY.md lo documenta como limitación conocida, con lo que puede y no puede hacer un marcador falso. Al escribir las pruebas de fish salió un problema real: fish 4 y los temas de prompt escriben su propio `133;A` junto al de Brisa, eso movía el comando a otro bloque y un `133;D` falso lo daba por terminado aunque el shell tuviera la integración. Ahora todo `133;A` antes de que empiece el comando pertenece al mismo prompt.
 
+- [x] **Rutas de red en Windows.** Hecho en la 1.3.0: la salida de un programa (gráficos kitty con `t=f` o `t=t`) y los enlaces `brisa://` podían nombrar `\\servidor\recurso`, y Windows se identifica ante ese servidor al mirar la ruta. `opener::is_network_path` reconoce ahora también `\??\UNC\`. Cualquier ruta que llegue de la salida de un programa debe pasar por ahí antes de tocar el disco. Falta comprobarlo a mano en Windows; la prueba de CI usa `\\localhost\C$`.
+- [x] **Secuencias de escape en el nombre de una carpeta.** Hecho en la 1.3.0 para el prompt de bash; zsh ya las neutralizaba.
+- [ ] **`CSI 65535 b` sin límite.** Nueve bytes escriben 65 535 celdas, así que un archivo de 1 MB ocupa la CPU cerca de un minuto. Limitarlo a una pantalla. (S)
+- [ ] **Salida pequeña que ocupa mucha memoria.** `CSI 22 t` + `CSI 23 t` encola una copia del título (hasta 4 KB) por cada 10 bytes, y las respuestas a consultas se acumulan si el programa no las lee. (S)
+
 ## 2. Calidad y CI
 
 - [x] **Añadir a CI clippy, fmt, `--locked` y MSRV.** Hecho: clippy con `-D warnings` en macOS, Windows y Linux, `cargo fmt --check`, `cargo test --locked` y builds de release con `--locked`. `rust-version = "1.92"` es el mínimo que piden las dependencias, y un job compila con esa versión.
@@ -46,6 +51,7 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 - [ ] Encabezado fijo, quick select y glifos propios de box-drawing en Windows y Linux, con escala 1x y 2x. En macOS se vieron bien en la build de desarrollo.
 - [ ] Gráficos kitty con yazi, ranger, `kitten icat` (también con un GIF animado), `chafa -f kitty`, `timg` y fzf. El demo propio se vio bien en macOS (2x) y Linux (1x, Xvfb con GL); con Vulkan por software (lavapipe) en Xvfb la ventana quedó negra.
 - [ ] Intercambiar e igualar paneles con el teclado en Windows y Linux (en macOS se probó en la app).
+- [ ] De la 1.3.0, en Windows y Linux: pegar en la paleta y en la búsqueda, seleccionar arrastrando fuera del panel, las marcas de estado en las pestañas y abrir la última salida en el editor.
 - [x] `brew install --cask kevinarce98/brisa/brisa` desde `main` (con `brew trust`) y `scoop install brisa/brisa` en Windows: instalan, enlazan `brisa` y Scoop crea el atajo del menú Inicio.
 - [ ] Emoji con VS16 en modo 2027: la celda ya mide 2, pero ❤️ se dibuja con el corazón de texto porque la fuente de respaldo no respeta VS16. Ver si cosmic-text puede elegir la fuente de emoji en ese caso.
 
@@ -68,34 +74,54 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 - [x] **Paneles con el teclado.** Redimensionar ya existía (Ctrl+Cmd+flechas). Ahora `swap_pane_*` (Ctrl+Opción+Cmd+flechas en macOS, sin atajo en Windows y Linux) y `equalize_panes` (Ctrl+Cmd+= y Ctrl+Alt+=), en la paleta, el menú Shell y Ajustes.
 - [x] **Distribución.** El repo sirve de tap de Homebrew (`Casks/brisa.rb`) y de bucket de Scoop (`bucket/brisa.json`); los manifiestos de winget están en `packaging/winget`. `terminal/scripts/update-packages.sh <versión>` los pone al día con los SHA-256 del release publicado. La guía está en `packaging/README.md`. Homebrew oficial y Scoop Extras piden más estrellas, así que por ahora van en el repo.
 - [x] **Gráficos kitty en Windows.** `scripts/package.sh` mete en el zip el `conpty.dll` y `OpenConsole.exe` de Microsoft, verificados contra el SHA-512 que publica NuGet, y `conpty.rs` los carga. El actualizador espera a que se cierren esos `OpenConsole.exe` antes de cambiar la carpeta. Para subir de versión, cambia `conpty_version` y `conpty_sha512` en el script (el hash está en el catálogo de NuGet).
-- [x] **Paquete en winget-pkgs.** Hecho: microsoft/winget-pkgs#509834 (Brisa 1.1.0, desde el fork `KevinArce98/winget-pkgs`) se fusionó el 1 de enero de 2027. Falta enviar la 1.2.1, a la que ya apuntan los manifiestos de `packaging/winget`; hasta entonces winget ofrece la 1.1.0. Las versiones siguientes se envían con `komac submit packaging/winget` o `wingetcreate submit`. (S)
+- [x] **Paquete en winget-pkgs.** Hecho: microsoft/winget-pkgs#509834 (Brisa 1.1.0, desde el fork `KevinArce98/winget-pkgs`) se fusionó el 1 de enero de 2027. Hasta enviar otra versión, winget ofrece la 1.1.0. Envía la 1.3.0 directamente, no la 1.2.1, que tiene el problema de seguridad en Windows descrito abajo. Las versiones siguientes se envían con `komac submit packaging/winget` o `wingetcreate submit`. (S)
 - [ ] **Firma de código en Windows** para que SmartScreen no avise. SignPath Foundation rechazó la solicitud el 18 de diciembre de 2026 por falta de visibilidad pública (estrellas, forks, artículos); aceptan otra cuando el proyecto sea más conocido. Por ahora Brisa no firma en Windows. Los pasos de SignPath siguen en el workflow, apagados hasta que exista la variable `SIGNPATH_ORGANIZATION_ID`, y sirven también con un plan pago de SignPath. Otras opciones evaluadas: el certificado Open Source de Certum (€69, tarjeta física, se firma en local) y Azure Artifact Signing (en la nube, de pago mensual). (S + costo o nueva solicitud)
 
 ## 6. Funciones nuevas: prioridad media
 
 - [ ] **Modo vi / copia:** seleccionar y copiar solo con el teclado. (M)
 - [ ] **Sixel.** (M)
-- [ ] **modifyOtherKeys.** (S)
-- [ ] **Consultas de capacidades:** XTVERSION, XTGETTCAP, DA3 y DECRQSS. (S)
+- [x] **modifyOtherKeys.** Hecho en la 1.3.0, niveles 1 y 2. Comprobado con Vim 9.1; falta probarlo dentro de tmux.
+- [x] **Consultas de capacidades:** XTVERSION, XTGETTCAP y DECRQSS. Hecho en la 1.3.0. Las respuestas nunca repiten lo que envió el programa. Falta DA3, y probar Neovim (subrayado curvo, color y portapapeles por ssh).
 - [ ] **Terminfo propio** (`xterm-brisa`) que anuncie undercurl, truecolor y salida sincronizada, y que se envíe por ssh. Mantener `xterm-256color` como respaldo. (S–M)
 - [ ] **Integración ssh:** prompt, bloques y carpeta actual en el servidor remoto. (M)
 - [ ] **Otros modos:** 2048 (redimensión en banda), ratón 1016 (coordenadas en píxeles), pantalla alterna 47 y 1047, DECSTR, DECSLRM, overline y blink. (S cada uno)
-- [ ] **Atenuar los paneles sin foco.** (S)
+- [x] **Atenuar los paneles sin foco.** Ya existía (`dim_unfocused`, 28 %), sin ajuste para cambiarlo.
 - [ ] **Mover paneles y pestañas entre ventanas** arrastrando. (M)
 - [ ] **Espacios de trabajo con nombre** y layouts guardados por proyecto. (M)
 - [ ] **Atajos encadenados o tecla líder**, al estilo tmux. (M)
-- [ ] **Atajo que envía texto o una secuencia de escape** arbitraria (verificar si ya cubre `snippet:`). (S)
+- [x] **Atajo que envía texto o una secuencia de escape.** Ya existía como `send:`; documentado en la 1.3.0.
 - [ ] **CLI más amplia:** enviar texto a un panel, leer su salida y listar paneles, útil para scripts y agentes. (M)
-- [ ] **Abrir el scrollback o la última salida en el editor o pager.** (S)
+- [x] **Abrir la última salida en el editor.** Hecho en la 1.3.0 (`open_last_output`). Falta el scrollback entero.
 - [ ] **Guardar la sesión en un archivo y exportar a HTML o ANSI.** (S)
 - [ ] **Snippets con parámetros**, que piden valores antes de ejecutarse. (S)
-- [ ] **Estado de agentes en las pestañas**, como iTerm2 3.7 y el OSC 7501 de Ghostty. (S)
+- [x] **Estado de agentes en las pestañas** (OSC 7501, revisión 0.4). Hecho en la 1.3.0 en `src/program_status.rs`. Avisa solo cuando un programa empieza a esperar. Falta verlo con Claude Code 2.1.295 o posterior.
+- [x] **Reabrir la pestaña cerrada.** Hecho en la 1.3.0 (`src/app/closed_tabs.rs`).
 - [ ] **Más temas incluidos** y **contraste mínimo**. (S)
 - [ ] **Builds ARM64** para Windows y Linux. (S–M)
 - [ ] **Paquetes Linux:** .deb, .rpm, AppImage, Flatpak y AUR. (M)
 - [ ] **Integración con nushell** y paridad completa en fish (sugerencias, resaltado, prompt). (M)
 - [ ] **Render por software sin GPU** (máquinas virtuales, escritorio remoto): verificar qué pasa hoy y añadir respaldo. (S–M)
 - [ ] **Confirmar enlaces OSC 8 cuyo texto no coincide con el destino**, y avisar de dominios con caracteres engañosos. (S)
+
+### Defectos encontrados el 1 de enero de 2027, sin arreglar
+
+Salieron de leer el código; confírmalos antes de tocarlos.
+
+- [ ] En PowerShell, repetir el mismo comando quizá deja el segundo sin bloque ni estado, porque PSReadLine no llama a `AddToHistoryHandler` con una línea repetida. (S–M)
+- [ ] En Windows y Linux, cerrar la última ventana normal cierra la terminal rápida sin preguntar, aunque tenga un comando corriendo. (S)
+- [ ] El aviso de una terminal rápida oculta la muestra fuera de la pantalla (`reveal_pane` no llama a `show_quick`). (S)
+- [ ] La coincidencia actual de la búsqueda se corre mientras llega salida. (S–M)
+- [ ] Shift+Inicio, Fin, RePág y AvPág no llegan a los programas de pantalla completa. (S)
+- [ ] En Linux no hay selección primaria ni pegado con el botón central. (S–M)
+- [ ] El movimiento del ratón se informa aunque no cambie de celda. (S)
+- [ ] Un snippet que no se puede ejecutar no avisa, y no respeta "Escribir en todos los paneles". (S)
+- [ ] Limpiar la pantalla no libera las imágenes. (S–M)
+- [ ] `OSC 4` con 8 colores o más se descarta entera. (S)
+- [ ] La paleta usa el historial del primer shell que encuentra, no el del shell en uso. (S)
+- [ ] El primer arranque escribe todos los valores por defecto en `config.json`, así que cambiarlos después no llega a quien ya usa Brisa. (S + migración)
+- [ ] En zsh, Brisa pisa `menu`, `matcher-list`, `list-colors` y el formato de las descripciones que ponga `.zshrc`. (S)
+- [ ] Un `session.json` ilegible se descarta y se reemplaza a los 2 segundos; guardar una copia. (S)
 
 ## 7. Funciones nuevas: prioridad baja
 
@@ -118,7 +144,7 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 2. Búsqueda con regex, modos 2031 y 2026, barra de desplazamiento con marcas. Hecho, en la 1.1.0.
 3. Encabezado de comando fijo y modo hints. Hecho.
 4. Grafemas, box-drawing y ligaduras. Hecho.
-5. Distribución (Homebrew, winget, Scoop). Hecho; falta enviar la 1.2.1 a winget. La firma de Windows está lista en CI y espera la solicitud a SignPath.
+5. Distribución (Homebrew, winget, Scoop). Hecho; falta enviar la 1.3.0 a winget. La firma de Windows está lista en CI y espera la solicitud a SignPath.
 6. Gráficos kitty. Hecho, con animaciones y borrado por posición.
 
 ## Lo que Brisa ya hace mejor que la mayoría

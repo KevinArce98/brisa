@@ -1,3 +1,16 @@
+# The arguments as one command line that PowerShell splits back into the same words.
+function global:__brisaQuoted([string[]]$words) {
+    $quoted = @($words | ForEach-Object {
+        if ($_ -match '^[\p{L}\p{N}_./\\:=+-]+$') {
+            $_
+        } else {
+            "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($_) + "'"
+        }
+    })
+    if ($quoted[0].StartsWith("'")) { $quoted[0] = '& ' + $quoted[0] }
+    $quoted -join ' '
+}
+
 function global:brisa {
     $usage = $global:__brisaMessages.usage
     $controlCharacters = $global:__brisaMessages.controlCharacters
@@ -30,15 +43,14 @@ function global:brisa {
             return
         }
         $action = 'run'
-        $command = $words[1..($words.Count - 1)] -join ' '
+        $command = if ($words.Count -eq 2) { $words[1] } else { __brisaQuoted $words[1..($words.Count - 1)] }
     } elseif ($first -ceq 'ssh') {
-        $target = if ($words.Count -gt 1) { $words[1] } else { '' }
-        if ($target -notmatch '^[A-Za-z0-9_.@:\[\]][A-Za-z0-9_.@:\[\]-]*$') {
+        if ($words.Count -lt 2 -or -not $words[1]) {
             [Console]::Error.WriteLine($usage)
             return
         }
         $action = 'run'
-        $command = "ssh $target"
+        $command = __brisaQuoted $words
     } elseif ($first) {
         $directory = $first
     }
@@ -221,20 +233,20 @@ function global:__brisaRecordDirectory {
     try {
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $lines = New-Object System.Collections.Generic.List[string]
-        $found = $false
+        $visits = 1
         if (Test-Path -LiteralPath $global:__brisaDirsFile) {
             foreach ($entry in [IO.File]::ReadAllLines($global:__brisaDirsFile)) {
                 $fields = $entry -split '\|', 3
                 if ($fields.Count -ne 3 -or $fields[0] -notmatch '^\d+$' -or $fields[1] -notmatch '^\d+$') { continue }
                 if ($fields[2] -eq $here) {
-                    $lines.Add("$([int64]$fields[0] + 1)|$now|$here")
-                    $found = $true
+                    $visits = [int64]$fields[0] + 1
                 } else {
                     $lines.Add($entry)
                 }
             }
         }
-        if (-not $found) { $lines.Add("1|$now|$here") }
+        # The newest visit goes last, because the limit drops entries from the start.
+        $lines.Add("$visits|$now|$here")
         $kept = if ($lines.Count -gt 400) { $lines.GetRange($lines.Count - 400, 400) } else { $lines }
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $global:__brisaDirsFile))
         $temporary = "$global:__brisaDirsFile.$PID.tmp"
@@ -360,6 +372,7 @@ function global:__brisaGitSummary {
 function global:__brisaPrompt([bool]$succeeded) {
     $escape = [char]27
     $location = if ($PWD.Provider.Name -eq 'FileSystem') { $PWD.ProviderPath } else { "$PWD" }
+    $location = $location -replace '[\x00-\x1f\x7f]', ''
     if ($location -eq $HOME -or $location.StartsWith("$HOME\")) { $location = '~' + $location.Substring($HOME.Length) }
     $parent = ''
     $folder = $location

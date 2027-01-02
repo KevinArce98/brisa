@@ -13,6 +13,7 @@ use crate::menu::{Kind, Menu};
 use crate::palette::Palette;
 use crate::pane::{self, Pane};
 use crate::popup::{Entry, Popup};
+use crate::program_status::{Record, State};
 use crate::render::{Label, Layer, WindowRenderer};
 use crate::search::Toggle;
 use crate::tabbar::{self, TabBar};
@@ -200,6 +201,7 @@ pub enum Closing {
     OtherTabs(usize),
     Window,
     Quit,
+    Restart,
 }
 
 impl Closing {
@@ -207,7 +209,7 @@ impl Closing {
         match self {
             Closing::Tab(index) => tabs.len() == 1 && index == 0,
             Closing::Pane(pane) => tabs.len() == 1 && tabs[0].root.panes() == [pane],
-            Closing::OtherTabs(_) | Closing::Window | Closing::Quit => false,
+            Closing::OtherTabs(_) | Closing::Window | Closing::Quit | Closing::Restart => false,
         }
     }
 }
@@ -348,7 +350,7 @@ impl BrisaWindow {
 
     pub fn scrollbar_at(&self, x: f32, y: f32) -> Option<PaneId> {
         let scale = self.scale();
-        self.active_tab()?.root.panes().into_iter().find(|id| {
+        self.placements().into_iter().map(|(id, _)| id).find(|id| {
             self.panes
                 .get(id)
                 .is_some_and(|pane| pane.scroll_view.has_history() && crate::scrollbar::track(pane.rect, scale).contains(x, y))
@@ -389,13 +391,34 @@ impl BrisaWindow {
         self.tab_label(self.active)
     }
 
+    // What a program in the tab wants the user to know: that it waits for them, or a
+    // result they have not seen.
+    pub fn tab_status(&self, index: usize) -> Option<&Record> {
+        let panes = self.tabs.get(index)?.root.panes();
+        let records = panes.iter().filter_map(|id| {
+            let pane = self.panes.get(id)?;
+            pane.status.summary().filter(|record| match record.state {
+                State::Blocked => true,
+                State::Done | State::Error => pane.status_unseen,
+                State::Idle | State::Working => false,
+            })
+        });
+        records.max_by_key(|record| record.state)
+    }
+
     pub fn tab_activity(&self, index: usize) -> Activity {
         let Some(tab) = self.tabs.get(index) else { return Activity::Idle };
         let panes: Vec<&Pane> = tab.root.panes().iter().filter_map(|id| self.panes.get(id)).collect();
-        if let Some((progress, _)) = panes.iter().find_map(|pane| pane.progress) {
+        match self.tab_status(index).map(|record| record.state) {
+            Some(State::Blocked) => return Activity::Symbol("?", self.theme.ansi[3]),
+            Some(State::Error) => return Activity::Symbol("!", self.theme.ansi[1]),
+            Some(State::Done) => return Activity::Symbol("✓", self.theme.ansi[2]),
+            _ => {}
+        }
+        if let Some(progress) = panes.iter().find_map(|pane| pane.shown_progress()) {
             return Activity::Progress(progress);
         }
-        if panes.iter().any(|pane| pane.shell.running) {
+        if panes.iter().any(|pane| pane.works()) {
             return Activity::Running;
         }
         if panes.iter().any(|pane| pane.failed_unseen) {
@@ -426,6 +449,7 @@ pub enum Activity {
     Progress(crate::shell_stream::Progress),
     Running,
     Mark(Rgb),
+    Symbol(&'static str, Rgb),
     Idle,
 }
 
@@ -492,6 +516,11 @@ pub fn chrome(window: &BrisaWindow) -> Layer {
             Activity::Mark(color) => {
                 layer.rects.push(rounded(dot_area, color, 1.0, dot / 2.0));
                 left += dot + (6.0 * scale).round();
+            }
+            Activity::Symbol(symbol, color) => {
+                let width = cell.width.max(dot);
+                layer.labels.push(Label { x: left, y: text_top, width, text: symbol.to_string(), color, bold: true });
+                left += width + (6.0 * scale).round();
             }
             Activity::Running => {
                 let pulse = 0.35 + 0.65 * (0.5 + 0.5 * (phase * std::f32::consts::TAU).sin());

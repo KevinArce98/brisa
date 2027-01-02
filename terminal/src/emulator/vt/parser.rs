@@ -3,6 +3,7 @@ const MAX_INTERMEDIATES: usize = 2;
 const MAX_OSC_PARAMS: usize = 16;
 const MAX_OSC_LENGTH: usize = 8 * 1024 * 1024;
 const RETAINED_OSC_CAPACITY: usize = 64 * 1024;
+const MAX_DCS_REQUEST_LENGTH: usize = 1024;
 
 pub trait Perform {
     fn print_ascii(&mut self, text: &[u8]);
@@ -11,6 +12,8 @@ pub trait Perform {
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignoring: bool, action: u8);
     fn esc_dispatch(&mut self, intermediates: &[u8], byte: u8);
     fn osc_dispatch(&mut self, params: &[&[u8]], bell_terminated: bool);
+    // DECRQSS (`$`) and XTGETTCAP (`+`), the device control strings that ask something.
+    fn dcs_request(&mut self, intermediate: u8, data: &[u8]);
 }
 
 #[derive(Default)]
@@ -104,6 +107,8 @@ pub struct Parser {
     osc_params: [(usize, usize); MAX_OSC_PARAMS],
     osc_param_count: usize,
     osc_overflow: bool,
+    dcs_request: Option<u8>,
+    dcs_raw: Vec<u8>,
     partial_utf8: [u8; 4],
     partial_utf8_len: usize,
 }
@@ -459,7 +464,7 @@ impl Parser {
                 self.collect(byte);
                 self.state = State::DcsParam;
             }
-            0x40..=0x7e => self.state = State::DcsPassthrough,
+            0x40..=0x7e => self.start_dcs(byte),
             _ => self.anywhere(performer, byte),
         }
     }
@@ -475,7 +480,7 @@ impl Parser {
             0x3a => self.subparam(),
             0x3b => self.next_param(),
             0x3c..=0x3f => self.state = State::DcsIgnore,
-            0x40..=0x7e => self.state = State::DcsPassthrough,
+            0x40..=0x7e => self.start_dcs(byte),
             _ => self.anywhere(performer, byte),
         }
     }
@@ -485,21 +490,34 @@ impl Parser {
             0x00..=0x17 | 0x19 | 0x1c..=0x1f | 0x7f => {}
             0x20..=0x2f => self.collect(byte),
             0x30..=0x3f => self.state = State::DcsIgnore,
-            0x40..=0x7e => self.state = State::DcsPassthrough,
+            0x40..=0x7e => self.start_dcs(byte),
             _ => self.anywhere(performer, byte),
         }
+    }
+
+    fn start_dcs(&mut self, action: u8) {
+        let intermediate = self.intermediates[0];
+        let asks = action == b'q' && self.intermediate_count == 1 && matches!(intermediate, b'$' | b'+');
+        self.dcs_request = asks.then_some(intermediate);
+        self.dcs_raw.clear();
+        self.state = State::DcsPassthrough;
     }
 
     fn advance_dcs_passthrough<P: Perform>(&mut self, performer: &mut P, byte: u8) {
         match byte {
             0x18 | 0x1a => {
                 performer.execute(byte);
+                self.dcs_request = None;
                 self.state = State::Ground;
             }
             0x1b => {
+                if let Some(intermediate) = self.dcs_request.take().filter(|_| self.dcs_raw.len() <= MAX_DCS_REQUEST_LENGTH) {
+                    performer.dcs_request(intermediate, &self.dcs_raw);
+                }
                 self.reset_params();
                 self.state = State::Escape;
             }
+            _ if self.dcs_request.is_some() && self.dcs_raw.len() <= MAX_DCS_REQUEST_LENGTH => self.dcs_raw.push(byte),
             _ => {}
         }
     }
@@ -622,6 +640,7 @@ mod tests {
     struct Recorder {
         text: String,
         osc: Vec<Vec<Vec<u8>>>,
+        dcs: Vec<(u8, Vec<u8>)>,
     }
 
     impl Perform for Recorder {
@@ -642,6 +661,20 @@ mod tests {
         fn osc_dispatch(&mut self, params: &[&[u8]], _: bool) {
             self.osc.push(params.iter().map(|param| param.to_vec()).collect());
         }
+
+        fn dcs_request(&mut self, intermediate: u8, data: &[u8]) {
+            self.dcs.push((intermediate, data.to_vec()));
+        }
+    }
+
+    #[test]
+    fn only_short_device_control_requests_are_dispatched() {
+        let (_, recorder) = feed(&[b"\x1bP$", b"q", b"m\x1b\\a\x1bP+q544e;436f\x1b\\b"]);
+        assert_eq!(recorder.dcs, [(b'$', b"m".to_vec()), (b'+', b"544e;436f".to_vec())]);
+        assert_eq!(recorder.text, "ab");
+        let long = [b"\x1bP+q".to_vec(), b"4".repeat(MAX_DCS_REQUEST_LENGTH + 1), b"\x1b\\".to_vec()].concat();
+        let (_, recorder) = feed(&[b"\x1bPq#0sixel\x1b\\\x1bP1$tx\x1b\\\x1bP$qm\x18\x1bP$$qm\x1b\\", &long, b"c"]);
+        assert!(recorder.dcs.is_empty() && recorder.text == "c", "{:?}", recorder.dcs);
     }
 
     fn feed(chunks: &[&[u8]]) -> (Parser, Recorder) {

@@ -44,7 +44,11 @@ impl App {
             self.windows.get(&window_id).and_then(BrisaWindow::focused_pane).is_some_and(|pane| pane.session.term.lock().mode().alt_screen);
         if self.config.confirm_risky_paste && !alternate {
             let language = self.language();
-            if let Some(risk) = crate::paste::assess(&text, language) {
+            let bracketed = self.windows.get(&window_id).is_some_and(|window| {
+                let panes = Self::input_targets(window).into_iter().filter_map(|pane| window.panes.get(&pane));
+                panes.into_iter().all(|pane| pane.session.term.lock().mode().bracketed_paste)
+            });
+            if let Some(risk) = crate::paste::assess(&text, bracketed, language) {
                 let tr = |english: &'static str| language.tr(english).to_string();
                 let dialog = Dialog {
                     title: tr("Paste this text?"),
@@ -59,6 +63,18 @@ impl App {
             }
         }
         self.paste_now(window_id, text);
+    }
+
+    // The command palette and the search bar take the first line of the clipboard.
+    pub(super) fn paste_into_field(&mut self, id: WindowId) -> bool {
+        let Some(window) = self.windows.get(&id) else { return false };
+        let searching = window.focused_pane().and_then(|pane| pane.search.as_ref()).is_some_and(|search| search.editing);
+        if window.palette.is_none() && !searching {
+            return false;
+        }
+        let pasted = self.clipboard.as_mut().and_then(|clipboard| clipboard.get_text().ok()).unwrap_or_default();
+        self.type_text(id, pasted.lines().next().unwrap_or_default().to_string());
+        true
     }
 
     pub(super) fn paste_now(&mut self, window_id: WindowId, text: String) {
@@ -352,6 +368,7 @@ impl App {
                 }
             }
             Action::RenameTab => self.start_rename(id),
+            Action::ReopenTab => self.reopen_closed_tab(id),
             Action::ToggleQuickTerminal => self.toggle_quick_terminal(event_loop),
             Action::ToggleTabPosition => {
                 let side = !self.config.tabs_on_side();
@@ -390,14 +407,19 @@ impl App {
                 }
             }
             Action::CopyLastOutput => {
-                let text = self.windows.get(&id).and_then(BrisaWindow::focused_pane).and_then(|pane| {
-                    let block = pane.shell.last_finished?;
-                    blocks::output_text(&pane.session.term.lock(), block)
-                });
+                let text = self.last_output(id);
                 if !self.copy_text(text) {
                     crate::secure::beep();
                 }
             }
+            Action::OpenLastOutput => match self.last_output(id).map(|text| crate::output_file::write(&text, &hex_id())) {
+                Some(Ok(path)) => opener::open_path(path, Some(1), None, self.config.editor.clone()),
+                Some(Err(error)) => {
+                    eprintln!("brisa: cannot write the output: {error}");
+                    crate::secure::beep();
+                }
+                None => crate::secure::beep(),
+            },
             Action::RerunLastCommand => {
                 if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
                     let clear = pane.session.kind.clear_line();
@@ -414,6 +436,11 @@ impl App {
         if let Some(window) = self.windows.get(&id) {
             window.window.request_redraw();
         }
+    }
+
+    fn last_output(&self, id: WindowId) -> Option<String> {
+        let pane = self.windows.get(&id).and_then(BrisaWindow::focused_pane)?;
+        blocks::output_text(&pane.session.term.lock(), pane.shell.last_finished?)
     }
 
     pub(super) fn release_key(&mut self, id: WindowId, event: &KeyEvent) {
@@ -528,6 +555,10 @@ impl App {
             return;
         }
 
+        if bound == Some(KeyAction::App(Action::Paste)) && self.paste_into_field(id) {
+            return;
+        }
+        let Some(window) = self.windows.get_mut(&id) else { return };
         if window.palette.is_some() {
             redraw.request_redraw();
             if let Some(key) = input::palette_key(&event, chord) {

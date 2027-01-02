@@ -18,7 +18,7 @@ const BUNDLE_IDENTIFIER: &str = "kevinarce98.brisa.terminal";
 const UPDATE_PUBLIC_KEY: &str = include_str!("../resources/update-signing.pub");
 const SIGNATURE_LIMIT: &str = "65536";
 const CHECK_INTERVAL: u64 = 24 * 60 * 60;
-pub const RETRY_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const RETRY_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// A command that never opens a console window: Brisa is a GUI program on
 /// Windows, so every console tool it starts would otherwise flash one.
@@ -587,17 +587,19 @@ impl Memory {
     }
 
     pub fn due(&self) -> bool {
-        let now = now();
-        now.saturating_sub(self.last_check) >= CHECK_INTERVAL && now.saturating_sub(self.failed_check) >= RETRY_INTERVAL.as_secs()
+        self.time_left().is_zero()
     }
 
-    pub fn retry_delay(&self) -> Option<std::time::Duration> {
-        let now = now();
-        if now.saturating_sub(self.last_check) < CHECK_INTERVAL {
-            return None;
-        }
-        let waited = now.saturating_sub(self.failed_check);
-        (waited < RETRY_INTERVAL.as_secs()).then(|| RETRY_INTERVAL - std::time::Duration::from_secs(waited))
+    fn time_left(&self) -> Duration {
+        let left = |since: u64, wait: u64| wait.saturating_sub(now().saturating_sub(since));
+        Duration::from_secs(left(self.last_check, CHECK_INTERVAL).max(left(self.failed_check, RETRY_INTERVAL.as_secs())))
+    }
+
+    // At most an hour away: the timers of the event loop stop while the computer
+    // sleeps, so waiting for the whole day at once would take much longer.
+    pub fn look_again_in(&self) -> Duration {
+        let left = self.time_left();
+        if left.is_zero() { RETRY_INTERVAL } else { left.min(RETRY_INTERVAL) }
     }
 
     pub fn checked(&mut self) {
@@ -621,15 +623,25 @@ mod tests {
     #[test]
     fn a_recent_failed_check_schedules_the_rest_of_its_retry_wait() {
         let mut memory = Memory::default();
-        assert_eq!(memory.retry_delay(), None);
+        assert!(memory.due());
         memory.failed_check = now() - 600;
-        let delay = memory.retry_delay().unwrap();
+        let delay = memory.look_again_in();
         assert!(!memory.due());
-        assert!(
-            delay <= RETRY_INTERVAL - std::time::Duration::from_secs(599) && delay >= RETRY_INTERVAL - std::time::Duration::from_secs(605)
-        );
+        assert!(delay <= RETRY_INTERVAL - Duration::from_secs(599) && delay >= RETRY_INTERVAL - Duration::from_secs(605));
+    }
+
+    #[test]
+    fn an_open_app_checks_again_a_day_after_the_last_check() {
+        let mut memory = Memory::default();
         memory.checked();
-        assert_eq!(memory.retry_delay(), None);
+        assert!(!memory.due());
+        assert_eq!(memory.look_again_in(), RETRY_INTERVAL);
+        memory.last_check = now() - CHECK_INTERVAL + 600;
+        assert!(!memory.due());
+        let delay = memory.look_again_in();
+        assert!(delay <= Duration::from_secs(600) && delay >= Duration::from_secs(595));
+        memory.last_check = now() - CHECK_INTERVAL;
+        assert!(memory.due());
     }
 
     fn release_json(tag: &str, name: &str, url: &str, digest: &str) -> Value {

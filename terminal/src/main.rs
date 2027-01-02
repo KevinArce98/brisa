@@ -7,6 +7,7 @@ mod bench;
 mod blocks;
 mod boxdraw;
 mod config;
+mod crash;
 mod emulator;
 mod form;
 mod frame;
@@ -29,6 +30,7 @@ mod menubar;
 mod menus;
 mod notify;
 mod opener;
+mod output_file;
 mod palette;
 mod pane;
 mod paste;
@@ -37,6 +39,7 @@ mod popup;
 mod portal;
 #[cfg(all(test, windows))]
 mod powershell_tests;
+mod program_status;
 mod progress;
 mod quick;
 mod render;
@@ -66,6 +69,7 @@ use crate::config::Config;
 use crate::terminal::UserEvent;
 
 fn main() {
+    crash::install();
     #[cfg(not(target_os = "macos"))]
     {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -94,6 +98,7 @@ fn main() {
         Ok(event_loop) => event_loop,
         Err(error) => {
             eprintln!("brisa: cannot start: {error}");
+            crash::record(&format!("cannot start: {error}"));
             std::process::exit(1);
         }
     };
@@ -102,6 +107,7 @@ fn main() {
     let mut app = App::new(Config::load(), event_loop.create_proxy());
     if let Err(error) = event_loop.run_app(&mut app) {
         eprintln!("brisa: {error}");
+        crash::record(&error.to_string());
         std::process::exit(1);
     }
 }

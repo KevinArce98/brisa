@@ -6,15 +6,29 @@ use base64::Engine;
 use crate::i18n::Language;
 use crate::images::{self, Geometry, Images, Inline};
 use crate::kitty_graphics;
+use crate::program_status;
 use crate::shell::LineEditor;
 
 pub const BLOCK_URI: &str = "brisa:block/";
-const PREFIXES: [&[u8]; 9] =
-    [b"133;", b"7770;", kitty_graphics::PLACEMENT_OSC, kitty_graphics::DELETE_OSC, b"1337;", b"7;", b"8;", b"9;", b"777;"];
+const COMMAND_URI: &str = "brisa:command/";
+const COMMAND_OSC: &[u8] = b"7773;";
+const PREFIXES: [&[u8]; 11] = [
+    b"133;",
+    b"7770;",
+    kitty_graphics::PLACEMENT_OSC,
+    kitty_graphics::DELETE_OSC,
+    COMMAND_OSC,
+    b"1337;",
+    b"7;",
+    b"8;",
+    b"9;",
+    b"777;",
+    program_status::OSC.as_bytes(),
+];
 const SMALL_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 64 * 1024 * 1024;
 const INTERRUPTED: [i32; 4] = [130, 146, 147, 148];
-const RESET_KEYBOARD_MODES: &[u8] = b"\x1b[<99u";
+const RESET_KEYBOARD_MODES: &[u8] = b"\x1b[<99u\x1b[>4m";
 const KEYBOARD_STACK_LIMIT: usize = 64;
 const CSI_LIMIT: usize = 32;
 const UNREADABLE_IMAGE: &str = "Image not shown: damaged, too large or in an unsupported format";
@@ -39,6 +53,7 @@ pub enum ShellEvent {
     Directory(PathBuf),
     Notify { title: Option<String>, body: String },
     Progress(Option<Progress>),
+    Status(program_status::Change),
     Reply(Vec<u8>),
     ImagesChanged,
 }
@@ -146,7 +161,11 @@ pub fn parse_block_uri(uri: &str) -> Option<u64> {
     uri.strip_prefix(BLOCK_URI)?.parse().ok()
 }
 
-fn visible_text(text: &str, limit: usize) -> String {
+pub fn parse_command_uri(uri: &str) -> Option<u64> {
+    uri.strip_prefix(COMMAND_URI)?.parse().ok()
+}
+
+pub(crate) fn visible_text(text: &str, limit: usize) -> String {
     text.chars().filter(|character| !is_hidden(*character)).take(limit).collect()
 }
 
@@ -231,6 +250,7 @@ pub struct ShellFilter {
     body: Vec<u8>,
     csi: Vec<u8>,
     keyboard: KeyboardDepth,
+    reports_status: bool,
     overflow: bool,
     block: u64,
     prompt_open: bool,
@@ -251,6 +271,7 @@ impl ShellFilter {
             body: Vec::new(),
             csi: Vec::new(),
             keyboard: KeyboardDepth::default(),
+            reports_status: false,
             overflow: false,
             block: 0,
             prompt_open: false,
@@ -310,6 +331,9 @@ impl ShellFilter {
                             if byte == b'c' {
                                 self.keyboard = KeyboardDepth::default();
                                 self.images.lock().expect("images").reset();
+                                if std::mem::take(&mut self.reports_status) {
+                                    self.events.push(ShellEvent::Status(program_status::Change::Reset));
+                                }
                             }
                             output.extend_from_slice(&[0x1b, byte]);
                             self.state = State::Ground;
@@ -561,6 +585,13 @@ impl ShellFilter {
             } else if !numbered && !message.is_empty() {
                 self.events.push(ShellEvent::Notify { title: None, body: visible_text(message, 400) });
             }
+        } else if let Some(report) = text.strip_prefix(program_status::OSC) {
+            if program_status::is_query(report) {
+                self.events.push(ShellEvent::Reply(program_status::SUPPORTED.to_vec()));
+            } else if let Some(change) = program_status::parse(report) {
+                self.reports_status = true;
+                self.events.push(ShellEvent::Status(change));
+            }
         } else if let Some(message) = text.strip_prefix("777;notify;") {
             let (title, body) = message.split_once(';').unwrap_or((message, ""));
             self.events.push(ShellEvent::Notify {
@@ -577,6 +608,9 @@ impl ShellFilter {
                 if !self.prompt_open {
                     self.block += 1;
                     self.prompt_open = true;
+                    if self.reports_status {
+                        self.events.push(ShellEvent::Status(program_status::Change::PromptStarted));
+                    }
                 }
                 self.open_block_link(output);
             }
@@ -584,8 +618,10 @@ impl ShellFilter {
             Some("B") => output.extend_from_slice(b"\x1b]8;;\x07"),
             Some("C") => {
                 self.prompt_open = false;
+                let block = self.block;
                 output.extend_from_slice(b"\x1b]8;;\x07");
-                self.events.push(ShellEvent::CommandStarted { block: self.block });
+                output.extend_from_slice(format!("\x1b]7773;{BLOCK_URI}{block};{COMMAND_URI}{block}\x07").as_bytes());
+                self.events.push(ShellEvent::CommandStarted { block });
             }
             Some("D") => {
                 self.prompt_open = false;
@@ -735,7 +771,7 @@ mod tests {
     fn the_keyboard_protocol_is_reset_when_a_command_ends() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"\x1b[>5uout\x1b]133;D;0\x07"]);
-        assert_eq!(output, b"\x1b[>5uout\x1b]8;;\x07\x1b[<99u");
+        assert_eq!(output, b"\x1b[>5uout\x1b]8;;\x07\x1b[<99u\x1b[>4m");
         let output = run(&mut filter, &[&b"\x1b[>1u".repeat(KEYBOARD_STACK_LIMIT)]);
         assert_eq!(output, b"\x1b[>1u".repeat(KEYBOARD_STACK_LIMIT));
     }
@@ -796,14 +832,33 @@ mod tests {
         let expected = [b"out".as_slice(), link, b"top\r\n", link, b"> \x1b]8;;\x07ls\r", link, b"> \x1b]8;;\x07"].concat();
         assert_eq!(output, expected);
         let output = run(&mut filter, &[b"\x1b]133;C\x07\x1b]133;P\x07x"]);
-        assert_eq!(output, b"\x1b]8;;\x07x");
+        assert_eq!(output, b"\x1b]8;;\x07\x1b]7773;brisa:block/1;brisa:command/1\x07x");
     }
 
     #[test]
     fn prompts_without_an_end_marker_close_at_command_start() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"\x1b]133;A\x07> ls\r\n\x1b]133;C\x07out"]);
-        assert_eq!(output, b"\x1b]8;id=brisa-block-1;brisa:block/1\x07> ls\r\n\x1b]8;;\x07out");
+        let expected = "\x1b]8;id=brisa-block-1;brisa:block/1\x07> ls\r\n\x1b]8;;\x07\x1b]7773;brisa:block/1;brisa:command/1\x07out";
+        assert_eq!(output, expected.as_bytes());
+    }
+
+    #[test]
+    fn program_status_is_answered_reported_and_dropped_at_the_next_prompt() {
+        use crate::program_status::{Change, State};
+        let mut filter = filter("t");
+        let status = |filter: &mut ShellFilter| -> Vec<ShellEvent> {
+            filter.take_events().into_iter().filter(|event| matches!(event, ShellEvent::Status(_) | ShellEvent::Reply(_))).collect()
+        };
+        let output = run(&mut filter, &[b"\x1b]133;A\x07\x1b]7501;?\x1b\\\x1b]75", b"01;state=what\x07"]);
+        assert_eq!(output, b"\x1b]8;id=brisa-block-1;brisa:block/1\x07");
+        assert_eq!(status(&mut filter), [ShellEvent::Reply(b"\x1b]7501;?\x1b\\".to_vec())]);
+        assert_eq!(run(&mut filter, &[b"\x1b]133;C\x07\x1b]7501;state=blocked:app=demo\x1b\\"]).last(), Some(&7));
+        assert!(matches!(&status(&mut filter)[..], [ShellEvent::Status(Change::Report { record, .. })] if record.state == State::Blocked));
+        run(&mut filter, &[b"\x1b]133;D;0\x07\x1b]133;A\x07"]);
+        assert_eq!(status(&mut filter), [ShellEvent::Status(Change::PromptStarted)]);
+        run(&mut filter, &[b"\x1bc\x1bc"]);
+        assert_eq!(status(&mut filter), [ShellEvent::Status(Change::Reset)]);
     }
 
     #[test]

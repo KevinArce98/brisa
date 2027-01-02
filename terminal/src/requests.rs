@@ -168,6 +168,9 @@ fn request(action: &str, directory: Option<&str>, command: Option<String>, trust
     if !ACTIONS.contains(&action) {
         return Outcome::Ignored;
     }
+    if cfg!(windows) && !trusted && directory.is_some_and(crate::opener::is_network_path) {
+        return Outcome::Rejected;
+    }
     let command = if action != "run" && !trusted { None } else { command.filter(|command| !command.is_empty()) };
     if action == "run" && command.is_none() {
         return Outcome::Ignored;
@@ -281,6 +284,15 @@ mod tests {
         assert_eq!(from_url(&format!("brisa://run?cmd={}", "x".repeat(2001)), &temp), Outcome::Rejected);
         for hidden in ["%E2%80%AE", "%E2%81%A6", "%E2%80%8F", "%D8%9C", "%C2%85", "%09"] {
             assert_eq!(from_url(&format!("brisa://run?cmd=ls{hidden}x"), &temp), Outcome::Rejected, "{hidden}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn links_cannot_open_folders_on_other_computers() {
+        let temp = std::env::temp_dir();
+        for folder in ["%5C%5Cserver%5Cshare", "//server/share", "%5C%5C%3F%5CUNC%5Cserver%5Cshare", "%5C%3F%3F%5CUNC%5Cserver%5Cshare"] {
+            assert_eq!(from_url(&format!("brisa://new-tab?dir={folder}"), &temp), Outcome::Rejected, "{folder}");
         }
     }
 

@@ -322,4 +322,12 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Ligatures", "合字"),
     ("Pin the command above its output", "出力の上にコマンドを固定"),
     ("Quick Select", "クイック選択"),
+    ("Waiting for your approval", "承認を待っています"),
+    ("Waiting for your answer", "回答を待っています"),
+    ("Waiting for you to sign in", "サインインを待っています"),
+    ("Waiting for you", "操作を待っています"),
+    ("Done", "完了"),
+    ("Failed", "失敗"),
+    ("Reopen Closed Tab", "閉じたタブを再度開く"),
+    ("Open Last Command Output in Editor", "最後のコマンドの出力をエディタで開く"),
 ];

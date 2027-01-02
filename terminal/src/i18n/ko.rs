@@ -316,4 +316,12 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Ligatures", "합자"),
     ("Pin the command above its output", "출력 위에 명령 고정"),
     ("Quick Select", "빠른 선택"),
+    ("Waiting for your approval", "승인을 기다리는 중"),
+    ("Waiting for your answer", "답변을 기다리는 중"),
+    ("Waiting for you to sign in", "로그인을 기다리는 중"),
+    ("Waiting for you", "사용자를 기다리는 중"),
+    ("Done", "완료됨"),
+    ("Failed", "실패"),
+    ("Reopen Closed Tab", "닫은 탭 다시 열기"),
+    ("Open Last Command Output in Editor", "마지막 명령 출력을 편집기에서 열기"),
 ];

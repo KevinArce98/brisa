@@ -94,19 +94,22 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 - Synchronized output (mode 2026): programs that draw a screen in several steps show it only when it is complete.
 - Grapheme clustering (mode 2027) for programs that turn it on: emoji sequences, flags and keycaps take their real width. `grapheme_clustering` starts every terminal with it on.
 - Images from the kitty graphics protocol, for yazi, ranger, fzf previews, `kitten icat`, `chafa -f kitty`, `timg` and Neovim plugins: PNG or raw pixels, sent inline, from a file, a temporary file or shared memory, compressed or not, placed at the cursor or through Unicode placeholders, and animated. On Windows, Brisa ships Microsoft's own ConPTY (`conpty.dll` and `OpenConsole.exe`) next to `brisa.exe`, because the one built into Windows drops these sequences.
-- Cmd+Shift+C copies the last output and Cmd+Shift+E runs the last command again.
+- Cmd+Shift+C copies the last output and Cmd+Shift+E runs the last command again. Open Last Command Output in Editor, in the command palette, opens it in your editor.
 - Right-click a command to copy it, run it again, or copy or select its output.
 - Notification when a long command finishes, and notifications that programs send with OSC 9 and OSC 777. Clicking one takes you to its pane.
 - Progress that programs report with OSC 9;4 shows on the tab and on the Dock icon.
+- Programs that report their status (OSC 7501), such as Claude Code, mark their tab: `?` while they wait for you, `✓` when they finished and `!` when they failed. Brisa notifies you when one starts waiting and you are not looking at it.
+- Programs can ask what Brisa supports (XTVERSION, DECRQSS, XTGETTCAP) and tell apart keys such as Shift+Enter (modifyOtherKeys and the kitty keyboard protocol).
 
 ### Tabs, panes and sessions
 
 - Tabs, windows and split panes (Cmd+D, Cmd+Shift+D). Move between panes with Option+Cmd+arrows and zoom one with Cmd+Shift+Return.
+- Cmd+Shift+T reopens the last closed tab with its folders, text and splits. On Windows and Linux it is in the command palette (`reopen_tab` in `keys`).
 - Arrange panes from the keyboard: Ctrl+Cmd+arrows moves the divider, Ctrl+Option+Cmd+arrows swaps the pane with its neighbor and Ctrl+Cmd+= makes every pane in the tab the same size. On Windows and Linux, Ctrl+Alt+Shift+arrows moves the divider and Ctrl+Alt+= evens the sizes; swapping has no default shortcut and is in the command palette (`swap_pane_left`, `swap_pane_right`, `swap_pane_up`, `swap_pane_down` in `keybindings`).
 - Type in every pane of a tab at once with Option+Cmd+I; those panes get a yellow border.
 - Tab titles follow the title a program sets, such as `ssh`, `vim` or `htop`. Running commands, failures and bells in background tabs are marked.
 - The tab bar sits under the title bar, or in a sidebar with `"tab_position": "side"` that you widen by dragging its edge. Drag tabs to reorder them, double-click or press Cmd+Shift+R to rename them, right-click to rename, color or move them or close the others, middle-click to close, and hold ⌘ for a second to see their shortcuts.
-- On relaunch Brisa restores windows, tabs with their names and colors, splits and their sizes, folders, text size and the text that was on screen.
+- On relaunch Brisa restores windows, tabs with their names and colors, splits and their sizes, folders, text size and the text that was on screen, which it saves every minute in case it cannot close normally.
 - Quick terminal over any app (Ctrl+Option+Space), at the top, bottom or sides of the screen, optionally hidden when it loses focus. On Linux with Wayland, the desktop assigns the shortcut where it supports global shortcuts (KDE Plasma, GNOME 48 or later); anywhere else, bind `brisa --toggle-quick` to a key in the keyboard settings, and the desktop decides where the window opens.
 - Asks before closing while a command is running.
 
@@ -125,7 +128,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 - Import themes from iTerm2 (`.itermcolors`), Ghostty, base16 and Brisa; they are kept in `~/.config/brisa/themes/`.
 - Settings (Cmd+,) for theme and every color, font, cursor, opacity, padding, tabs, interface language (one of nine, which shell messages also follow), command line, quick terminal, bell, notifications, shortcuts and snippets. Everything is saved to `~/.config/brisa/config.json` (`%APPDATA%\Brisa\config.json` on Windows), which reloads by itself when you edit it and reports mistakes.
 - Profiles give a tab its own theme, font, text size, start command and folder, chosen from the palette or applied when you enter a folder.
-- Snippets are saved commands you run from the palette or bind to a shortcut.
+- Snippets are saved commands you run from the palette or bind to a shortcut. A shortcut can also send text or an escape sequence to the program, as in `"ctrl+cmd+l": "send:\\x0c"`, with `\\e`, `\\n`, `\\r`, `\\t` and `\\xNN`.
 - Option as Meta on macOS, copy on select and bell style.
 - Box drawing, block and Powerline characters are drawn by Brisa to fit the cell, so lines and prompt segments join with any font. Ligatures can be turned off in Settings, and `font.features` turns OpenType features such as `ss01` on or off.
 
@@ -133,7 +136,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 
 - Programs cannot read the clipboard (OSC 52) unless you allow it with `clipboard_read`.
 - Secure Keyboard Entry in the app menu on macOS.
-- Confirmation before pasting multiple lines, `sudo` or `rm`.
+- Confirmation before pasting `sudo`, `rm`, control characters, or several lines into a program that would run them one by one.
 - Links with schemes other than web, mail and files ask before opening.
 
 ### Other apps and scripts
@@ -214,6 +217,8 @@ For a beta, use a version such as `1.0.0-beta.1`, tag it `v1.0.0-beta.1` and mar
 ## Contributing
 
 Issues and pull requests are welcome. For larger changes, open an issue first to discuss them.
+
+If Brisa closes by itself, attach `crash.log` to the issue. It is in `~/Library/Application Support/Brisa` on macOS, `%APPDATA%\Brisa` on Windows and `~/.local/share/Brisa` on Linux. Brisa never sends it, and it leaves out the text of the terminal.
 
 ## License
 

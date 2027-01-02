@@ -10,6 +10,7 @@ use image::{Rgba, RgbaImage};
 
 use crate::emulator::Color;
 use crate::images::{self, Geometry, ImageStore, StoredImage};
+use crate::opener::is_network_path;
 
 pub const PLACEMENT_OSC: &[u8] = b"7771;";
 pub const DELETE_OSC: &[u8] = b"7772;";
@@ -823,6 +824,11 @@ fn sensitive(path: &Path) -> bool {
 }
 
 fn read_file(path: &Path, command: &Command, temporary: bool) -> Result<Vec<u8>, Failure> {
+    // Windows signs in to the server as soon as anything looks at \\server\share, so
+    // program output that names one would hand it the user's credentials.
+    if cfg!(windows) && is_network_path(&path.to_string_lossy()) {
+        return Err(Failure::BadFile);
+    }
     let real = path.canonicalize().map_err(|_| Failure::BadFile)?;
     if temporary && !allowed_temporary(&real) {
         return Err(Failure::Invalid("temporary files must be in a temporary folder and named tty-graphics-protocol"));
@@ -1604,6 +1610,23 @@ mod tests {
         let (reply, _) = harness.send("a=T,t=f,f=100,i=4", encode(folder.to_string_lossy().as_bytes()).as_bytes());
         assert!(reply.unwrap().contains("EBADF"));
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn files_on_other_computers_are_refused() {
+        let file = std::env::temp_dir().canonicalize().unwrap().join(format!("brisa-kitty-share-{}.png", std::process::id()));
+        std::fs::write(&file, png(4, 4)).unwrap();
+        let local = file.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        let shared = format!(r"localhost\{}", local.replacen(':', "$", 1));
+        let mut harness = Harness::new();
+        let (reply, _) = harness.send("a=T,t=f,f=100,i=1", encode(local.as_bytes()).as_bytes());
+        assert_eq!(reply.as_deref(), Some("\x1b_Gi=1;OK\x1b\\"));
+        for path in [format!(r"\\{shared}"), format!(r"\\?\UNC\{shared}"), format!(r"\??\UNC\{shared}"), format!("//{shared}")] {
+            let (reply, _) = harness.send("a=T,t=f,f=100,i=2", encode(path.as_bytes()).as_bytes());
+            assert!(reply.unwrap().contains("EBADF"), "{path}");
+        }
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[cfg(unix)]

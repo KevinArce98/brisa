@@ -108,28 +108,14 @@ impl App {
                 _ => self.finish_rename(id, true),
             }
         }
+        if action == Action::Paste && self.paste_into_field(id) {
+            return;
+        }
         let Some(window) = self.windows.get_mut(&id) else { return };
         if window.palette.is_some() {
-            if action == Action::Paste {
-                let pasted = self.clipboard.as_mut().and_then(|clipboard| clipboard.get_text().ok()).unwrap_or_default();
-                let line: String = pasted.lines().next().unwrap_or_default().to_string();
-                if let Some(palette) = self.windows.get_mut(&id).and_then(|window| window.palette.as_mut()) {
-                    palette.handle(palette::Key::Text(line));
-                }
-                return;
-            }
             window.palette = None;
             if action == Action::CommandPalette {
                 window.window.request_redraw();
-                return;
-            }
-        }
-        if action == Action::Paste {
-            let editing = window.focused_pane().and_then(|pane| pane.search.as_ref()).is_some_and(|search| search.editing);
-            if editing {
-                let pasted = self.clipboard.as_mut().and_then(|clipboard| clipboard.get_text().ok()).unwrap_or_default();
-                let line: String = pasted.lines().next().unwrap_or_default().to_string();
-                self.type_text(id, line);
                 return;
             }
         }

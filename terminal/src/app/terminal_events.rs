@@ -1,6 +1,9 @@
 use super::*;
 
+use crate::program_status::{Change, State};
+
 const CLIPBOARD_WRITE_LIMIT: usize = 1024 * 1024;
+const NOTIFICATION_INTERVAL: Duration = Duration::from_secs(3);
 
 impl App {
     pub(super) fn terminal_event(&mut self, event_loop: &ActiveEventLoop, pane_id: PaneId, event: TermEvent) {
@@ -42,10 +45,12 @@ impl App {
         let Some(pane) = window.panes.get_mut(&pane_id) else { return };
         match event {
             TermEvent::Wakeup | TermEvent::CursorBlinkingChange => {
+                pane.unsaved_text = true;
                 if visible {
                     handle.request_redraw();
                     window.access_dirty = true;
                 }
+                self.text_changed();
             }
             TermEvent::Title(title) => {
                 pane.title = title;
@@ -102,10 +107,12 @@ impl App {
             self.notifications_ready = true;
         }
         let now = Instant::now();
-        if self.last_notification.is_some_and(|last| now.duration_since(last) < Duration::from_secs(3)) {
+        // Each pane has its own limit, so one that notifies all the time cannot hide the rest.
+        self.last_notifications.retain(|_, last| now.duration_since(*last) < NOTIFICATION_INTERVAL);
+        if self.last_notifications.contains_key(&pane) {
             return;
         }
-        self.last_notification = Some(now);
+        self.last_notifications.insert(pane, now);
         let title = if title.trim().is_empty() { "Brisa" } else { title };
         notify::show(&notify::clean(title, 80), &notify::clean(body, 240), pane);
     }
@@ -157,6 +164,25 @@ impl App {
                     }
                     ShellEvent::Progress(progress) => {
                         pane.progress = progress.map(|progress| (progress, Instant::now() + PROGRESS_TIMEOUT));
+                    }
+                    ShellEvent::Status(change) => {
+                        if let Change::Report { record, .. } = &change
+                            && matches!(record.state, State::Done | State::Error)
+                        {
+                            pane.status_unseen = !watched;
+                        }
+                        let Some(waiting) = pane.status.apply(change) else { continue };
+                        let what = waiting.describe(language).unwrap_or_default();
+                        let who = waiting.title.or(waiting.app).map(|who| format!("{who} · ")).unwrap_or_default();
+                        let why = waiting.message.map(|message| format!(": {message}")).unwrap_or_default();
+                        let text = format!("{who}{what}{why}");
+                        if program_notifications && !watched {
+                            notifications.push((pane.label(), text.clone()));
+                            if !window_focused {
+                                handle.request_user_attention(Some(UserAttentionType::Informational));
+                            }
+                        }
+                        announcement = Some(text);
                     }
                     event => {
                         let at_prompt = event == ShellEvent::AtPrompt;

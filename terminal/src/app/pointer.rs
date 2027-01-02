@@ -137,7 +137,7 @@ impl App {
         if pressed && let Some(banner) = window.banner_geometry.as_ref().filter(|banner| banner.rect.contains(x, y)) {
             let hit = banner.buttons.iter().find(|(area, _)| area.contains(x, y)).map(|(_, hit)| *hit);
             if let Some(hit) = hit.filter(|_| button == WinitButton::Left) {
-                self.banner_click(event_loop, hit);
+                self.banner_click(event_loop, id, hit);
             }
             return;
         }
@@ -528,8 +528,12 @@ impl App {
         let redraw = window.window.clone();
         let Some(pane) = window.panes.get_mut(&pane_id) else { return };
         let cell = pane.cell;
+        let mode = pane.session.term.lock().mode();
+        let reporting = mode.mouse_reporting() && !chord.shift;
+        // Programs that read the mouse scroll several lines for each report.
+        let lines_per_notch = if reporting { 1.0 } else { 3.0 };
         let lines = match delta {
-            MouseScrollDelta::LineDelta(_, y) => y as f64 * 3.0,
+            MouseScrollDelta::LineDelta(_, y) => y as f64 * lines_per_notch,
             MouseScrollDelta::PixelDelta(position) => position.y / cell.height as f64,
         } + pane.mouse.scroll_remainder;
         let whole = lines.trunc() as i32;
@@ -537,9 +541,8 @@ impl App {
         if whole == 0 {
             return;
         }
-        let mode = pane.session.term.lock().mode();
         let (line, column, _) = pane.cell_at(x as f64, y as f64, padding);
-        if mode.mouse_reporting() && !chord.shift {
+        if reporting {
             let button = if whole > 0 { MouseButton::WheelUp } else { MouseButton::WheelDown };
             for _ in 0..whole.unsigned_abs() {
                 if let Some(bytes) = input::mouse_report(button, true, false, column, line, chord, mode) {
