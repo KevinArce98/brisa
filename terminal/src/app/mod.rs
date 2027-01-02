@@ -635,6 +635,16 @@ impl ApplicationHandler<UserEvent> for App {
                 wake = wake.into_iter().chain(window.next_animation_frame).min();
             }
         }
+        for window in self.windows.values_mut() {
+            let padding = window.padding();
+            let Some(pane) = window.captured.and_then(|pane| window.panes.get_mut(&pane)) else { continue };
+            let scheduled = pane.mouse.next_scroll;
+            let next = pane.scroll_selection(window.cursor.x, window.cursor.y, padding, now);
+            if next.is_some() && next != scheduled {
+                window.window.request_redraw();
+            }
+            wake = wake.into_iter().chain(next).min();
+        }
         if progress_expired {
             self.update_dock_progress();
         }

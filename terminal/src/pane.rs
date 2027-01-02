@@ -16,6 +16,7 @@ use crate::terminal::Session;
 #[derive(Default)]
 pub struct Mouse {
     pub selecting: bool,
+    pub next_scroll: Option<Instant>,
     pub last_click: Option<(Instant, usize, usize)>,
     pub clicks: u8,
     pub scroll_remainder: f64,
@@ -57,6 +58,7 @@ pub struct Pane {
 }
 
 const SYNCHRONIZED_UPDATE_LIMIT: Duration = Duration::from_millis(150);
+const SELECTION_SCROLL_INTERVAL: Duration = Duration::from_millis(40);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SynchronizedUpdate {
@@ -108,6 +110,21 @@ pub fn takes_turn(next: &mut Option<Instant>, now: Instant, interval: Duration) 
     }
     *next = Some(now + interval);
     true
+}
+
+// Lines to scroll while a selection is dragged past the top (positive) or the bottom
+// (negative) of the text: one per cell of distance, so moving further goes faster.
+pub fn lines_past_edge(rect: Rect, cell: CellMetrics, padding: f32, y: f32) -> i32 {
+    let (top, bottom) = (rect.y + padding, rect.bottom() - padding.max(1.0));
+    let distance = if y < top {
+        top - y
+    } else if y >= bottom {
+        bottom - y - 1.0
+    } else {
+        return 0;
+    };
+    let lines = (distance.abs() / cell.height).ceil().clamp(1.0, 10.0) as i32;
+    if distance > 0.0 { lines } else { -lines }
 }
 
 pub fn grid_size(rect: Rect, cell: CellMetrics, padding: f32) -> GridSize {
@@ -172,6 +189,29 @@ impl Pane {
         let line = (top.floor() as usize).min(size.lines.saturating_sub(1));
         let side = if left.fract() > 0.5 { Side::Right } else { Side::Left };
         (line, column, side)
+    }
+
+    // Returns when to go on, while the pointer stays past the edge.
+    pub fn scroll_selection(&mut self, x: f64, y: f64, padding: f32, now: Instant) -> Option<Instant> {
+        let lines = lines_past_edge(self.rect, self.cell, padding, y as f32);
+        let dragging = self.mouse.selecting && (self.mouse.dragged || !(self.rect.y..self.rect.bottom()).contains(&(y as f32)));
+        if !dragging || lines == 0 {
+            self.mouse.next_scroll = None;
+            return None;
+        }
+        if let Some(next) = self.mouse.next_scroll.filter(|next| *next > now) {
+            return Some(next);
+        }
+        let (line, column, side) = self.cell_at(x, y, padding);
+        let mut term = self.session.term.lock();
+        term.scroll(Scroll::Delta(lines));
+        let point = term.point_at(line, column);
+        term.extend_selection(point, side);
+        drop(term);
+        // The place of the press is a screen row, which no longer shows the same line.
+        self.mouse.press = None;
+        self.mouse.next_scroll = Some(now + SELECTION_SCROLL_INTERVAL);
+        self.mouse.next_scroll
     }
 
     pub fn send_pending_command(&mut self) {
@@ -316,6 +356,16 @@ impl Pane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dragging_past_the_edges_scrolls_faster_the_further_it_goes() {
+        let (rect, cell) = (Rect::new(0.0, 40.0, 800.0, 400.0), CellMetrics { width: 10.0, height: 20.0, font_size: 13.0 });
+        let lines = |y: f32| lines_past_edge(rect, cell, 8.0, y);
+        assert_eq!([lines(48.0), lines(240.0), lines(431.0)], [0, 0, 0]);
+        assert_eq!([lines(47.0), lines(20.0), lines(-500.0)], [1, 2, 10]);
+        assert_eq!([lines(432.0), lines(470.0), lines(2000.0)], [-1, -2, -10]);
+        assert_eq!(lines_past_edge(rect, cell, 0.0, 439.0), -1);
+    }
 
     #[test]
     fn a_synchronized_update_holds_the_frame_until_it_ends_or_runs_too_long() {
