@@ -170,7 +170,7 @@ pub struct App {
     next_blink: Instant,
     next_pane: PaneId,
     notifications_ready: bool,
-    last_notification: Option<Instant>,
+    last_notifications: HashMap<Option<PaneId>, Instant>,
     update: UpdateStatus,
     banner_hidden: bool,
     next_update_look: Option<Instant>,
@@ -226,7 +226,7 @@ impl App {
             next_blink: Instant::now() + BLINK_INTERVAL,
             next_pane: 1,
             notifications_ready: false,
-            last_notification: None,
+            last_notifications: HashMap::new(),
             update: UpdateStatus::Idle,
             banner_hidden: false,
             next_update_look: None,
@@ -446,6 +446,7 @@ impl ApplicationHandler<UserEvent> for App {
                         if let Some(pane) = window.panes.get_mut(&pane_id) {
                             pane.bell = false;
                             pane.failed_unseen = false;
+                            pane.status_unseen = false;
                         }
                     }
                 }

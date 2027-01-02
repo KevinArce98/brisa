@@ -301,4 +301,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Ligatures", "连字"),
     ("Pin the command above its output", "在输出上方固定命令"),
     ("Quick Select", "快速选择"),
+    ("Waiting for your approval", "正在等待你的批准"),
+    ("Waiting for your answer", "正在等待你的回答"),
+    ("Waiting for you to sign in", "正在等待你登录"),
+    ("Waiting for you", "正在等待你"),
+    ("Done", "已完成"),
+    ("Failed", "失败"),
 ];

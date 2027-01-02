@@ -436,6 +436,7 @@ impl App {
             if let Some(pane) = window.panes.get_mut(&id) {
                 pane.bell = false;
                 pane.failed_unseen = false;
+                pane.status_unseen = false;
             }
         }
         window.relayout();

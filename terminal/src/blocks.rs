@@ -64,6 +64,7 @@ impl ShellState {
             | ShellEvent::Directory(_)
             | ShellEvent::Notify { .. }
             | ShellEvent::Progress(_)
+            | ShellEvent::Status(_)
             | ShellEvent::Reply(_)
             | ShellEvent::ImagesChanged => {}
         }

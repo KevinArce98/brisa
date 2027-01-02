@@ -38,6 +38,7 @@ mod popup;
 mod portal;
 #[cfg(all(test, windows))]
 mod powershell_tests;
+mod program_status;
 mod progress;
 mod quick;
 mod render;

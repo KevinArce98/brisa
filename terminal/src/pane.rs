@@ -9,8 +9,10 @@ use crate::input::MouseButton;
 use crate::keymap;
 use crate::layout::{PaneId, Rect};
 use crate::menu::Menu;
+use crate::program_status::State;
 use crate::search::Search;
 use crate::shell::{EditorRequest, LineEditor, ShellKind};
+use crate::shell_stream::Progress;
 use crate::terminal::Session;
 
 #[derive(Default)]
@@ -38,7 +40,9 @@ pub struct Pane {
     pub bell: bool,
     pub failed_unseen: bool,
     pub flash_until: Option<Instant>,
-    pub progress: Option<(crate::shell_stream::Progress, Instant)>,
+    pub progress: Option<(Progress, Instant)>,
+    pub status: crate::program_status::Records,
+    pub status_unseen: bool,
     pub menu: Option<Menu>,
     pub menu_token: Option<String>,
     pub region_active: bool,
@@ -161,6 +165,8 @@ impl Pane {
             failed_unseen: false,
             flash_until: None,
             progress: None,
+            status: crate::program_status::Records::default(),
+            status_unseen: false,
             menu: None,
             menu_token: None,
             region_active: false,
@@ -334,6 +340,19 @@ impl Pane {
         }
         let command = self.shell.blocks.values().next_back().and_then(|block| block.command.clone()).filter(|command| !command.is_empty());
         Some(command.unwrap_or_else(|| language.tr("a command").to_string()))
+    }
+
+    // A program that reports its status knows better than the shell whether it is busy:
+    // an agent waiting at its own prompt is a running command, but not a working one.
+    pub fn works(&self) -> bool {
+        self.status.summary().map_or(self.shell.running, |record| record.state == State::Working)
+    }
+
+    pub fn shown_progress(&self) -> Option<Progress> {
+        match self.status.summary() {
+            Some(record) => record.progress.map(|percent| Progress { error: false, paused: false, percent: Some(percent) }),
+            None => self.progress.map(|(progress, _)| progress),
+        }
     }
 
     pub fn label(&self) -> String {

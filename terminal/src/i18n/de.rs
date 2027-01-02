@@ -319,4 +319,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Ligatures", "Ligaturen"),
     ("Pin the command above its output", "Befehl über seiner Ausgabe anheften"),
     ("Quick Select", "Schnellauswahl"),
+    ("Waiting for your approval", "Wartet auf deine Zustimmung"),
+    ("Waiting for your answer", "Wartet auf deine Antwort"),
+    ("Waiting for you to sign in", "Wartet auf deine Anmeldung"),
+    ("Waiting for you", "Wartet auf dich"),
+    ("Done", "Fertig"),
+    ("Failed", "Fehlgeschlagen"),
 ];
