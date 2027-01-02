@@ -322,5 +322,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Waiting for you", "사용자를 기다리는 중"),
     ("Done", "완료됨"),
     ("Failed", "실패"),
+    ("Reopen Closed Tab", "닫은 탭 다시 열기"),
     ("Open Last Command Output in Editor", "마지막 명령 출력을 편집기에서 열기"),
 ];

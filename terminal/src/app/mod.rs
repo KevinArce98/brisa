@@ -1,3 +1,4 @@
+mod closed_tabs;
 mod commands;
 mod configuration;
 mod dialogs;
@@ -183,6 +184,7 @@ pub struct App {
     text_due: Option<Instant>,
     session_writer: Option<std::thread::JoinHandle<std::io::Result<session::WrittenTexts>>>,
     session_memory: crate::session::SessionMemory,
+    closed_tabs: Vec<closed_tabs::ClosedTab>,
     held_keys: HashMap<(WindowId, winit::keyboard::PhysicalKey), Vec<PaneId>>,
     search_options: crate::search::Options,
     suggestion_history: Option<(Option<PathBuf>, Vec<String>)>,
@@ -239,6 +241,7 @@ impl App {
             text_due: None,
             session_writer: None,
             session_memory: crate::session::SessionMemory::default(),
+            closed_tabs: Vec::new(),
             held_keys: HashMap::new(),
             search_options: crate::search::Options::default(),
             suggestion_history: None,

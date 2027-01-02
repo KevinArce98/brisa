@@ -187,6 +187,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("new_window", "New Window"),
     ("close_pane", "Close Pane"),
     ("close_tab", "Close Tab"),
+    ("reopen_tab", "Reopen Closed Tab"),
     ("split_right", "Split Right"),
     ("split_down", "Split Down"),
     ("focus_next_pane", "Next Pane"),

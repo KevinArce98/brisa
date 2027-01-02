@@ -21,6 +21,7 @@ pub enum Action {
     SplitDown,
     ClosePane,
     CloseTab,
+    ReopenTab,
     NextPane,
     PreviousPane,
     NextTab,

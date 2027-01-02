@@ -75,6 +75,7 @@ pub fn sections(language: Language, secure: bool, broadcast: bool) -> Vec<Sectio
         Item::Separator,
         action("close_pane", tr("Close Pane")),
         action("close_tab", tr("Close Tab")),
+        action("reopen_tab", tr("Reopen Closed Tab")),
     ];
 
     let edit = vec![

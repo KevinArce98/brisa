@@ -90,6 +90,7 @@ pub fn actions(language: Language) -> Vec<(Action, &'static str)> {
         (Action::NewWindow, tr("New Window")),
         (Action::ClosePane, tr("Close Pane")),
         (Action::CloseTab, tr("Close Tab")),
+        (Action::ReopenTab, tr("Reopen Closed Tab")),
         (Action::SplitRight, tr("Split Right")),
         (Action::SplitDown, tr("Split Down")),
         (Action::NextPane, tr("Next Pane")),

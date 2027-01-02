@@ -351,6 +351,15 @@ impl App {
     }
 
     pub(super) fn close_pane(&mut self, event_loop: &ActiveEventLoop, pane_id: PaneId) {
+        let window_id = self.owners.get(&pane_id).copied();
+        let alone = window_id.and_then(|id| self.windows.get(&id)?.tabs.iter().position(|tab| tab.root.panes() == [pane_id]));
+        if let (Some(window_id), Some(index)) = (window_id, alone) {
+            self.remember_closed_tab(window_id, index);
+        }
+        self.remove_pane(event_loop, pane_id);
+    }
+
+    fn remove_pane(&mut self, event_loop: &ActiveEventLoop, pane_id: PaneId) {
         self.session_changed();
         let Some(window_id) = self.owners.remove(&pane_id) else { return };
         let Some(window) = self.windows.get_mut(&window_id) else { return };
@@ -397,8 +406,9 @@ impl App {
 
     pub(super) fn close_tab(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, index: usize) {
         let panes = self.windows.get(&window_id).and_then(|window| window.tabs.get(index)).map(|tab| tab.root.panes()).unwrap_or_default();
+        self.remember_closed_tab(window_id, index);
         for pane in panes {
-            self.close_pane(event_loop, pane);
+            self.remove_pane(event_loop, pane);
         }
     }
 

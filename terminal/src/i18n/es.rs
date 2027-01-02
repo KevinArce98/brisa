@@ -316,5 +316,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Waiting for you", "Esperándote"),
     ("Done", "Terminado"),
     ("Failed", "Falló"),
+    ("Reopen Closed Tab", "Reabrir pestaña cerrada"),
     ("Open Last Command Output in Editor", "Abrir salida del último comando en el editor"),
 ];

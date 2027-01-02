@@ -170,7 +170,7 @@ pub fn unescape(text: &str) -> Vec<u8> {
 const DIRECTIONS: [(Direction, &str); 4] =
     [(Direction::Left, "left"), (Direction::Right, "right"), (Direction::Up, "up"), (Direction::Down, "down")];
 
-const SIMPLE_ACTIONS: [(&str, Action); 49] = [
+const SIMPLE_ACTIONS: [(&str, Action); 50] = [
     ("copy", Action::Copy),
     ("copy_or_interrupt", Action::CopyOrInterrupt),
     ("paste", Action::Paste),
@@ -184,6 +184,7 @@ const SIMPLE_ACTIONS: [(&str, Action); 49] = [
     ("new_window", Action::NewWindow),
     ("close_pane", Action::ClosePane),
     ("close_tab", Action::CloseTab),
+    ("reopen_tab", Action::ReopenTab),
     ("split_right", Action::SplitRight),
     ("split_down", Action::SplitDown),
     ("focus_next_pane", Action::NextPane),
@@ -300,6 +301,7 @@ const MAC_DEFAULTS: &[(&str, &str)] = &[
     ("cmd+n", "new_window"),
     ("cmd+w", "close_pane"),
     ("cmd+shift+w", "close_tab"),
+    ("cmd+shift+t", "reopen_tab"),
     ("cmd+d", "split_right"),
     ("cmd+shift+d", "split_down"),
     ("cmd+]", "focus_next_pane"),

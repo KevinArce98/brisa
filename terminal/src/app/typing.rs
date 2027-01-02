@@ -368,6 +368,7 @@ impl App {
                 }
             }
             Action::RenameTab => self.start_rename(id),
+            Action::ReopenTab => self.reopen_closed_tab(id),
             Action::ToggleQuickTerminal => self.toggle_quick_terminal(event_loop),
             Action::ToggleTabPosition => {
                 let side = !self.config.tabs_on_side();

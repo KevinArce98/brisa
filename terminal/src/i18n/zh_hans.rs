@@ -307,5 +307,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Waiting for you", "正在等待你"),
     ("Done", "已完成"),
     ("Failed", "失败"),
+    ("Reopen Closed Tab", "重新打开已关闭的标签页"),
     ("Open Last Command Output in Editor", "在编辑器中打开上一条命令的输出"),
 ];
