@@ -360,6 +360,7 @@ function global:__brisaGitSummary {
 function global:__brisaPrompt([bool]$succeeded) {
     $escape = [char]27
     $location = if ($PWD.Provider.Name -eq 'FileSystem') { $PWD.ProviderPath } else { "$PWD" }
+    $location = $location -replace '[\x00-\x1f\x7f]', ''
     if ($location -eq $HOME -or $location.StartsWith("$HOME\")) { $location = '~' + $location.Substring($HOME.Length) }
     $parent = ''
     $folder = $location

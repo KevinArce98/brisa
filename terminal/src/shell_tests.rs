@@ -1557,6 +1557,21 @@ path=(~/shim $path)";
     }
 
     #[test]
+    fn folder_names_cannot_send_sequences_through_the_prompt() {
+        let mut shells: Vec<Harness> = Harness::start(Setup { brisa_prompt: true, ..Setup::default() }).into_iter().collect();
+        for (program, _) in bash_programs() {
+            shells.push(Harness::start(Setup { bash: Some((program, "")), brisa_prompt: true, ..Setup::default() }).expect("prompt"));
+        }
+        for shell in shells {
+            std::fs::create_dir(shell.home.join("a\x1b]0;renamed\x07\x1b[2Jz")).unwrap();
+            shell.write("cd a*z\r");
+            assert!(shell.finished(1), "{}", shell.screen());
+            let prompt = || shell.screen().lines().rfind(|line| line.contains('╭')).unwrap_or_default().trim_end().to_string();
+            assert!(wait_until(Duration::from_secs(5), || prompt().contains("renamed") && prompt().ends_with('z')), "{}", shell.screen());
+        }
+    }
+
+    #[test]
     fn the_active_python_environment_is_shown() {
         let mut shells: Vec<Harness> = Harness::start(Setup { brisa_prompt: true, ..Setup::default() }).into_iter().collect();
         for (program, _) in bash_programs() {

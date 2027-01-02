@@ -407,7 +407,7 @@ _brisa_python_environment() {
 }
 
 _brisa_prompt_build() {
-  local location=$PWD
+  local location=${PWD//[[:cntrl:]]/}
   case $location in
     "$HOME") location='~' ;;
     "$HOME"/*) location="~${location#"$HOME"}" ;;
