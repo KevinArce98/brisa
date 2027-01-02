@@ -841,6 +841,7 @@ mod jumping {
         shell.run("z nowhere-at-all");
         assert!(wait_until(Duration::from_secs(10), || shell.screen().contains("z: no matches for: nowhere-at-all")), "{}", shell.screen());
         let recorded = std::fs::read_to_string(shell.home.join("dirs")).unwrap();
+        assert!(recorded.lines().last().is_some_and(|line| line.ends_with(&*folder("work/brisa").to_string_lossy())), "{recorded}");
         assert!(
             recorded.lines().any(|line| line.starts_with("4|") && line.ends_with(&*folder("work/brisa").to_string_lossy())),
             "{recorded}"

@@ -158,7 +158,7 @@ _brisa_record_directory() {
   local here=$REPLY
   case $here in *[[:cntrl:]\|]*|?:\\) return 0 ;; esac
   _brisa_now
-  local now=$REPLY entry count stamp directory found=
+  local now=$REPLY entry count stamp directory visits=1
   local -a lines=()
   if [ -r "$_brisa_dirs_file" ]; then
     while IFS= read -r entry || [ -n "$entry" ]; do
@@ -170,14 +170,14 @@ _brisa_record_directory() {
       case $count in ''|*[!0-9]*) continue ;; esac
       case $stamp in ''|*[!0-9]*) continue ;; esac
       if [ "$directory" = "$here" ]; then
-        lines+=("$((count + 1))|$now|$here")
-        found=1
+        visits=$((count + 1))
       else
         lines+=("$entry")
       fi
     done < "$_brisa_dirs_file"
   fi
-  [ -n "$found" ] || lines+=("1|$now|$here")
+  # The newest visit goes last, because the limit drops entries from the start.
+  lines+=("$visits|$now|$here")
   local total=${#lines[@]}
   (( total <= 400 )) || lines=("${lines[@]:total-400}")
   command mkdir -p -- "${_brisa_dirs_file%[/\\]*}" 2>/dev/null

@@ -221,20 +221,20 @@ function global:__brisaRecordDirectory {
     try {
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $lines = New-Object System.Collections.Generic.List[string]
-        $found = $false
+        $visits = 1
         if (Test-Path -LiteralPath $global:__brisaDirsFile) {
             foreach ($entry in [IO.File]::ReadAllLines($global:__brisaDirsFile)) {
                 $fields = $entry -split '\|', 3
                 if ($fields.Count -ne 3 -or $fields[0] -notmatch '^\d+$' -or $fields[1] -notmatch '^\d+$') { continue }
                 if ($fields[2] -eq $here) {
-                    $lines.Add("$([int64]$fields[0] + 1)|$now|$here")
-                    $found = $true
+                    $visits = [int64]$fields[0] + 1
                 } else {
                     $lines.Add($entry)
                 }
             }
         }
-        if (-not $found) { $lines.Add("1|$now|$here") }
+        # The newest visit goes last, because the limit drops entries from the start.
+        $lines.Add("$visits|$now|$here")
         $kept = if ($lines.Count -gt 400) { $lines.GetRange($lines.Count - 400, 400) } else { $lines }
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $global:__brisaDirsFile))
         $temporary = "$global:__brisaDirsFile.$PID.tmp"

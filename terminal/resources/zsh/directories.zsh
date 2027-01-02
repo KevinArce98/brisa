@@ -13,20 +13,20 @@ _brisa_record_directory() {
   [[ $PWD == $HOME || $PWD == / || $PWD == *[[:cntrl:]]* || $PWD == *'|'* ]] && return
   local -a reply updated fields
   local entry directory
-  local -i found=0
+  local -i visits=1
   _brisa_dirs_load
   for entry in $reply; do
     fields=("${(@s:|:)entry}")
     (( $#fields == 3 )) && [[ $fields[1] == <-> && $fields[2] == <-> ]] || continue
     directory=$fields[3]
     if [[ $directory == $PWD ]]; then
-      updated+=("$(( fields[1] + 1 ))|$EPOCHSECONDS|$directory")
-      found=1
+      visits=$(( fields[1] + 1 ))
     else
       updated+=($entry)
     fi
   done
-  (( found )) || updated+=("1|$EPOCHSECONDS|$PWD")
+  # The newest visit goes last, because the limit drops entries from the start.
+  updated+=("$visits|$EPOCHSECONDS|$PWD")
   (( $#updated > 400 )) && updated=("${(@)updated[-400,-1]}")
   command mkdir -p ${BRISA_DIRS_FILE:h}
   local temporary=$BRISA_DIRS_FILE.$$.tmp

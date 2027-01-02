@@ -1528,6 +1528,35 @@ mod folders {
     }
 
     #[test]
+    fn a_full_list_forgets_the_folder_unused_for_longest() {
+        let mut shells: Vec<Harness> = Harness::start(Setup::default()).into_iter().collect();
+        for (program, _) in bash_programs() {
+            shells.push(Harness::start(Setup { bash: Some((program, "")), ..Setup::default() }).expect("prompt"));
+        }
+        for shell in shells {
+            let file = shell.home.join(".local/share/brisa/dirs");
+            let favorite = shell.home.join("favorite");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(&favorite).unwrap();
+            std::fs::create_dir_all(shell.home.join("new")).unwrap();
+            let mut entries = format!("50|1000|{}\n", favorite.display());
+            entries.extend((1..400).map(|number| format!("1|2000|/srv/{number}\n")));
+            std::fs::write(&file, entries).unwrap();
+            shell.write("cd ~/favorite\r");
+            assert!(shell.finished(1), "{}", shell.screen());
+            shell.write("cd ~/new\r");
+            assert!(shell.finished(2), "{}", shell.screen());
+            let recorded = || std::fs::read_to_string(&file).unwrap_or_default();
+            assert!(wait_until(Duration::from_secs(5), || recorded().contains("/new\n")), "{}", recorded());
+            let recorded = recorded();
+            let lines: Vec<&str> = recorded.lines().collect();
+            assert_eq!(lines.len(), 400);
+            assert!(lines[398].starts_with("51|") && lines[398].ends_with("/favorite"), "{}", lines[398]);
+            assert!(!lines.iter().any(|line| line.ends_with("/srv/1")) && lines[0].ends_with("/srv/2"));
+        }
+    }
+
+    #[test]
     fn z_finds_folders_with_special_characters() {
         let Some(shell) = Harness::start(Setup::default()) else { return };
         shell.write("mkdir -p ~/'site (copy) [2]'; cd ~/'site (copy) [2]'; cd ~; z '(copy)' '[2]'; pwd > ~/arrived\r");
