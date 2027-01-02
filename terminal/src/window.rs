@@ -349,7 +349,7 @@ impl BrisaWindow {
 
     pub fn scrollbar_at(&self, x: f32, y: f32) -> Option<PaneId> {
         let scale = self.scale();
-        self.active_tab()?.root.panes().into_iter().find(|id| {
+        self.placements().into_iter().map(|(id, _)| id).find(|id| {
             self.panes
                 .get(id)
                 .is_some_and(|pane| pane.scroll_view.has_history() && crate::scrollbar::track(pane.rect, scale).contains(x, y))

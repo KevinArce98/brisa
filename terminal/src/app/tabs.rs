@@ -452,6 +452,9 @@ impl App {
         }
         let previous = tab.focused;
         tab.focused = pane_id;
+        if tab.zoomed {
+            window.relayout();
+        }
         if let Some(pane) = window.panes.get_mut(&pane_id) {
             pane.bell = false;
         }
