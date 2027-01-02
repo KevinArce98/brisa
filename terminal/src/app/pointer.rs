@@ -137,7 +137,7 @@ impl App {
         if pressed && let Some(banner) = window.banner_geometry.as_ref().filter(|banner| banner.rect.contains(x, y)) {
             let hit = banner.buttons.iter().find(|(area, _)| area.contains(x, y)).map(|(_, hit)| *hit);
             if let Some(hit) = hit.filter(|_| button == WinitButton::Left) {
-                self.banner_click(event_loop, hit);
+                self.banner_click(event_loop, id, hit);
             }
             return;
         }

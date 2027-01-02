@@ -200,6 +200,7 @@ pub enum Closing {
     OtherTabs(usize),
     Window,
     Quit,
+    Restart,
 }
 
 impl Closing {
@@ -207,7 +208,7 @@ impl Closing {
         match self {
             Closing::Tab(index) => tabs.len() == 1 && index == 0,
             Closing::Pane(pane) => tabs.len() == 1 && tabs[0].root.panes() == [pane],
-            Closing::OtherTabs(_) | Closing::Window | Closing::Quit => false,
+            Closing::OtherTabs(_) | Closing::Window | Closing::Quit | Closing::Restart => false,
         }
     }
 }

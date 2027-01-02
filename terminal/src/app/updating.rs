@@ -142,7 +142,7 @@ impl App {
         })
     }
 
-    pub(super) fn banner_click(&mut self, event_loop: &ActiveEventLoop, button: BannerButton) {
+    pub(super) fn banner_click(&mut self, event_loop: &ActiveEventLoop, id: WindowId, button: BannerButton) {
         match button {
             BannerButton::Close => {
                 self.banner_hidden = true;
@@ -169,10 +169,7 @@ impl App {
                     self.start_install(release);
                 }
             }
-            BannerButton::Restart => {
-                self.relaunch = true;
-                event_loop.exit();
-            }
+            BannerButton::Restart => self.request_close(event_loop, id, Closing::Restart),
         }
         self.redraw_all();
     }

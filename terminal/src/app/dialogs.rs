@@ -26,11 +26,11 @@ impl App {
                 Closing::Tab(index) => tab_panes(index),
                 Closing::OtherTabs(index) => (0..window.tabs.len()).filter(|other| *other != index).flat_map(tab_panes).collect(),
                 Closing::Window => window.panes.keys().copied().collect(),
-                Closing::Quit => Vec::new(),
+                Closing::Quit | Closing::Restart => Vec::new(),
             };
             panes.extend(ids.iter().filter_map(|pane| window.panes.get(pane)));
         }
-        if closing == Closing::Quit {
+        if matches!(closing, Closing::Quit | Closing::Restart) {
             panes.extend(self.windows.values().flat_map(|window| window.panes.values()));
         }
         let commands: Vec<String> = panes.iter().filter_map(|pane| pane.running_command(language)).collect();
@@ -63,6 +63,10 @@ impl App {
             }
             Closing::Window => self.close_window(event_loop, id),
             Closing::Quit => event_loop.exit(),
+            Closing::Restart => {
+                self.relaunch = true;
+                event_loop.exit();
+            }
         }
     }
 
