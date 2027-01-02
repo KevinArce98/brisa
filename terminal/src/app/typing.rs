@@ -44,7 +44,11 @@ impl App {
             self.windows.get(&window_id).and_then(BrisaWindow::focused_pane).is_some_and(|pane| pane.session.term.lock().mode().alt_screen);
         if self.config.confirm_risky_paste && !alternate {
             let language = self.language();
-            if let Some(risk) = crate::paste::assess(&text, language) {
+            let bracketed = self.windows.get(&window_id).is_some_and(|window| {
+                let panes = Self::input_targets(window).into_iter().filter_map(|pane| window.panes.get(&pane));
+                panes.into_iter().all(|pane| pane.session.term.lock().mode().bracketed_paste)
+            });
+            if let Some(risk) = crate::paste::assess(&text, bracketed, language) {
                 let tr = |english: &'static str| language.tr(english).to_string();
                 let dialog = Dialog {
                     title: tr("Paste this text?"),
