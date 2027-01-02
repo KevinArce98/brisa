@@ -73,3 +73,9 @@ body:
       label: Shell and Brisa setup
       description: |
         Anything that might matter: a prompt theme, plugin manager or key bindings from your shell startup file (`~/.zshrc`, `~/.bashrc`, fish's `config.fish` or your PowerShell profile), and the relevant part of Brisa's `config.json` (`~/.config/brisa/config.json`, or `%APPDATA%\Brisa\config.json` on Windows). Remove anything private first.
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash log
+      description: If Brisa closed by itself, the last entry of `crash.log`, in `~/Library/Application Support/Brisa` (macOS), `%APPDATA%\Brisa` (Windows) or `~/.local/share/Brisa` (Linux).
+      render: text

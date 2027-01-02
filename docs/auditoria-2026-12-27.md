@@ -34,8 +34,8 @@ Nada se probó en Windows ni en un escritorio Linux reales. Las rutas son relati
 - [x] ★ **El actualizador de Linux y Windows reemplaza la carpeta entera donde está `brisa`.** Si alguien copia `brisa` y `resources` a `~/.local/bin`, la actualización borra los demás programas de esa carpeta. En Scoop quitaría `install.json` y `manifest.json`. `src/update.rs:317`, `src/update.rs:449`. **Código;** la revisión corrió el script real en una carpeta de prueba y solo quedaron `brisa` y `resources`. (S)
 - [x] ★ **Minimizar en Windows borra casi todo el historial.** Windows informa un tamaño de 0x0 y Brisa lleva el panel a 2x1. `src/app/mod.rs:411`, `src/pane.rs:67`. **Reproducido** con la misma secuencia de tamaños: 8961 líneas quedaron en 265. Idea: ignorar los tamaños en cero. (S)
 - [ ] **Cambiar el ancho de un panel borra salida o duplica el prompt.** Si el comando que se escribe, o el prompt de Brisa, ocupa más de una fila, el núcleo une las filas y el shell borra de más. `src/emulator/vt/mod.rs:1585`, `src/emulator/vt/resize.rs:132`, `src/terminal.rs:135`. **Reproducido** con zsh 5.9 y bash 3.2: al pasar de 50 a 100 columnas desaparece la última línea de la salida. Idea: limpiar desde la marca OSC 133 del prompt antes de recalcular. (M)
-- [ ] **El texto de la pantalla solo se guarda al salir bien.** Tras un cierre forzado o un reinicio de Windows vuelve el texto de la salida anterior. `src/app/mod.rs:544`, `src/app/persistence.rs:79`. **Código.** (M)
-- [ ] **Un fallo no deja rastro.** No hay panic hook ni archivo de registro, y en Windows la salida de error se pierde. Quien sufra un cierre no tiene nada que adjuntar. `src/main.rs`. **Código.** (S–M)
+- [x] **El texto de la pantalla solo se guarda al salir bien.** Arreglado en la 1.3.0: se guarda cada minuto, en segundo plano, si cambió. Tras un cierre forzado o un reinicio de Windows vuelve el texto de la salida anterior. `src/app/mod.rs:544`, `src/app/persistence.rs:79`. **Código.** (M)
+- [x] **Un fallo no deja rastro.** Arreglado en la 1.3.0 con `crash.log` (`src/crash.rs`). No hay panic hook ni archivo de registro, y en Windows la salida de error se pierde. Quien sufra un cierre no tiene nada que adjuntar. `src/main.rs`. **Código.** (S–M)
 
 ## 2. Consumo
 
@@ -51,7 +51,7 @@ Nada se probó en Windows ni en un escritorio Linux reales. Las rutas son relati
 - [x] ★ **En una Mac sin herramientas de desarrollo, el prompt llama a git en cada línea.** Ahí `/usr/bin/git` es el aviso de Apple para instalarlas, así que el diálogo puede salir antes de escribir nada y repetirse. bash ya busca `.git` primero. `resources/zsh/prompt.zsh:68`. **Reproducidas** las llamadas fuera de un repositorio; el diálogo no se vio. (S)
 - [x] ★ **"Ejecutar el último comando otra vez" puede correr otro.** Los comandos de varias líneas no guardan su texto, y entonces se usa el de un bloque anterior, sin confirmar. El texto también se corta a 2000 caracteres. `src/blocks.rs:88`, `resources/zsh/markers.zsh:8`. **Código.** (S)
 - [x] ★ **El prompt oculta el entorno de Python activo.** `source venv/bin/activate` muestra `(venv)` en zsh y bash normales, y nada en Brisa. `resources/zsh/prompt.zsh:94`, `resources/shell/brisa.bash:399`. **Reproducido** en zsh. (S)
-- [ ] **`brisa run` y `brisa ssh` pierden argumentos.** `brisa run git commit -m "my message"` pide `git commit -m my message`, y `brisa ssh host -p 2222` pide `ssh host`. En Linux sin zsh el comando no arranca, porque es un script de zsh. `resources/bin/brisa:31`. **Reproducido.** (S–M)
+- [x] **`brisa run` y `brisa ssh` pierden argumentos.** Arreglado en la 1.3.0; sigue pendiente que en Linux el comando necesite zsh. `brisa run git commit -m "my message"` pide `git commit -m my message`, y `brisa ssh host -p 2222` pide `ssh host`. En Linux sin zsh el comando no arranca, porque es un script de zsh. `resources/bin/brisa:31`. **Reproducido.** (S–M)
 - [ ] **El menú de Tab se detiene en 400 opciones,** y escribir solo filtra esas. `resources/zsh/completion-menu.zsh:5`, `resources/shell/brisa.bash:720`, `resources/shell/brisa.ps1:524`. **Código.** (M)
 - [ ] **Se pisan prompts y estilos del usuario.** Los prompts armados en un hook (powerline-go, `__git_ps1` en `PROMPT_COMMAND`) se reemplazan, igual que valores de `ZSH_HIGHLIGHT_STYLES`. `resources/zsh/brisa.zsh:12`, `resources/shell/brisa.bash:371`. **Código** para los estilos, **reportado** para los prompts. (M)
 - [ ] **Con teclas vi,** Cmd+← y otros atajos insertan caracteres de control, y Retroceso ignora la selección. `src/keymap.rs:273`, `resources/zsh/selection.zsh:115`. **Reportado.** (S)
@@ -77,8 +77,8 @@ Nada se probó en Windows ni en un escritorio Linux reales. Las rutas son relati
 
 - [x] ★ **Los diálogos de Pegar, Ejecutar y Abrir enlace no se aceptan con el teclado.** Enter y Escape cancelan, y Tab y las flechas no hacen nada. Pegar dos líneas obliga a usar el ratón, también en programas que activan el pegado entre corchetes. `src/app/typing.rs:454`. **Código.** (S)
 - [ ] **La entrada atraviesa los menús abiertos.** En Windows y Linux, pegar en la búsqueda o en la paleta pega en el shell. La rueda sobre un menú mueve la terminal de atrás. Los campos de Ajustes no aceptan pegar. `src/app/typing.rs:522`, `src/app/pointer.rs:494`, `src/app/preferences.rs:352`. **Código** para el pegado, **reportado** para el resto. (S)
-- [ ] **"Reiniciar ahora" no avisa si hay un comando corriendo,** aunque el README dice que Brisa pregunta. `src/app/updating.rs:172`. **Código.** (S)
-- [ ] **La búsqueda diaria de actualizaciones solo ocurre al abrir la app.** Quien la deja abierta no se entera. `src/app/mod.rs:295`. **Código.** (S)
+- [x] **"Reiniciar ahora" no avisa si hay un comando corriendo** (arreglado en la 1.3.0), aunque el README dice que Brisa pregunta. `src/app/updating.rs:172`. **Código.** (S)
+- [x] **La búsqueda diaria de actualizaciones solo ocurre al abrir la app.** Arreglado en la 1.3.0. Quien la deja abierta no se entera. `src/app/mod.rs:295`. **Código.** (S)
 - [ ] **Los permisos de macOS salen siempre en español.** `scripts/build-app.sh:80`. **Código.** (S)
 - [ ] **Paneles ampliados:** los ocultos siguen recibiendo clics en su barra, y pasar al siguiente panel no lo redimensiona. `src/window.rs:340`, `src/app/tabs.rs:443`. **Código** para lo primero, **reportado** para lo segundo. (S)
 - [ ] **Soltar un archivo puede ir al panel equivocado.** `src/app/mod.rs:520`. **Reportado.** (S)
@@ -107,7 +107,7 @@ Todo esto es **reportado**.
 
 - [ ] Guardar desde Ajustes ordena las claves, cambia los permisos de 0600 a 0644 y quita campos desconocidos de `snippets`.
 - [ ] Un BOM de UTF-8 invalida todo el archivo.
-- [ ] Apagar la restauración deja en disco el texto de la última sesión.
+- [x] Apagar la restauración deja en disco el texto de la última sesión. Arreglado en la 1.3.0.
 
 ## 9. CI, publicación y web
 

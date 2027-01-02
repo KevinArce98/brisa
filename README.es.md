@@ -104,7 +104,7 @@ Las versiones beta traen funciones antes. Activa **Recibir versiones beta** en A
 - Escribe en todos los paneles de una pestaña a la vez con Opción+Cmd+I; esos paneles llevan un borde amarillo.
 - El título de la pestaña sigue al que pone el programa, como `ssh`, `vim` o `htop`. Se marcan los comandos en ejecución, los fallos y las campanas en pestañas de fondo.
 - La barra de pestañas va bajo la barra de título, o en una barra lateral con `"tab_position": "side"` que ensanchas arrastrando su borde. Arrastra las pestañas para reordenarlas, renómbralas con doble clic o Cmd+Shift+R, usa clic derecho para renombrarlas, darles color, moverlas o cerrar las demás, ciérralas con clic central, y mantén ⌘ un segundo para ver sus atajos.
-- Al reabrir, Brisa restaura ventanas, pestañas con su nombre y color, divisiones y sus tamaños, carpetas, tamaño de texto y el texto que había en pantalla.
+- Al reabrir, Brisa restaura ventanas, pestañas con su nombre y color, divisiones y sus tamaños, carpetas, tamaño de texto y el texto que había en pantalla, que guarda cada minuto por si no puede cerrarse bien.
 - Terminal rápida sobre cualquier app (Ctrl+Opción+Espacio), arriba, abajo o a los lados de la pantalla, y opcionalmente oculta al perder el foco. En Linux con Wayland, el escritorio asigna el atajo donde admite atajos globales (KDE Plasma, GNOME 48 o posterior); en los demás, asigna `brisa --toggle-quick` a una tecla en la configuración de teclado, y el escritorio decide dónde se abre la ventana.
 - Pregunta antes de cerrar con un comando en ejecución.
 
@@ -212,6 +212,8 @@ Para una beta, usa una versión como `1.0.0-beta.1`, etiquétala `v1.0.0-beta.1`
 ## Contribuir
 
 Los issues y pull requests son bienvenidos. Para cambios grandes, abre primero un issue para hablarlo.
+
+Si Brisa se cierra sola, adjunta `crash.log` al issue. Está en `~/Library/Application Support/Brisa` en macOS, `%APPDATA%\Brisa` en Windows y `~/.local/share/Brisa` en Linux. Brisa nunca lo envía, y no incluye el texto de la terminal.
 
 ## Licencia
 

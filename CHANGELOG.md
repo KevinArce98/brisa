@@ -4,6 +4,27 @@ All notable changes to Brisa are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- When Brisa stops with an error, it writes what happened to `crash.log` in its data folder (`~/Library/Application Support/Brisa` on macOS, `%APPDATA%\Brisa` on Windows, `~/.local/share/Brisa` on Linux), so you can attach it to a bug report. The file stays on your computer and leaves out the text of the terminal.
+
+### Changed
+
+- The text of every pane is saved once a minute while it changes, not only when Brisa closes. After a crash, a forced quit or a restart of the computer, you lose at most the last minute. Turning off session restore in Settings now also deletes the saved text.
+
+### Fixed
+
+- `brisa run` and `brisa ssh` keep the arguments as you wrote them. Before, `brisa run git commit -m "my message"` lost the quotes, and `brisa ssh host -p 2222` ignored everything after the host. A single argument still runs as a whole command line, as in `brisa run "make && make test"`.
+- `z` no longer forgets your most used folders. Once the list had 400 folders, each new one pushed out the one added first, even if you had just visited it. Now it drops the folder you have gone longest without visiting.
+- **Restart Now** in the update banner asks before stopping running commands, as closing Brisa does.
+- Brisa looks for updates every day while it stays open. Before, it only looked when it started.
+
+### Security
+
+- On Windows, program output and `brisa://` links can no longer make Brisa reach a folder on another computer, such as `\\server\share`, which could have sent that server your Windows sign-in hash. It affects 1.2.0 and 1.2.1, where an image sent by file name was opened without checking where it was.
+- In bash, the name of a folder can no longer send escape sequences to the terminal through Brisa's prompt.
+- A link (OSC 8) longer than 2,083 bytes is shown as plain text. One of several hundred kilobytes could freeze the app.
+
 ## [1.2.1] - 2026-12-28
 
 Brisa 1.2.1 fixes two crashes, several ways to lose saved tabs or scrollback, high CPU use while a command runs, and problems in zsh and on Windows.

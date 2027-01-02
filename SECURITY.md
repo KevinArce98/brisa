@@ -17,6 +17,7 @@ Only the latest release receives fixes.
 The kitty graphics protocol lets a program name a file, a temporary file or a shared memory object for Brisa to read as an image, instead of sending the pixels in its output. Brisa reads them with your permissions, as kitty does, so a program on a remote host reached over ssh can ask Brisa to read a file on your computer. Brisa only shows what it reads as a picture inside the terminal and never sends file contents back, but the answer to the request tells the program whether the file could be read and decoded. To limit this:
 
 - Brisa refuses anything under `/proc`, `/sys` and `/dev` (except `/dev/shm`) and anything that is not a regular file, and it reads at most 64 MiB.
+- On Windows, Brisa refuses files on other computers (`\\server\share`), because opening one signs in to that server with your Windows account. Versions 1.2.0 and 1.2.1 did not.
 - A temporary file must be in a temporary folder and have `tty-graphics-protocol` in its path; Brisa deletes it after reading it.
 - A shared memory object is removed after it is read. Windows has no shared memory transfer.
 

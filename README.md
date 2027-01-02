@@ -106,7 +106,7 @@ Beta versions get new features sooner. Turn on **Receive beta versions** in Sett
 - Type in every pane of a tab at once with Option+Cmd+I; those panes get a yellow border.
 - Tab titles follow the title a program sets, such as `ssh`, `vim` or `htop`. Running commands, failures and bells in background tabs are marked.
 - The tab bar sits under the title bar, or in a sidebar with `"tab_position": "side"` that you widen by dragging its edge. Drag tabs to reorder them, double-click or press Cmd+Shift+R to rename them, right-click to rename, color or move them or close the others, middle-click to close, and hold ⌘ for a second to see their shortcuts.
-- On relaunch Brisa restores windows, tabs with their names and colors, splits and their sizes, folders, text size and the text that was on screen.
+- On relaunch Brisa restores windows, tabs with their names and colors, splits and their sizes, folders, text size and the text that was on screen, which it saves every minute in case it cannot close normally.
 - Quick terminal over any app (Ctrl+Option+Space), at the top, bottom or sides of the screen, optionally hidden when it loses focus. On Linux with Wayland, the desktop assigns the shortcut where it supports global shortcuts (KDE Plasma, GNOME 48 or later); anywhere else, bind `brisa --toggle-quick` to a key in the keyboard settings, and the desktop decides where the window opens.
 - Asks before closing while a command is running.
 
@@ -214,6 +214,8 @@ For a beta, use a version such as `1.0.0-beta.1`, tag it `v1.0.0-beta.1` and mar
 ## Contributing
 
 Issues and pull requests are welcome. For larger changes, open an issue first to discuss them.
+
+If Brisa closes by itself, attach `crash.log` to the issue. It is in `~/Library/Application Support/Brisa` on macOS, `%APPDATA%\Brisa` on Windows and `~/.local/share/Brisa` on Linux. Brisa never sends it, and it leaves out the text of the terminal.
 
 ## License
 

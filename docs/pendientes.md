@@ -13,6 +13,11 @@ Tamaño estimado: **S** (horas), **M** (días), **L** (semanas).
 - [x] **`git status` del prompt en repos hostiles.** Hecho: el prompt de zsh, bash y PowerShell desactiva los filtros `clean` y `process` que vienen de la config del repo (`local` o `worktree`) antes de `git status`, además de `core.fsmonitor`. Los filtros de la config global, como Git LFS, siguen funcionando. Si el nombre del filtro no se puede desactivar, no se muestra el estado de git.
 - [x] **`OSC 133;D` falso en shells sin integración.** Hecho: SECURITY.md lo documenta como limitación conocida, con lo que puede y no puede hacer un marcador falso. Al escribir las pruebas de fish salió un problema real: fish 4 y los temas de prompt escriben su propio `133;A` junto al de Brisa, eso movía el comando a otro bloque y un `133;D` falso lo daba por terminado aunque el shell tuviera la integración. Ahora todo `133;A` antes de que empiece el comando pertenece al mismo prompt.
 
+- [x] **Rutas de red en Windows.** Hecho en la 1.3.0: la salida de un programa (gráficos kitty con `t=f` o `t=t`) y los enlaces `brisa://` podían nombrar `\\servidor\recurso`, y Windows se identifica ante ese servidor al mirar la ruta. `opener::is_network_path` reconoce ahora también `\??\UNC\`. Cualquier ruta que llegue de la salida de un programa debe pasar por ahí antes de tocar el disco. Falta comprobarlo a mano en Windows; la prueba de CI usa `\\localhost\C$`.
+- [x] **Secuencias de escape en el nombre de una carpeta.** Hecho en la 1.3.0 para el prompt de bash; zsh ya las neutralizaba.
+- [ ] **`CSI 65535 b` sin límite.** Nueve bytes escriben 65 535 celdas, así que un archivo de 1 MB ocupa la CPU cerca de un minuto. Limitarlo a una pantalla. (S)
+- [ ] **Salida pequeña que ocupa mucha memoria.** `CSI 22 t` + `CSI 23 t` encola una copia del título (hasta 4 KB) por cada 10 bytes, y las respuestas a consultas se acumulan si el programa no las lee. (S)
+
 ## 2. Calidad y CI
 
 - [x] **Añadir a CI clippy, fmt, `--locked` y MSRV.** Hecho: clippy con `-D warnings` en macOS, Windows y Linux, `cargo fmt --check`, `cargo test --locked` y builds de release con `--locked`. `rust-version = "1.92"` es el mínimo que piden las dependencias, y un job compila con esa versión.
@@ -68,7 +73,7 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 - [x] **Paneles con el teclado.** Redimensionar ya existía (Ctrl+Cmd+flechas). Ahora `swap_pane_*` (Ctrl+Opción+Cmd+flechas en macOS, sin atajo en Windows y Linux) y `equalize_panes` (Ctrl+Cmd+= y Ctrl+Alt+=), en la paleta, el menú Shell y Ajustes.
 - [x] **Distribución.** El repo sirve de tap de Homebrew (`Casks/brisa.rb`) y de bucket de Scoop (`bucket/brisa.json`); los manifiestos de winget están en `packaging/winget`. `terminal/scripts/update-packages.sh <versión>` los pone al día con los SHA-256 del release publicado. La guía está en `packaging/README.md`. Homebrew oficial y Scoop Extras piden más estrellas, así que por ahora van en el repo.
 - [x] **Gráficos kitty en Windows.** `scripts/package.sh` mete en el zip el `conpty.dll` y `OpenConsole.exe` de Microsoft, verificados contra el SHA-512 que publica NuGet, y `conpty.rs` los carga. El actualizador espera a que se cierren esos `OpenConsole.exe` antes de cambiar la carpeta. Para subir de versión, cambia `conpty_version` y `conpty_sha512` en el script (el hash está en el catálogo de NuGet).
-- [x] **Paquete en winget-pkgs.** Hecho: microsoft/winget-pkgs#509834 (Brisa 1.1.0, desde el fork `KevinArce98/winget-pkgs`) se fusionó el 1 de enero de 2027. Falta enviar la 1.2.1, a la que ya apuntan los manifiestos de `packaging/winget`; hasta entonces winget ofrece la 1.1.0. Las versiones siguientes se envían con `komac submit packaging/winget` o `wingetcreate submit`. (S)
+- [x] **Paquete en winget-pkgs.** Hecho: microsoft/winget-pkgs#509834 (Brisa 1.1.0, desde el fork `KevinArce98/winget-pkgs`) se fusionó el 1 de enero de 2027. Hasta enviar otra versión, winget ofrece la 1.1.0. Envía la 1.3.0 directamente, no la 1.2.1, que tiene el problema de seguridad en Windows descrito abajo. Las versiones siguientes se envían con `komac submit packaging/winget` o `wingetcreate submit`. (S)
 - [ ] **Firma de código en Windows** para que SmartScreen no avise. SignPath Foundation rechazó la solicitud el 18 de diciembre de 2026 por falta de visibilidad pública (estrellas, forks, artículos); aceptan otra cuando el proyecto sea más conocido. Por ahora Brisa no firma en Windows. Los pasos de SignPath siguen en el workflow, apagados hasta que exista la variable `SIGNPATH_ORGANIZATION_ID`, y sirven también con un plan pago de SignPath. Otras opciones evaluadas: el certificado Open Source de Certum (€69, tarjeta física, se firma en local) y Azure Artifact Signing (en la nube, de pago mensual). (S + costo o nueva solicitud)
 
 ## 6. Funciones nuevas: prioridad media
@@ -118,7 +123,7 @@ Comparación con Ghostty 1.4, kitty 0.51, WezTerm, iTerm2 3.7, Warp, Alacritty 0
 2. Búsqueda con regex, modos 2031 y 2026, barra de desplazamiento con marcas. Hecho, en la 1.1.0.
 3. Encabezado de comando fijo y modo hints. Hecho.
 4. Grafemas, box-drawing y ligaduras. Hecho.
-5. Distribución (Homebrew, winget, Scoop). Hecho; falta enviar la 1.2.1 a winget. La firma de Windows está lista en CI y espera la solicitud a SignPath.
+5. Distribución (Homebrew, winget, Scoop). Hecho; falta enviar la 1.3.0 a winget. La firma de Windows está lista en CI y espera la solicitud a SignPath.
 6. Gráficos kitty. Hecho, con animaciones y borrado por posición.
 
 ## Lo que Brisa ya hace mejor que la mayoría
