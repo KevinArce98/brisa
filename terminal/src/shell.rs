@@ -385,9 +385,8 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("brisa-powershell-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/shell/brisa.ps1");
-        let commands = format!(
-            "{POWERSHELL_INTEGRATION}; Set-Location -LiteralPath $env:TEMP; brisa ssh 'a$(calc)'; brisa split sideways; brisa run git status"
-        );
+        let commands =
+            format!("{POWERSHELL_INTEGRATION}; Set-Location -LiteralPath $env:TEMP; brisa ssh; brisa split sideways; brisa run git status");
         let output = std::process::Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", &commands])
             .env("BRISA_POWERSHELL", &script)

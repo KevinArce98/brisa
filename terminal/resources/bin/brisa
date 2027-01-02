@@ -10,6 +10,9 @@ usage() {
   print -r -- ${_brisa_messages[cli_usage]:-"brisa [folder] | new-tab | new-window | split right|down | run <command...> | ssh <host>"}
 }
 
+# The arguments as one command line that the shell splits back into the same words.
+quoted() { REPLY="${(j: :)${(@q-)@}}" }
+
 action=new-tab
 directory=$PWD
 command_text=
@@ -32,12 +35,14 @@ case ${1-} in
     shift
     (( $# )) || { usage >&2; exit 64 }
     action=run
-    command_text="$*"
+    command_text=$1
+    (( $# == 1 )) || { quoted "$@"; command_text=$REPLY }
     ;;
   ssh)
-    [[ -n ${2-} && $2 != -* ]] || { usage >&2; exit 64 }
+    [[ -n ${2-} ]] || { usage >&2; exit 64 }
     action=run
-    command_text="ssh ${(q)2}"
+    quoted "$@"
+    command_text=$REPLY
     ;;
   '') ;;
   *) directory=$1 ;;

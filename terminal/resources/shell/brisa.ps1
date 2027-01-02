@@ -1,3 +1,16 @@
+# The arguments as one command line that PowerShell splits back into the same words.
+function global:__brisaQuoted([string[]]$words) {
+    $quoted = @($words | ForEach-Object {
+        if ($_ -match '^[\p{L}\p{N}_./\\:=+-]+$') {
+            $_
+        } else {
+            "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($_) + "'"
+        }
+    })
+    if ($quoted[0].StartsWith("'")) { $quoted[0] = '& ' + $quoted[0] }
+    $quoted -join ' '
+}
+
 function global:brisa {
     $usage = $global:__brisaMessages.usage
     $controlCharacters = $global:__brisaMessages.controlCharacters
@@ -30,15 +43,14 @@ function global:brisa {
             return
         }
         $action = 'run'
-        $command = $words[1..($words.Count - 1)] -join ' '
+        $command = if ($words.Count -eq 2) { $words[1] } else { __brisaQuoted $words[1..($words.Count - 1)] }
     } elseif ($first -ceq 'ssh') {
-        $target = if ($words.Count -gt 1) { $words[1] } else { '' }
-        if ($target -notmatch '^[A-Za-z0-9_.@:\[\]][A-Za-z0-9_.@:\[\]-]*$') {
+        if ($words.Count -lt 2 -or -not $words[1]) {
             [Console]::Error.WriteLine($usage)
             return
         }
         $action = 'run'
-        $command = "ssh $target"
+        $command = __brisaQuoted $words
     } elseif ($first) {
         $directory = $first
     }

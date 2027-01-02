@@ -122,6 +122,16 @@ _brisa_native() {
   esac
 }
 
+# The arguments as one command line that the shell splits back into the same words.
+_brisa_quoted() {
+  local word
+  REPLY=
+  for word in "$@"; do
+    builtin printf -v word '%q' "$word"
+    REPLY+=${REPLY:+ }$word
+  done
+}
+
 _brisa_now() {
   if [ -n "${EPOCHSECONDS-}" ]; then
     REPLY=$EPOCHSECONDS
@@ -281,12 +291,14 @@ _brisa_cli() {
       shift
       [ $# -gt 0 ] || { builtin printf '%s\n' "$_brisa_text_cli_usage" >&2; return 64; }
       action=run
-      command_text="$*"
+      command_text=$1
+      [ $# -eq 1 ] || { _brisa_quoted "$@"; command_text=$REPLY; }
       ;;
     ssh)
-      case ${2-} in ''|-*) builtin printf '%s\n' "$_brisa_text_cli_usage" >&2; return 64 ;; esac
+      [ -n "${2-}" ] || { builtin printf '%s\n' "$_brisa_text_cli_usage" >&2; return 64; }
       action=run
-      builtin printf -v command_text 'ssh %q' "$2"
+      _brisa_quoted "$@"
+      command_text=$REPLY
       ;;
     '') ;;
     *) directory=$1 ;;

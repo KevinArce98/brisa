@@ -619,6 +619,60 @@ print -r -- "branch=$_brisa_git_branch"
     }
 }
 
+mod command_line_tool {
+    use super::*;
+
+    fn words(command: &str) -> Vec<String> {
+        let output = std::process::Command::new("/bin/sh").args(["-c", &format!("printf '%s\\0' {command}")]).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).split_terminator('\0').map(str::to_string).collect()
+    }
+
+    #[test]
+    fn arguments_reach_the_new_tab_as_they_were_written() {
+        let mut shells: Vec<(Harness, String)> = Vec::new();
+        shells.extend(Harness::start(Setup::default()).map(|shell| (shell, format!("{RESOURCES}/bin/brisa"))));
+        for (program, _) in bash_programs() {
+            shells
+                .push((Harness::start(Setup { bash: Some((program, "")), ..Setup::default() }).expect("prompt"), "_brisa_cli".to_string()));
+        }
+        for (shell, brisa) in shells {
+            for (count, (arguments, expected)) in [
+                ("run git commit -m 'my message'", vec!["git", "commit", "-m", "my message"]),
+                ("run ls 'a;b' \"it's\" '' '*'", vec!["ls", "a;b", "it's", "", "*"]),
+                ("run env FOO=1 npm test", vec!["env", "FOO=1", "npm", "test"]),
+                ("ssh -p 2222 me@host 'uptime; w'", vec!["ssh", "-p", "2222", "me@host", "uptime; w"]),
+                ("ssh host -p 2222", vec!["ssh", "host", "-p", "2222"]),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                shell.write(&format!("{brisa} {arguments}\r"));
+                assert!(shell.finished(count + 1), "{}", shell.screen());
+                let command = requested(&shell, count + 1);
+                assert_eq!(words(&command), expected, "{command}");
+            }
+            shell.write(&format!("{brisa} run 'make && make test'\r"));
+            assert!(shell.finished(6), "{}", shell.screen());
+            assert_eq!(requested(&shell, 6), "make && make test");
+            shell.write(&format!("{brisa} ssh\r"));
+            assert!(shell.finished(7), "{}", shell.screen());
+            assert!(shell.screen().contains("brisa ssh <host>"), "{}", shell.screen());
+        }
+    }
+
+    fn requested(shell: &Harness, count: usize) -> String {
+        let commands = || -> Vec<String> {
+            let events = shell.events.lock().unwrap();
+            events
+                .iter()
+                .filter_map(|event| if let ShellEvent::Request(request) = event { Some(request.command.clone()) } else { None })
+                .collect()
+        };
+        assert!(wait_until(Duration::from_secs(5), || commands().len() >= count), "{}", shell.screen());
+        commands()[count - 1].clone()
+    }
+}
+
 mod mouse_editing {
     use super::*;
 
