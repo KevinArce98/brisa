@@ -29,6 +29,7 @@ const CURSOR_INDEX: usize = 258;
 const DEVICE_VERSION: u32 = 2600;
 // The limit VTE uses. Longer links keep their text and lose the link.
 const MAX_LINK_LENGTH: usize = 2083;
+const COMMAND_LINES: i32 = 500;
 const MIN_STYLE_LIMIT: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1526,6 +1527,28 @@ impl State {
         }
     }
 
+    // Marks the first cell of every line between the prompt and the cursor, which is
+    // where the output is about to start, so a command of several lines is not taken
+    // for its own output.
+    fn mark_command(&mut self, prompt: &str, command: &str) {
+        let cursor = self.grid.cursor.line as i32;
+        let top = (cursor - COMMAND_LINES).max(self.grid.topmost_line());
+        let is_prompt = |line: &i32| {
+            let cells = &self.grid.row(*line).cells;
+            cells.iter().any(|cell| self.links[self.styles.get(cell.style).hyperlink as usize].uri == prompt)
+        };
+        let Some(found) = (top..cursor).rev().find(is_prompt) else { return };
+        if found + 1 == cursor {
+            return;
+        }
+        let link = self.link_id(Link { id: None, uri: command.to_string() });
+        for line in found + 1..cursor {
+            let mut style = *self.styles.get(self.grid.row(line).cells[0].style);
+            style.hyperlink = link;
+            self.grid.row_mut(line).cells[0].style = self.styles.intern(style);
+        }
+    }
+
     fn delete_images_at(&mut self, mode: &[u8], x: usize, y: usize, wanted: &HashSet<&[u8]>, free: bool) {
         let (lines, columns) = (self.lines(), self.columns());
         let cells: Vec<(usize, usize)> = match mode {
@@ -1877,6 +1900,11 @@ impl Perform for State {
                 let (Some(x), Some(y)) = (number(params[3]), number(params[4])) else { return };
                 let wanted: HashSet<&[u8]> = params[5].split(|&byte| byte == b',').filter(|link| !link.is_empty()).collect();
                 self.delete_images_at(params[2], x, y, &wanted, params[1] == b"1");
+            }
+            b"7773" if params.len() == 3 => {
+                if let (Ok(prompt), Ok(command)) = (std::str::from_utf8(params[1]), std::str::from_utf8(params[2])) {
+                    self.mark_command(prompt, command);
+                }
             }
             b"10" | b"11" | b"12" => {
                 if params.len() < 2 {

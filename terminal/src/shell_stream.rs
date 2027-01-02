@@ -9,8 +9,10 @@ use crate::kitty_graphics;
 use crate::shell::LineEditor;
 
 pub const BLOCK_URI: &str = "brisa:block/";
-const PREFIXES: [&[u8]; 9] =
-    [b"133;", b"7770;", kitty_graphics::PLACEMENT_OSC, kitty_graphics::DELETE_OSC, b"1337;", b"7;", b"8;", b"9;", b"777;"];
+const COMMAND_URI: &str = "brisa:command/";
+const COMMAND_OSC: &[u8] = b"7773;";
+const PREFIXES: [&[u8]; 10] =
+    [b"133;", b"7770;", kitty_graphics::PLACEMENT_OSC, kitty_graphics::DELETE_OSC, COMMAND_OSC, b"1337;", b"7;", b"8;", b"9;", b"777;"];
 const SMALL_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 64 * 1024 * 1024;
 const INTERRUPTED: [i32; 4] = [130, 146, 147, 148];
@@ -144,6 +146,10 @@ fn is_internal_link(link: &[u8]) -> bool {
 
 pub fn parse_block_uri(uri: &str) -> Option<u64> {
     uri.strip_prefix(BLOCK_URI)?.parse().ok()
+}
+
+pub fn parse_command_uri(uri: &str) -> Option<u64> {
+    uri.strip_prefix(COMMAND_URI)?.parse().ok()
 }
 
 fn visible_text(text: &str, limit: usize) -> String {
@@ -584,8 +590,10 @@ impl ShellFilter {
             Some("B") => output.extend_from_slice(b"\x1b]8;;\x07"),
             Some("C") => {
                 self.prompt_open = false;
+                let block = self.block;
                 output.extend_from_slice(b"\x1b]8;;\x07");
-                self.events.push(ShellEvent::CommandStarted { block: self.block });
+                output.extend_from_slice(format!("\x1b]7773;{BLOCK_URI}{block};{COMMAND_URI}{block}\x07").as_bytes());
+                self.events.push(ShellEvent::CommandStarted { block });
             }
             Some("D") => {
                 self.prompt_open = false;
@@ -796,14 +804,15 @@ mod tests {
         let expected = [b"out".as_slice(), link, b"top\r\n", link, b"> \x1b]8;;\x07ls\r", link, b"> \x1b]8;;\x07"].concat();
         assert_eq!(output, expected);
         let output = run(&mut filter, &[b"\x1b]133;C\x07\x1b]133;P\x07x"]);
-        assert_eq!(output, b"\x1b]8;;\x07x");
+        assert_eq!(output, b"\x1b]8;;\x07\x1b]7773;brisa:block/1;brisa:command/1\x07x");
     }
 
     #[test]
     fn prompts_without_an_end_marker_close_at_command_start() {
         let mut filter = filter("t");
         let output = run(&mut filter, &[b"\x1b]133;A\x07> ls\r\n\x1b]133;C\x07out"]);
-        assert_eq!(output, b"\x1b]8;id=brisa-block-1;brisa:block/1\x07> ls\r\n\x1b]8;;\x07out");
+        let expected = "\x1b]8;id=brisa-block-1;brisa:block/1\x07> ls\r\n\x1b]8;;\x07\x1b]7773;brisa:block/1;brisa:command/1\x07out";
+        assert_eq!(output, expected.as_bytes());
     }
 
     #[test]

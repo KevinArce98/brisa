@@ -1551,6 +1551,35 @@ harness_command_one() { :; }\nharness_command_two() { :; }\nHARNESS_VALUE_ONE=1\
     }
 }
 
+mod output {
+    use super::*;
+
+    #[test]
+    fn the_last_output_leaves_out_every_line_of_the_command() {
+        let mut shells: Vec<Harness> = Harness::start(Setup::default()).into_iter().collect();
+        for (program, _) in bash_programs() {
+            shells.push(Harness::start(Setup { bash: Some((program, "")), ..Setup::default() }).expect("prompt"));
+        }
+        for shell in shells {
+            for (count, command) in ["cat <<END\rone\rtwo\rEND\r", "for word in one two; do\recho $word\rdone\r"].into_iter().enumerate() {
+                shell.write(command);
+                assert!(shell.finished(count + 1), "{}", shell.screen());
+                let block = shell.events.lock().unwrap().iter().rev().find_map(|event| match event {
+                    ShellEvent::CommandFinished { block, .. } => Some(*block),
+                    _ => None,
+                });
+                let output = || blocks::output_text(&shell.term.lock(), block.unwrap());
+                assert!(
+                    wait_until(Duration::from_secs(5), || output().as_deref() == Some("one\ntwo")),
+                    "{:?}\n{}",
+                    output(),
+                    shell.screen()
+                );
+            }
+        }
+    }
+}
+
 mod folders {
     use super::*;
 
