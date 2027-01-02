@@ -5,6 +5,13 @@ impl App {
         matches!(self.update, UpdateStatus::Downloading(..) | UpdateStatus::Ready(..))
     }
 
+    pub(super) fn check_for_updates_when_due(&mut self) {
+        if self.config.check_for_updates && self.memory.due() {
+            self.start_update_check(false);
+        }
+        self.next_update_look = Some(Instant::now() + self.memory.look_again_in());
+    }
+
     pub(super) fn start_update_check(&mut self, manual: bool) {
         if self.update_in_progress() {
             if manual {
@@ -56,7 +63,6 @@ impl App {
                         self.memory.checked();
                     } else {
                         self.memory.failed();
-                        self.update_retry = Some(Instant::now() + update::RETRY_INTERVAL);
                     }
                     self.memory.store();
                 }

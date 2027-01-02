@@ -171,7 +171,7 @@ pub struct App {
     last_notification: Option<Instant>,
     update: UpdateStatus,
     banner_hidden: bool,
-    update_retry: Option<Instant>,
+    next_update_look: Option<Instant>,
     ime_preedit: Option<(WindowId, String)>,
     ime_area: Option<(WindowId, [i32; 4])>,
     reported_config_problems: Vec<String>,
@@ -225,7 +225,7 @@ impl App {
             last_notification: None,
             update: UpdateStatus::Idle,
             banner_hidden: false,
-            update_retry: None,
+            next_update_look: None,
             ime_preedit: None,
             ime_area: None,
             reported_config_problems: Vec::new(),
@@ -295,11 +295,7 @@ impl ApplicationHandler<UserEvent> for App {
             let directory = std::env::current_dir().unwrap_or_default().join(directory);
             self.pending_opens.push(directory.to_string_lossy().into_owned());
         }
-        if self.config.check_for_updates && self.memory.due() {
-            self.start_update_check(false);
-        } else if let Some(delay) = self.memory.retry_delay() {
-            self.update_retry = Some(Instant::now() + delay);
-        }
+        self.check_for_updates_when_due();
         self.register_hotkey();
         self.update_secure_input();
         self.watch_config();
@@ -550,16 +546,10 @@ impl ApplicationHandler<UserEvent> for App {
             Some(due) => wake = Some(due),
             None => {}
         }
-        match self.update_retry {
-            Some(due) if due <= now => {
-                self.update_retry = None;
-                if self.config.check_for_updates {
-                    self.start_update_check(false);
-                }
-            }
-            Some(due) => wake = Some(wake.map_or(due, |soonest| soonest.min(due))),
-            None => {}
+        if self.next_update_look.is_some_and(|due| due <= now) {
+            self.check_for_updates_when_due();
         }
+        wake = wake.into_iter().chain(self.next_update_look).min();
         let mut progress_expired = false;
         let mut badge_labels: Option<Vec<String>> = None;
         for window in self.windows.values_mut() {
