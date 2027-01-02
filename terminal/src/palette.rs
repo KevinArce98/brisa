@@ -110,6 +110,7 @@ pub fn actions(language: Language) -> Vec<(Action, &'static str)> {
         (Action::PreviousPrompt, tr("Jump to Previous Command")),
         (Action::NextPrompt, tr("Jump to Next Command")),
         (Action::CopyLastOutput, tr("Copy Last Command Output")),
+        (Action::OpenLastOutput, tr("Open Last Command Output in Editor")),
         (Action::RerunLastCommand, tr("Run Last Command Again")),
         (Action::ZoomPane, tr("Zoom Pane")),
         (Action::ResizePane(Left), tr("Move Divider Left")),

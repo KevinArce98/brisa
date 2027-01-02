@@ -89,6 +89,7 @@ pub fn sections(language: Language, secure: bool, broadcast: bool) -> Vec<Sectio
         Item::Separator,
         action("copy_last_output", tr("Copy Last Command Output")),
         action("select_last_output", tr("Select Last Command Output")),
+        action("open_last_output", tr("Open Last Command Output in Editor")),
         action("copy_last_command", tr("Copy Last Command")),
         action("rerun_last_command", tr("Run Last Command Again")),
         Item::Separator,

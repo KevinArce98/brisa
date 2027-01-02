@@ -103,7 +103,7 @@ pub fn load() -> Option<Session> {
     serde_json::from_str(&text).ok()
 }
 
-fn create_private_directory(directory: &Path) -> std::io::Result<()> {
+pub(crate) fn create_private_directory(directory: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

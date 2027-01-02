@@ -328,4 +328,5 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Waiting for you", "操作を待っています"),
     ("Done", "完了"),
     ("Failed", "失敗"),
+    ("Open Last Command Output in Editor", "最後のコマンドの出力をエディタで開く"),
 ];

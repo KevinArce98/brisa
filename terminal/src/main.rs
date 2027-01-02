@@ -30,6 +30,7 @@ mod menubar;
 mod menus;
 mod notify;
 mod opener;
+mod output_file;
 mod palette;
 mod pane;
 mod paste;

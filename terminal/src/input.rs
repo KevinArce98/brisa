@@ -49,6 +49,7 @@ pub enum Action {
     PreviousPrompt,
     NextPrompt,
     CopyLastOutput,
+    OpenLastOutput,
     RerunLastCommand,
     Settings,
     RenameTab,

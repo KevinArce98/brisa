@@ -278,6 +278,7 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         update::clean_stale_staging();
+        crate::output_file::remove_old();
         match Config::write_default_file(self.keymap.all()) {
             Ok(true) => self.config_stamp = Config::modified(),
             Ok(false) => {}

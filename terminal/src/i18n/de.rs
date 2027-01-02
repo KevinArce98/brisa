@@ -325,4 +325,5 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("Waiting for you", "Wartet auf dich"),
     ("Done", "Fertig"),
     ("Failed", "Fehlgeschlagen"),
+    ("Open Last Command Output in Editor", "Ausgabe des letzten Befehls im Editor öffnen"),
 ];

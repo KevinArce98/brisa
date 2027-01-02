@@ -211,6 +211,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("previous_prompt", "Jump to Previous Command"),
     ("next_prompt", "Jump to Next Command"),
     ("copy_last_output", "Copy Last Command Output"),
+    ("open_last_output", "Open Last Command Output in Editor"),
     ("rename_tab", "Rename Tab"),
     ("zoom_pane", "Zoom Pane"),
     ("resize_pane_left", "Move Divider Left"),

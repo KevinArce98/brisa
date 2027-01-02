@@ -406,14 +406,19 @@ impl App {
                 }
             }
             Action::CopyLastOutput => {
-                let text = self.windows.get(&id).and_then(BrisaWindow::focused_pane).and_then(|pane| {
-                    let block = pane.shell.last_finished?;
-                    blocks::output_text(&pane.session.term.lock(), block)
-                });
+                let text = self.last_output(id);
                 if !self.copy_text(text) {
                     crate::secure::beep();
                 }
             }
+            Action::OpenLastOutput => match self.last_output(id).map(|text| crate::output_file::write(&text, &hex_id())) {
+                Some(Ok(path)) => opener::open_path(path, Some(1), None, self.config.editor.clone()),
+                Some(Err(error)) => {
+                    eprintln!("brisa: cannot write the output: {error}");
+                    crate::secure::beep();
+                }
+                None => crate::secure::beep(),
+            },
             Action::RerunLastCommand => {
                 if let Some(pane) = self.windows.get(&id).and_then(BrisaWindow::focused_pane) {
                     let clear = pane.session.kind.clear_line();
@@ -430,6 +435,11 @@ impl App {
         if let Some(window) = self.windows.get(&id) {
             window.window.request_redraw();
         }
+    }
+
+    fn last_output(&self, id: WindowId) -> Option<String> {
+        let pane = self.windows.get(&id).and_then(BrisaWindow::focused_pane)?;
+        blocks::output_text(&pane.session.term.lock(), pane.shell.last_finished?)
     }
 
     pub(super) fn release_key(&mut self, id: WindowId, event: &KeyEvent) {
