@@ -27,6 +27,8 @@ const TAB_INTERVAL: usize = 8;
 const FOREGROUND_INDEX: usize = 256;
 const CURSOR_INDEX: usize = 258;
 const DEVICE_VERSION: u32 = 2600;
+// The limit VTE uses. Longer links keep their text and lose the link.
+const MAX_LINK_LENGTH: usize = 2083;
 const MIN_STYLE_LIMIT: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1853,14 +1855,15 @@ impl Perform for State {
                     uri.push(';');
                     uri.push_str(std::str::from_utf8(param).unwrap_or_default());
                 }
-                if uri.is_empty() {
-                    self.set_hyperlink(None);
-                    return;
-                }
                 let id = params[1]
                     .split(|&byte| byte == b':')
                     .find_map(|pair| pair.strip_prefix(b"id="))
                     .and_then(|id| std::str::from_utf8(id).ok().map(str::to_owned));
+                let too_long = uri.len() > MAX_LINK_LENGTH || id.as_ref().is_some_and(|id| id.len() > MAX_LINK_LENGTH);
+                if uri.is_empty() || too_long {
+                    self.set_hyperlink(None);
+                    return;
+                }
                 self.set_hyperlink(Some(Link { id, uri }));
             }
             b"7771" if params.len() == 5 => {
@@ -2147,6 +2150,16 @@ mod tests {
         assert_eq!(terminal.cell(Point::new(0, 0)).hyperlink(), Some(uri.as_str()));
         let mut titled = terminal_with_title(&"t;".repeat(30));
         assert_eq!(titles(&mut titled), [Some("t;".repeat(30))]);
+    }
+
+    #[test]
+    fn very_long_links_are_shown_as_plain_text() {
+        let link = |length: usize| format!("https://example.com/{}", "a".repeat(length - 20));
+        for (uri, id, linked) in [(link(2083), "", true), (link(2084), "", false), (link(40), &*"i".repeat(3000), false)] {
+            let terminal = terminal(4, 1, format!("\x1b]8;;https://before.example\x07\x1b]8;id={id};{uri}\x07x").as_bytes());
+            assert_eq!(terminal.cell(Point::new(0, 0)).character(), 'x');
+            assert_eq!(terminal.cell(Point::new(0, 0)).hyperlink(), linked.then_some(uri.as_str()));
+        }
     }
 
     fn terminal_with_title(title: &str) -> Terminal {

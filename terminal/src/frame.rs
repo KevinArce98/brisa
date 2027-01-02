@@ -423,7 +423,7 @@ pub fn build(term: &Screen, input: &FrameInput, cache: &mut FrameCache) -> Frame
         let x = left + column as f32 * cell.width;
         let y = top + line as f32 * cell.height;
         let cell_width = cell.width * width as f32;
-        if let Some((id, row)) = grid_cell.hyperlink().and_then(|link| parse_image_uri(link.uri()))
+        if let Some((id, row)) = grid_cell.hyperlink_uri().and_then(|uri| parse_image_uri(&uri))
             && last_tile != Some((line, id, row))
         {
             last_tile = Some((line, id, row));

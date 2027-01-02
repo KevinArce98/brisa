@@ -107,7 +107,7 @@ impl ShellState {
 }
 
 pub fn row_block(term: &Screen, line: i32) -> Option<u64> {
-    (0..term.columns()).find_map(|column| parse_block_uri(term.cell(Point::new(line, column)).hyperlink()?.uri()))
+    (0..term.columns()).find_map(|column| parse_block_uri(&term.cell(Point::new(line, column)).hyperlink_uri()?))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,7 +180,7 @@ pub fn input_start(term: &Screen) -> Option<(i32, usize)> {
     (limit..=cursor).rev().find_map(|line| {
         let last = (0..term.columns())
             .rev()
-            .find(|&column| term.cell(Point::new(line, column)).hyperlink().is_some_and(|link| parse_block_uri(link.uri()).is_some()))?;
+            .find(|&column| term.cell(Point::new(line, column)).hyperlink_uri().is_some_and(|uri| parse_block_uri(&uri).is_some()))?;
         Some((line, last + 1))
     })
 }
@@ -247,7 +247,7 @@ pub fn prompt_starts(term: &Screen) -> Vec<i32> {
 }
 
 fn leading_block(term: &Screen, line: i32) -> Option<u64> {
-    (0..term.columns().min(LEADING_COLUMNS)).find_map(|column| parse_block_uri(term.cell(Point::new(line, column)).hyperlink()?.uri()))
+    (0..term.columns().min(LEADING_COLUMNS)).find_map(|column| parse_block_uri(&term.cell(Point::new(line, column)).hyperlink_uri()?))
 }
 
 pub fn prompt_marks(term: &Screen, shell: &ShellState) -> Vec<(i32, bool)> {
