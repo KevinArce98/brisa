@@ -65,6 +65,18 @@ impl App {
         self.paste_now(window_id, text);
     }
 
+    // The command palette and the search bar take the first line of the clipboard.
+    pub(super) fn paste_into_field(&mut self, id: WindowId) -> bool {
+        let Some(window) = self.windows.get(&id) else { return false };
+        let searching = window.focused_pane().and_then(|pane| pane.search.as_ref()).is_some_and(|search| search.editing);
+        if window.palette.is_none() && !searching {
+            return false;
+        }
+        let pasted = self.clipboard.as_mut().and_then(|clipboard| clipboard.get_text().ok()).unwrap_or_default();
+        self.type_text(id, pasted.lines().next().unwrap_or_default().to_string());
+        true
+    }
+
     pub(super) fn paste_now(&mut self, window_id: WindowId, text: String) {
         let Some(window) = self.windows.get_mut(&window_id) else { return };
         for id in Self::input_targets(window) {
@@ -532,6 +544,10 @@ impl App {
             return;
         }
 
+        if bound == Some(KeyAction::App(Action::Paste)) && self.paste_into_field(id) {
+            return;
+        }
+        let Some(window) = self.windows.get_mut(&id) else { return };
         if window.palette.is_some() {
             redraw.request_redraw();
             if let Some(key) = input::palette_key(&event, chord) {
